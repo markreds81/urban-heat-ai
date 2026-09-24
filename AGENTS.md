@@ -1,0 +1,83 @@
+# AGENTS.md — guidelines for AI agents working on UHAI
+
+This file is addressed to AI agents (and to humans working with them) that
+contribute to the **Urban Heat AI (UHAI)** repository. Read it before changing
+anything, and keep it up to date when the project's rules change.
+
+## Project principles
+
+- UHAI is an **incremental GIS and AI project**: it grows sprint by sprint.
+- **Do not assume a data source is available** before having verified it
+  (endpoint, credentials, licence, coverage, revisit time, resolution).
+- **Do not confuse Land Surface Temperature (LST) with air temperature.** They
+  are different physical quantities, measured by different instruments.
+- **Do not automatically treat an LST map as a UHI map.** An urban heat island
+  is a relative phenomenon and requires an explicit definition, a reference
+  (rural/urban baseline) and a documented methodology.
+- Clearly distinguish **observed data**, **derived data** and **model output**,
+  in the code, in the UI and in the documentation.
+- When the data pipeline is implemented, **preserve dataset provenance and
+  metadata** (source, product ID, acquisition date, processing level, CRS,
+  units, licence).
+- Favour **reproducibility** of scientific processing: deterministic steps,
+  recorded parameters, versioned inputs.
+- **Do not introduce premature architecture or infrastructure.** No service,
+  queue, container orchestration or cloud dependency without a concrete need.
+
+## Development principles
+
+- Frontend: **React + TypeScript + Vite**.
+- GIS frontend: **OpenLayers**.
+- Planned backend: **Python + FastAPI**.
+- Planned database: **PostgreSQL + PostGIS**.
+- Prefer **TypeScript strict** mode and explicit types on public boundaries.
+- Avoid `any` unless genuinely justified; prefer `unknown` plus narrowing.
+- Small components with a clear responsibility; no giant `App.tsx`.
+- **Separate GIS logic from presentation** when reasonable: OpenLayers code
+  lives in `src/map`, the React bridge in `src/hooks`, presentation in
+  `src/components`.
+- **Do not add dependencies without a concrete reason.** Prefer plain CSS and
+  standard browser APIs over heavy UI frameworks.
+- **Do not implement features that are not part of the current sprint**, even
+  if they look easy; propose them instead.
+
+## GIS principles
+
+- **Always state the CRS** when it is relevant (code comments, types, docs, UI).
+- **Do not assume every dataset uses EPSG:3857.** The map view uses Web
+  Mercator; data may arrive in EPSG:4326, UTM zones or product-specific grids.
+- Handle **coordinate transformations explicitly**; never rely on an implicit
+  default projection.
+- Pay attention to **units** in spatial operations (metres, degrees, pixels).
+  Never compute an area in Web Mercator and present it as a real-world area:
+  use geodesic functions (`ol/sphere` on the frontend, PostGIS `geography` on
+  the backend).
+- **Document the transformations** applied to data (reprojection, resampling,
+  rescaling, cloud masking, unit conversion).
+- **Do not alter original scientific data** without preserving provenance and
+  the list of applied transformations. Keep raw and processed data separated.
+
+## Working conventions
+
+- Read the repository before writing: check what already exists and do not
+  delete or overwrite existing material without a reason.
+- Keep the change **scoped to the requested sprint**; report anything you left
+  out and why.
+- Verify before declaring work done: `npm install`, `npm run typecheck`,
+  `npm run lint`, `npm run build` in `frontend/`.
+- Do not change the Git remote configuration; **do not commit or push** unless
+  explicitly asked.
+- Keep `README.md` truthful: describe only what is implemented, keep future
+  work in the Roadmap section.
+- Do not invent scientific results, algorithms, accuracy figures or model
+  performance.
+- UI text, code identifiers, comments and documentation are written in
+  **English**; conversation with the maintainer may be in Italian.
+- Prefer clarity over cleverness: this repository is also a teaching artefact
+  for an academic internship.
+
+## Current state (keep updated)
+
+- Sprint 1 delivered: OpenStreetMap map, right sidebar, single polygonal AOI
+  (draw / select / delete) and an AOI inspector with geodesic area.
+- No backend, no database, no satellite data, no AI model, no persistence.
