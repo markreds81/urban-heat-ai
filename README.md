@@ -12,10 +12,12 @@ The project is developed as part of a university internship for a Master's
 programme in AI Engineering. It is **experimental and academic**: it does not
 produce validated scientific results and is not an operational service.
 
-## Planned data sources
+## Data sources
 
-The following sources are *planned* and still to be studied in detail. None of
-them is integrated yet.
+MeteoHub v0.1 JSON Lines exports can be imported locally, including the tested
+SIR Toscana export. Automatic download and Web GIS integration are not implemented.
+
+The following additional sources are *planned* and still to be studied:
 
 - **Sentinel-2** (Copernicus) — multispectral optical imagery.
 - **Sentinel-3** (Copernicus) — SLSTR thermal observations.
@@ -29,13 +31,13 @@ them is integrated yet.
 | Frontend | React + TypeScript + Vite | in use |
 | GIS frontend | OpenLayers | in use |
 | Backend | Python + FastAPI | planned |
-| Database | PostgreSQL + PostGIS | planned |
+| Database | PostgreSQL + PostGIS | local development service |
 
 ## Current status
 
 The project is at the end of **Sprint 1**: a first working prototype of the
-Web GIS interface. There is no backend, no database, no satellite ingestion and
-no AI model yet.
+Web GIS interface. A local PostGIS development service is available. There is no backend,
+no satellite ingestion and no AI model yet.
 
 ### What Sprint 1 implements
 
@@ -52,8 +54,8 @@ no AI model yet.
 
 ### What is not implemented yet
 
-Satellite layers, WMS/WMTS services, ARPA data, backend, database, data
-pipelines, LST/UHI computation, AI models, persistence of any kind.
+Satellite layers, WMS/WMTS services, backend API, automatic data acquisition,
+LST/UHI computation, AI models and AOI persistence.
 
 ## Repository structure
 
@@ -68,6 +70,9 @@ urban-heat-ai/
 │   │   ├── types/       # shared domain types
 │   │   └── utils/       # formatting helpers
 │   └── package.json
+├── database/            # initialization SQL and database documentation
+├── scripts/             # MeteoHub importer and tests
+├── docker-compose.yaml  # persistent development PostGIS service
 ├── AGENTS.md            # guidelines for AI agents working on this repository
 ├── README.md
 └── .gitignore
@@ -80,6 +85,23 @@ A `backend/` directory will be added when the backend work actually starts.
 - **Node.js >= 20.19** (developed with Node 22) and **npm 10+**.
 - A modern browser.
 - Internet access: OpenStreetMap tiles are loaded from the public tile servers.
+
+## Development database
+
+Run `docker compose up -d --wait` from the repository root to initialize the
+`uhai` database with PostGIS and a persistent data volume. Docker is required.
+See [database/README.md](database/README.md) for credentials and lifecycle details.
+The `uhai` schema contains `meteo_unit`, `meteo_station`, `meteo_variable` and
+`meteo_observation`, with explicit sequences and spatial/time-series indexes.
+
+## Import MeteoHub observations
+
+The [Python importer](scripts/README.md) loads MeteoHub v0.1 JSON Lines into
+the meteorological tables, with streaming reads, atomic transactions per file
+and duplicate detection. Original values, full levels and time ranges are
+preserved. A small verified WMO Table B catalog supplies variable names and
+normalized unit associations, without converting stored values. See the
+[database upgrade instructions](database/README.md#upgrade-an-existing-database-to-normalized-wmo-units).
 
 ## Install and run the frontend
 
@@ -125,9 +147,9 @@ npm run preview     # serve the production build locally
 
 - AOI persistence and GeoJSON import/export.
 - Additional base maps and raster/vector overlays.
-- Python + FastAPI backend and PostgreSQL + PostGIS storage.
+- Python + FastAPI backend and application integration with PostGIS storage.
 - Ingestion of Sentinel-2, Sentinel-3 and Landsat 8 products.
-- Integration of climate/environmental observations from public bodies.
+- Automatic acquisition and Web GIS display of climate/environmental observations.
 - Land Surface Temperature processing and, only afterwards and with an explicit
   methodology, urban heat island indicators.
 - Machine learning / AI models, once data and methodology are defined.

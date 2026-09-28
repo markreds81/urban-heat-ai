@@ -1,0 +1,79 @@
+{
+  "schema_version": 1,
+  "source": "https://codes.wmo.int/bufr4/b",
+  "retrieved_on": "2026-09-28",
+  "units": {
+    "Pa": {
+      "name": "pascal",
+      "wmo_uri": "http://codes.wmo.int/common/unit/Pa"
+    },
+    "degree true": {
+      "name": "degree true",
+      "wmo_uri": "http://codes.wmo.int/common/unit/degree_true"
+    },
+    "m/s": {
+      "name": "metres per second",
+      "wmo_uri": "http://codes.wmo.int/common/unit/m_s-1"
+    },
+    "K": {
+      "name": "kelvin",
+      "wmo_uri": "http://codes.wmo.int/common/unit/K"
+    },
+    "%": {
+      "name": "per cent",
+      "wmo_uri": "http://codes.wmo.int/common/unit/percent"
+    },
+    "kg m-2": {
+      "name": "kilograms per square metre",
+      "wmo_uri": "http://codes.wmo.int/common/unit/kg_m-2"
+    },
+    "m": {
+      "name": "metre",
+      "wmo_uri": "http://codes.wmo.int/common/unit/m"
+    }
+  },
+  "descriptors": {
+    "B10004": {
+      "fxy": "010004",
+      "name": "Pressure",
+      "unit": "Pa",
+      "source": "https://codes.wmo.int/bufr4/b/10/004"
+    },
+    "B11001": {
+      "fxy": "011001",
+      "name": "Wind direction",
+      "unit": "degree true",
+      "source": "https://codes.wmo.int/bufr4/b/11/001"
+    },
+    "B11002": {
+      "fxy": "011002",
+      "name": "Wind speed",
+      "unit": "m/s",
+      "source": "https://codes.wmo.int/bufr4/b/11/002"
+    },
+    "B12101": {
+      "fxy": "012101",
+      "name": "Temperature/air temperature",
+      "unit": "K",
+      "source": "https://codes.wmo.int/bufr4/b/12/101"
+    },
+    "B13003": {
+      "fxy": "013003",
+      "name": "Relative humidity",
+      "unit": "%",
+      "source": "https://codes.wmo.int/bufr4/b/13/003"
+    },
+    "B13011": {
+      "fxy": "013011",
+      "name": "Total precipitation/total water equivalent",
+      "unit": "kg m-2",
+      "source": "https://codes.wmo.int/bufr4/b/13/011"
+    },
+    "B13012": {
+      "fxy": "013012",
+      "name": "Depth of fresh snow",
+      "unit": "m",
+      "source": "https://codes.wmo.int/bufr4/b/13/012"
+    }
+  }
+}

@@ -80,4 +80,24 @@ anything, and keep it up to date when the project's rules change.
 
 - Sprint 1 delivered: OpenStreetMap map, right sidebar, single polygonal AOI
   (draw / select / delete) and an AOI inspector with geodesic area.
-- No backend, no database, no satellite data, no AI model, no persistence.
+- Local development PostGIS service with a persistent volume and the `uhai` database.
+- Meteorological tables: `uhai.meteo_unit`, `uhai.meteo_station`, `uhai.meteo_variable`, `uhai.meteo_observation`.
+- Database conventions: application tables in `uhai`; PK `pkid` (`int4`, or `int8`
+  for observations); FK `fk_<referenced_table>`; explicit `<table>_seq` sequences
+  with `DEFAULT nextval(...)` and column ownership.
+- MeteoHub v0.1 JSON Lines importer in `scripts/`, with atomic per-file loading.
+- Observation identity includes both level pairs and the full time range.
+- No backend API, no satellite data, no AI model, no AOI persistence.
+
+## Meteorological unit conventions
+
+- Resolve measurement units from WMO Codes Registry, BUFR Edition 4 Table B;
+  never infer units from observed values.
+- Keep the small reviewed catalog in `scripts/catalogs/` separate from importer
+  logic; store only units/variables actually needed, not the whole Table B.
+- Units are normalized in `uhai.meteo_unit`; variables reference them through
+  `fk_meteo_unit`. `wmo_fxy` is generated from the preserved `Bxxxxx` code.
+- Preserve decoded MeteoHub values in their original WMO units. Do not apply
+  BUFR binary scale/reference transforms or display-unit conversions on import.
+- Unsupported descriptors or conflicting existing units must fail explicitly;
+  never silently relabel historical measurements.

@@ -1,0 +1,30 @@
+name: uhai-dev
+
+services:
+  db:
+    image: postgis/postgis:18-3.6
+    # The upstream image supports amd64; Docker Desktop emulates it on Apple Silicon.
+    platform: linux/amd64
+    environment:
+      POSTGRES_DB: uhai
+      POSTGRES_USER: uhai
+      POSTGRES_PASSWORD: ${UHAI_DB_PASSWORD:-uhai_dev_only}
+      TZ: UTC
+    ports:
+      - "127.0.0.1:${UHAI_DB_PORT:-5432}:5432"
+    volumes:
+      - postgis_data:/var/lib/postgresql
+      - ./database/init/10-extensions.sql:/docker-entrypoint-initdb.d/10-extensions.sql:ro
+      - ./database/init/20-meteo.sql:/docker-entrypoint-initdb.d/20-meteo.sql:ro
+      - ./database/init/30-meteo-context.sql:/docker-entrypoint-initdb.d/30-meteo-context.sql:ro
+      - ./database/init/40-meteo-units.sql:/docker-entrypoint-initdb.d/40-meteo-units.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U uhai -d uhai"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+    restart: unless-stopped
+
+volumes:
+  postgis_data:
