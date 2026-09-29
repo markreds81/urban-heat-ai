@@ -1,18 +1,14 @@
-import type { RefObject } from 'react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 
 import type { DrawEvent } from 'ol/interaction/Draw'
 import type { SelectEvent } from 'ol/interaction/Select'
 
 import { describeAoi } from '../map/aoiSummary'
 import type { MapContext } from '../map/createMap'
-import { createMap, disposeMap } from '../map/createMap'
 import type { AoiSummary } from '../types/aoi'
 
-/** Map state and commands exposed to the React components. */
+/** AOI state and commands exposed to the React components. */
 export interface AoiMapController {
-  /** Container the OpenLayers map is rendered into. */
-  containerRef: RefObject<HTMLDivElement | null>
   isBaseLayerVisible: boolean
   setBaseLayerVisible: (visible: boolean) => void
   isDrawing: boolean
@@ -25,27 +21,21 @@ export interface AoiMapController {
 }
 
 /**
- * Owns the OpenLayers map lifecycle and mirrors the parts of its state that
- * the UI needs. The map itself lives in `src/map`; this hook is the only
- * bridge between it and React.
+ * Attaches the Area Of Interest tool (draw / select / delete, background
+ * layer visibility) to an already-created map. The map itself is owned by
+ * `useGisMap`; this hook only reacts to `context` and is a no-op while it is
+ * `null` (before the map has mounted).
  */
-export function useAoiMap(): AoiMapController {
-  const containerRef = useRef<HTMLDivElement | null>(null)
-  const contextRef = useRef<MapContext | null>(null)
-
+export function useAoiMap(context: MapContext | null): AoiMapController {
   const [isBaseLayerVisible, setIsBaseLayerVisible] = useState(true)
   const [isDrawing, setIsDrawing] = useState(false)
   const [aoi, setAoi] = useState<AoiSummary | null>(null)
   const [isAoiSelected, setIsAoiSelected] = useState(false)
 
   useEffect(() => {
-    const container = containerRef.current
-    if (!container) {
+    if (!context) {
       return
     }
-
-    const context = createMap(container)
-    contextRef.current = context
     const { aoiSource, draw, select } = context
 
     // Only one AOI at a time: the previous one is dropped when a new
@@ -87,28 +77,27 @@ export function useAoiMap(): AoiMapController {
       draw.un('drawstart', handleDrawStart)
       draw.un('drawend', handleDrawEnd)
       select.un('select', handleSelect)
-      disposeMap(context)
-      contextRef.current = null
     }
-  }, [])
+  }, [context])
 
-  const setBaseLayerVisible = useCallback((visible: boolean) => {
-    contextRef.current?.baseLayer.setVisible(visible)
-    setIsBaseLayerVisible(visible)
-  }, [])
+  const setBaseLayerVisible = useCallback(
+    (visible: boolean) => {
+      context?.baseLayer.setVisible(visible)
+      setIsBaseLayerVisible(visible)
+    },
+    [context],
+  )
 
   const startDrawing = useCallback(() => {
-    const context = contextRef.current
     if (!context) {
       return
     }
     context.select.setActive(false)
     context.draw.setActive(true)
     setIsDrawing(true)
-  }, [])
+  }, [context])
 
   const cancelDrawing = useCallback(() => {
-    const context = contextRef.current
     if (!context) {
       return
     }
@@ -116,10 +105,9 @@ export function useAoiMap(): AoiMapController {
     context.draw.setActive(false)
     context.select.setActive(true)
     setIsDrawing(false)
-  }, [])
+  }, [context])
 
   const deleteAoi = useCallback(() => {
-    const context = contextRef.current
     if (!context) {
       return
     }
@@ -127,10 +115,9 @@ export function useAoiMap(): AoiMapController {
     context.aoiSource.clear()
     setAoi(null)
     setIsAoiSelected(false)
-  }, [])
+  }, [context])
 
   return {
-    containerRef,
     isBaseLayerVisible,
     setBaseLayerVisible,
     isDrawing,

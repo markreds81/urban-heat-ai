@@ -26,5 +26,29 @@ services:
       start_period: 30s
     restart: unless-stopped
 
+  # Optional containerized backend; not started by a plain `docker compose up`.
+  # Local `uvicorn --reload` against the venv (see backend/README.md) remains
+  # the primary development workflow. Start this with:
+  #   docker compose --profile backend up -d --wait
+  api:
+    profiles: ["backend"]
+    build:
+      context: ./backend
+    environment:
+      PGHOST: db
+      PGPORT: 5432
+      PGDATABASE: uhai
+      PGUSER: uhai
+      PGPASSWORD: ${UHAI_DB_PASSWORD:-uhai_dev_only}
+      UHAI_API_CORS_ORIGINS: ${UHAI_API_CORS_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
+    ports:
+      - "127.0.0.1:${UHAI_API_PORT:-8000}:8000"
+    volumes:
+      - ./backend:/app
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
 volumes:
   postgis_data:

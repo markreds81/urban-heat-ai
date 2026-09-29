@@ -1,7 +1,10 @@
+import type { MeteoLayerController } from '../../hooks/useMeteoLayer'
 import type { AoiSummary } from '../../types/aoi'
 import { AoiInspector } from './AoiInspector'
 import { AoiPanel } from './AoiPanel'
 import { LayersPanel } from './LayersPanel'
+import { MeteoPanel } from './MeteoPanel'
+import { MeteoStationDetail } from './MeteoStationDetail'
 
 interface SidebarProps {
   isBaseLayerVisible: boolean
@@ -12,9 +15,10 @@ interface SidebarProps {
   onDeleteAoi: () => void
   aoi: AoiSummary | null
   isAoiSelected: boolean
+  meteo: MeteoLayerController
 }
 
-/** Right-hand sidebar: layers, AOI tools and AOI inspector. */
+/** Right-hand sidebar: layers, AOI tools, AOI inspector and meteo observations. */
 export function Sidebar({
   isBaseLayerVisible,
   onBaseLayerVisibleChange,
@@ -24,6 +28,7 @@ export function Sidebar({
   onDeleteAoi,
   aoi,
   isAoiSelected,
+  meteo,
 }: SidebarProps) {
   return (
     <aside className="sidebar" aria-label="Tools">
@@ -39,6 +44,8 @@ export function Sidebar({
         onDeleteAoi={onDeleteAoi}
       />
       <AoiInspector aoi={aoi} isAoiSelected={isAoiSelected} />
+      <MeteoPanel controller={meteo} />
+      <MeteoStationDetail controller={meteo} />
     </aside>
   )
 }

@@ -87,7 +87,14 @@ anything, and keep it up to date when the project's rules change.
   with `DEFAULT nextval(...)` and column ownership.
 - MeteoHub v0.1 JSON Lines importer in `scripts/`, with atomic per-file loading.
 - Observation identity includes both level pairs and the full time range.
-- No backend API, no satellite data, no AI model, no AOI persistence.
+- Python + FastAPI read API in `backend/` over stations/variables/observations,
+  including a GeoJSON observations layer; see `backend/README.md`. It is
+  read-only and has no AI/model code.
+- Frontend meteorological observations layer (variable/context/instant
+  selection, OpenLayers point layer, station detail, value-based legend)
+  consuming that API; see README.md, "What the meteorological observations
+  layer implements". No time-series charts, no auto-refresh on pan/zoom.
+- No satellite data, no AI model, no AOI persistence.
 
 ## Meteorological unit conventions
 

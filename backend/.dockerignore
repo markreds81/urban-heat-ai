@@ -1,0 +1,9 @@
+# Keep local configuration and generated files out of the image.
+.env
+.env.*
+!.env.example
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.coverage*

@@ -33,6 +33,16 @@ export interface MapContext {
   draw: Draw
   /** Click selection restricted to the AOI layer. */
   select: Select
+  /** Source holding the currently loaded meteorological observations layer. */
+  meteoSource: VectorSource
+  meteoLayer: VectorLayer
+  /**
+   * Click selection restricted to the meteo layer, kept independent of
+   * `select` (the AOI one) so neither interferes with the other. Styling is
+   * managed entirely by src/map/meteoLayer.ts, not by this interaction
+   * (`style: null` below), so it never overrides a feature's value colour.
+   */
+  meteoSelect: Select
 }
 
 /** Creates the OpenLayers map and its interactions on the given container. */
@@ -49,9 +59,17 @@ export function createMap(target: HTMLElement): MapContext {
     properties: { title: 'Area of Interest' },
   })
 
+  // Each feature carries its own value-based style (src/map/meteoLayer.ts),
+  // so this layer has no shared `style` option.
+  const meteoSource = new VectorSource()
+  const meteoLayer = new VectorLayer({
+    source: meteoSource,
+    properties: { title: 'Meteorological observations' },
+  })
+
   const map = new Map({
     target,
-    layers: [baseLayer, aoiLayer],
+    layers: [baseLayer, aoiLayer, meteoLayer],
     view: new View({
       projection: MAP_PROJECTION,
       center: fromLonLat(INITIAL_CENTER_LON_LAT, MAP_PROJECTION),
@@ -78,7 +96,15 @@ export function createMap(target: HTMLElement): MapContext {
   })
   map.addInteraction(select)
 
-  return { map, baseLayer, aoiSource, aoiLayer, draw, select }
+  const meteoSelect = new Select({
+    condition: singleClick,
+    layers: [meteoLayer],
+    // Selection highlighting is applied per-feature by meteoLayer.ts.
+    style: null,
+  })
+  map.addInteraction(meteoSelect)
+
+  return { map, baseLayer, aoiSource, aoiLayer, draw, select, meteoSource, meteoLayer, meteoSelect }
 }
 
 /** Releases the map resources; call it when the container unmounts. */
