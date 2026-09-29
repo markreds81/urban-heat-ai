@@ -94,6 +94,20 @@ anything, and keep it up to date when the project's rules change.
   selection, OpenLayers point layer, station detail, value-based legend)
   consuming that API; see README.md, "What the meteorological observations
   layer implements". No time-series charts, no auto-refresh on pan/zoom.
+- Air temperature (`B12101`) is converted Kelvin→Celsius for display only,
+  in `frontend/src/utils/unitDisplay.ts`; API responses, application state
+  and map feature properties stay in the original WMO units untouched. No
+  other variable is converted.
+- Sidebar reorganized into Explore (per-layer visibility + collapsible
+  controls) and Details (whatever is selected on the map) tabs; AOI actions
+  moved to a map-overlaid toolbar. Selection (station/AOI) is unified in
+  `hooks/useMapSelection.ts` - a single click hit-test across layers, not
+  independent OpenLayers `Select` interactions - so a click hitting more
+  than one element offers an explicit chooser. See README.md, "Sidebar
+  organization: Explore and Details tabs".
+- The map toolbar also has a "My location" button (`hooks/useGeolocation.ts`,
+  `map/mapView.ts`) that recentres the view on the position from the
+  browser's Geolocation API - client-side only, never sent to the backend.
 - No satellite data, no AI model, no AOI persistence.
 
 ## Meteorological unit conventions

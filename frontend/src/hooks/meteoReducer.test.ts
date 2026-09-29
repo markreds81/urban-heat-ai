@@ -5,13 +5,13 @@ import type { AvailabilityOut, LayerFeatureProperties, VariableOut } from '../ty
 import {
   canLoadLayer,
   hasDisplayedLayer,
+  hasUnappliedChanges,
   initialMeteoState,
+  isStationLoaded,
   meteoReducer,
   pickInitialVariableCode,
   selectedContextOf,
-  selectedStationOf,
   type AppliedLayerQuery,
-  type MeteoState,
 } from './meteoReducer'
 
 const VARIABLES: VariableOut[] = [
@@ -133,7 +133,21 @@ describe('meteoReducer: variable and context selection', () => {
   })
 })
 
-describe('meteoReducer: layer load and selection', () => {
+describe('isStationLoaded', () => {
+  it('is true when the pkid is among the loaded features', () => {
+    expect(isStationLoaded([feature(42), feature(43)], 42)).toBe(true)
+  })
+
+  it('is false when it is not (e.g. dropped by a reload)', () => {
+    expect(isStationLoaded([feature(43), feature(44)], 42)).toBe(false)
+  })
+
+  it('is false for an empty feature list', () => {
+    expect(isStationLoaded([], 42)).toBe(false)
+  })
+})
+
+describe('meteoReducer: layer load', () => {
   const appliedQuery: AppliedLayerQuery = {
     variableCode: 'B12101',
     variableName: 'Temperature/air temperature',
@@ -143,26 +157,6 @@ describe('meteoReducer: layer load and selection', () => {
     at: '2026-08-07T23:55:00Z',
     maxAgeSeconds: 3600,
   }
-
-  it('keeps the selected station when it is still present after a reload', () => {
-    const selected = meteoReducer(initialMeteoState, { type: 'selectStation', pkid: 42 })
-    const reloaded = meteoReducer(selected, {
-      type: 'layerLoaded',
-      features: [feature(42), feature(43)],
-      appliedQuery,
-    })
-    expect(reloaded.selectedStationPkid).toBe(42)
-  })
-
-  it('closes the detail when the selected station is no longer present', () => {
-    const selected = meteoReducer(initialMeteoState, { type: 'selectStation', pkid: 42 })
-    const reloaded = meteoReducer(selected, {
-      type: 'layerLoaded',
-      features: [feature(43), feature(44)],
-      appliedQuery,
-    })
-    expect(reloaded.selectedStationPkid).toBeNull()
-  })
 
   it('marks the layer stale on a failed reload but keeps the previous features', () => {
     const loaded = meteoReducer(initialMeteoState, {
@@ -191,19 +185,6 @@ describe('selectors', () => {
       availability: availabilityWith(CTX1),
     })
     expect(selectedContextOf(state)).toEqual(CTX1)
-  })
-
-  it('selectedStationOf resolves the selected feature by station pkid', () => {
-    let state: MeteoState = meteoReducer(initialMeteoState, {
-      type: 'layerLoaded',
-      features: [feature(1), feature(2)],
-      appliedQuery: {
-        variableCode: 'B12101', variableName: null, unitCode: null, unitName: null,
-        context: CTX1, at: '2026-08-07T23:55:00Z', maxAgeSeconds: 3600,
-      },
-    })
-    state = meteoReducer(state, { type: 'selectStation', pkid: 2 })
-    expect(selectedStationOf(state)?.station_pkid).toBe(2)
   })
 
   it('canLoadLayer requires a variable, a context and a valid instant/tolerance', () => {
@@ -288,5 +269,62 @@ describe('hasDisplayedLayer: legend/summary visibility survives a failed refresh
     let state = meteoReducer(initialMeteoState, { type: 'selectVariable', code: 'B12101' })
     state = meteoReducer(state, { type: 'availabilityLoaded', availability: availabilityWith(CTX1) })
     expect(hasDisplayedLayer(state)).toBe(false) // selection ready, but nothing ever loaded yet
+  })
+})
+
+describe('hasUnappliedChanges', () => {
+  const appliedQuery: AppliedLayerQuery = {
+    variableCode: 'B12101',
+    variableName: 'Temperature/air temperature',
+    unitCode: 'K',
+    unitName: 'kelvin',
+    context: CTX1,
+    at: '2026-08-07T23:55:00Z',
+    maxAgeSeconds: 3600,
+  }
+
+  function loadedState() {
+    let state = meteoReducer(initialMeteoState, { type: 'selectVariable', code: 'B12101' })
+    state = meteoReducer(state, { type: 'availabilityLoaded', availability: availabilityWith(CTX1) })
+    state = meteoReducer(state, { type: 'setAt', value: '2026-08-07T23:55' })
+    state = meteoReducer(state, { type: 'setMaxAgeSeconds', value: '3600' })
+    return meteoReducer(state, { type: 'layerLoaded', features: [feature(1)], appliedQuery })
+  }
+
+  it('is false before anything has ever been applied, even with a complete selection', () => {
+    let state = meteoReducer(initialMeteoState, { type: 'selectVariable', code: 'B12101' })
+    state = meteoReducer(state, { type: 'availabilityLoaded', availability: availabilityWith(CTX1) })
+    state = meteoReducer(state, { type: 'setMaxAgeSeconds', value: '3600' })
+    expect(hasUnappliedChanges(state)).toBe(false)
+  })
+
+  it('is false right after a successful load that matches the current selection', () => {
+    expect(hasUnappliedChanges(loadedState())).toBe(false)
+  })
+
+  it('becomes true after switching the variable away from what is applied', () => {
+    const state = meteoReducer(loadedState(), { type: 'selectVariable', code: 'B10004' })
+    expect(hasUnappliedChanges(state)).toBe(true)
+  })
+
+  it('becomes true after changing the reference instant', () => {
+    const state = meteoReducer(loadedState(), { type: 'setAt', value: '2026-08-02T10:00' })
+    expect(hasUnappliedChanges(state)).toBe(true)
+  })
+
+  it('becomes true after changing the tolerance', () => {
+    const state = meteoReducer(loadedState(), { type: 'setMaxAgeSeconds', value: '60' })
+    expect(hasUnappliedChanges(state)).toBe(true)
+  })
+
+  it('is removed again once a new load applies the changed selection', () => {
+    const changed = meteoReducer(loadedState(), { type: 'setMaxAgeSeconds', value: '60' })
+    expect(hasUnappliedChanges(changed)).toBe(true)
+    const reapplied = meteoReducer(changed, {
+      type: 'layerLoaded',
+      features: [feature(1)],
+      appliedQuery: { ...appliedQuery, maxAgeSeconds: 60 },
+    })
+    expect(hasUnappliedChanges(reapplied)).toBe(false)
   })
 })

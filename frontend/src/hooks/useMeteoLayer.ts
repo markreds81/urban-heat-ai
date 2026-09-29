@@ -1,32 +1,40 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef } from 'react'
 
-import type { SelectEvent } from 'ol/interaction/Select'
-
 import type { ApiError } from '../api/meteoClient'
 import { fetchAvailability, fetchLayerObservations, fetchVariables } from '../api/meteoClient'
 import type { MapContext } from '../map/createMap'
-import { applyMeteoFeatures, setMeteoSelectionStyle, syncMeteoSelection } from '../map/meteoLayer'
+import { applyMeteoFeatures, setMeteoSelectionStyle } from '../map/meteoLayer'
 import type { LayerFeatureProperties, VariableOut } from '../types/meteo'
+import type { MaxAgePresetKey } from '../utils/maxAgePresets'
 import { colorForValue, computeValueRange, type ValueRange } from '../utils/valueScale'
 import { createLatestRequestGuard } from '../utils/latestRequest'
 import { datetimeLocalToUtcIso } from '../utils/utcTime'
+import type { MapSelectionController } from './useMapSelection'
 import type { MeteoState } from './meteoReducer'
-import { canLoadLayer, initialMeteoState, meteoReducer, selectedContextOf, selectedStationOf } from './meteoReducer'
+import {
+  canLoadLayer,
+  hasUnappliedChanges,
+  initialMeteoState,
+  isStationLoaded,
+  meteoReducer,
+  selectedContextOf,
+} from './meteoReducer'
 
 export interface MeteoLayerController {
   state: MeteoState
   selectedStation: LayerFeatureProperties | null
   valueRange: ValueRange | null
   canLoadLayer: boolean
+  hasUnappliedChanges: boolean
   selectVariable: (code: string) => void
   selectContext: (key: string) => void
   setAt: (value: string) => void
   setMaxAgeSeconds: (value: string) => void
+  selectMaxAgePreset: (key: MaxAgePresetKey) => void
   setLayerVisible: (visible: boolean) => void
   loadLayer: () => void
   retryVariables: () => void
   retryAvailability: () => void
-  selectStation: (pkid: number | null) => void
 }
 
 function describeApiError(error: ApiError): string {
@@ -47,14 +55,31 @@ function describeApiError(error: ApiError): string {
  * meteo vector layer on an already-created map (see useGisMap). Business
  * rules live in the pure `meteoReducer`; this hook only performs the async
  * calls and OpenLayers side effects around it.
+ *
+ * `mapSelection` is the shared "what is being inspected" state (see
+ * useMapSelection.ts); this hook never manages station selection itself,
+ * only reacts to it and closes it when the selected station stops being
+ * loaded.
  */
-export function useMeteoLayer(context: MapContext | null): MeteoLayerController {
+export function useMeteoLayer(context: MapContext | null, mapSelection: MapSelectionController): MeteoLayerController {
   const [state, dispatch] = useReducer(meteoReducer, initialMeteoState)
 
   const layerGuard = useRef(createLatestRequestGuard()).current
   const availabilityGuard = useRef(createLatestRequestGuard()).current
   const layerAbortRef = useRef<AbortController | null>(null)
   const availabilityAbortRef = useRef<AbortController | null>(null)
+
+  // Always-current ref: `loadLayer`'s async `.then()` callback below must
+  // read whatever is selected *when the response arrives*, not whatever
+  // was selected when the request was sent - `mapSelection` itself would
+  // otherwise be a stale closure over the selection at call time (the
+  // user may have selected an AOI, or a different station, while the
+  // request was in flight). Updated in an effect, not during render, so
+  // render itself stays pure (mirrors hooks/useAoiMap.ts's same pattern).
+  const mapSelectionRef = useRef(mapSelection)
+  useEffect(() => {
+    mapSelectionRef.current = mapSelection
+  })
 
   const retryVariables = useCallback(() => {
     dispatch({ type: 'variablesLoading' })
@@ -124,12 +149,12 @@ export function useMeteoLayer(context: MapContext | null): MeteoLayerController 
     dispatch({ type: 'setMaxAgeSeconds', value })
   }, [])
 
-  const setLayerVisible = useCallback((visible: boolean) => {
-    dispatch({ type: 'setLayerVisible', visible })
+  const selectMaxAgePreset = useCallback((key: MaxAgePresetKey) => {
+    dispatch({ type: 'selectMaxAgePreset', key })
   }, [])
 
-  const selectStation = useCallback((pkid: number | null) => {
-    dispatch({ type: 'selectStation', pkid })
+  const setLayerVisible = useCallback((visible: boolean) => {
+    dispatch({ type: 'setLayerVisible', visible })
   }, [])
 
   // Background layer visibility mirrors state onto the OpenLayers layer.
@@ -137,49 +162,29 @@ export function useMeteoLayer(context: MapContext | null): MeteoLayerController 
     context?.meteoLayer.setVisible(state.isLayerVisible)
   }, [context, state.isLayerVisible])
 
-  // Station clicks on the map become the selected-station state.
-  useEffect(() => {
-    if (!context) {
-      return
+  const selectedStation = useMemo(() => {
+    if (mapSelection.selected?.kind !== 'station') {
+      return null
     }
-    const { meteoSelect } = context
-    const handleSelect = (event: SelectEvent) => {
-      const feature = event.selected[0]
-      if (!feature) {
-        dispatch({ type: 'selectStation', pkid: null })
-        return
-      }
-      const properties = feature.getProperties() as LayerFeatureProperties
-      dispatch({ type: 'selectStation', pkid: properties.station_pkid })
-    }
-    meteoSelect.on('select', handleSelect)
-    return () => {
-      meteoSelect.un('select', handleSelect)
-    }
-  }, [context])
+    const pkid = mapSelection.selected.pkid
+    return state.loadedFeatures.find((feature) => feature.station_pkid === pkid) ?? null
+  }, [mapSelection.selected, state.loadedFeatures])
 
   const valueRange = useMemo(
     () => computeValueRange(state.loadedFeatures.map((feature) => feature.value)),
     [state.loadedFeatures],
   )
 
-  // Keeps both the visual highlight and OpenLayers' own selected-feature
-  // bookkeeping (see syncMeteoSelection) in sync with the current
-  // selection, whatever changed it: a map click, the detail panel's Close
-  // button, or the reducer clearing the selection because the station is
-  // no longer present after a reload. Re-running this after every reload
-  // (via the `valueRange` dependency, which changes whenever
-  // `loadedFeatures` does) also re-points OpenLayers at the *new* feature
-  // object for a station that stays selected across the reload.
+  // Keeps the visual highlight in sync with the shared selection and with
+  // the currently loaded features (e.g. re-pointing at the right colour
+  // after a reload).
   useEffect(() => {
     if (!context) {
       return
     }
-    syncMeteoSelection(context.meteoSelect, context.meteoSource, state.selectedStationPkid)
-    setMeteoSelectionStyle(context.meteoSource, state.selectedStationPkid, (value) =>
-      colorForValue(value, valueRange),
-    )
-  }, [context, state.selectedStationPkid, valueRange])
+    const pkid = mapSelection.selected?.kind === 'station' ? mapSelection.selected.pkid : null
+    setMeteoSelectionStyle(context.meteoSource, pkid, (value) => colorForValue(value, valueRange))
+  }, [context, mapSelection.selected, valueRange])
 
   const loadLayer = useCallback(() => {
     if (!context || !canLoadLayer(state) || state.selectedVariableCode === null) {
@@ -215,15 +220,32 @@ export function useMeteoLayer(context: MapContext | null): MeteoLayerController 
         return
       }
       const collection = result.data
-      const values = collection.features.map((feature) => feature.properties.value)
+      const loadedProperties = collection.features.map((feature) => feature.properties)
+      const values = loadedProperties.map((properties) => properties.value)
       const range = computeValueRange(values)
-      // Replaces every feature; the selection-sync effect below re-points
-      // OpenLayers' selected-feature bookkeeping and the highlight once the
-      // reducer resolves whether the selected station is still present.
       applyMeteoFeatures(context.meteoSource, collection, (value) => colorForValue(value, range))
+
+      // Read the *current* selection (via the ref, not the `mapSelection`
+      // captured when this request started - see mapSelectionRef above):
+      // - an AOI selected in the meantime is left alone entirely;
+      // - a station selected in the meantime (even a different one from
+      //   whichever was selected when this request started) is kept if
+      //   it is present in this load;
+      // - the detail is closed only if the *currently* selected station
+      //   is not present in this load;
+      // - a selection the user closed while waiting (null) is never
+      //   restored - there is nothing to compare, so nothing happens.
+      const currentSelection = mapSelectionRef.current
+      if (
+        currentSelection.selected?.kind === 'station' &&
+        !isStationLoaded(loadedProperties, currentSelection.selected.pkid)
+      ) {
+        currentSelection.select(null)
+      }
+
       dispatch({
         type: 'layerLoaded',
-        features: collection.features.map((feature) => feature.properties),
+        features: loadedProperties,
         appliedQuery: {
           variableCode,
           variableName: variable?.name ?? collection.meta.variable.name,
@@ -247,17 +269,18 @@ export function useMeteoLayer(context: MapContext | null): MeteoLayerController 
 
   return {
     state,
-    selectedStation: selectedStationOf(state),
+    selectedStation,
     valueRange,
     canLoadLayer: canLoadLayer(state),
+    hasUnappliedChanges: hasUnappliedChanges(state),
     selectVariable,
     selectContext,
     setAt,
     setMaxAgeSeconds,
+    selectMaxAgePreset,
     setLayerVisible,
     loadLayer,
     retryVariables,
     retryAvailability,
-    selectStation,
   }
 }

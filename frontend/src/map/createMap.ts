@@ -1,8 +1,6 @@
 import Map from 'ol/Map'
 import View from 'ol/View'
-import { singleClick } from 'ol/events/condition'
 import Draw from 'ol/interaction/Draw'
-import Select from 'ol/interaction/Select'
 import TileLayer from 'ol/layer/Tile'
 import VectorLayer from 'ol/layer/Vector'
 import { fromLonLat } from 'ol/proj'
@@ -16,11 +14,15 @@ import {
   MAX_ZOOM,
   MIN_ZOOM,
 } from './config'
-import { AOI_DRAW_STYLE, AOI_SELECTED_STYLE, AOI_STYLE } from './styles'
+import { AOI_DRAW_STYLE, AOI_STYLE } from './styles'
 
 /**
  * Everything the React layer needs to drive the OpenLayers map.
  * The map instance is created and owned here; React only reacts to it.
+ *
+ * Selection (which AOI/station is being inspected) is deliberately not an
+ * OpenLayers `Select` interaction here: see hooks/useMapSelection.ts for
+ * why a single, explicit hit-test on click replaces that.
  */
 export interface MapContext {
   map: Map
@@ -31,18 +33,9 @@ export interface MapContext {
   aoiLayer: VectorLayer
   /** Polygon drawing interaction, inactive until the user starts a drawing. */
   draw: Draw
-  /** Click selection restricted to the AOI layer. */
-  select: Select
   /** Source holding the currently loaded meteorological observations layer. */
   meteoSource: VectorSource
   meteoLayer: VectorLayer
-  /**
-   * Click selection restricted to the meteo layer, kept independent of
-   * `select` (the AOI one) so neither interferes with the other. Styling is
-   * managed entirely by src/map/meteoLayer.ts, not by this interaction
-   * (`style: null` below), so it never overrides a feature's value colour.
-   */
-  meteoSelect: Select
 }
 
 /** Creates the OpenLayers map and its interactions on the given container. */
@@ -87,24 +80,7 @@ export function createMap(target: HTMLElement): MapContext {
   draw.setActive(false)
   map.addInteraction(draw)
 
-  // `singleClick` (and not `click`) so that the last click of the
-  // double-click that closes a polygon does not immediately deselect it.
-  const select = new Select({
-    condition: singleClick,
-    layers: [aoiLayer],
-    style: AOI_SELECTED_STYLE,
-  })
-  map.addInteraction(select)
-
-  const meteoSelect = new Select({
-    condition: singleClick,
-    layers: [meteoLayer],
-    // Selection highlighting is applied per-feature by meteoLayer.ts.
-    style: null,
-  })
-  map.addInteraction(meteoSelect)
-
-  return { map, baseLayer, aoiSource, aoiLayer, draw, select, meteoSource, meteoLayer, meteoSelect }
+  return { map, baseLayer, aoiSource, aoiLayer, draw, meteoSource, meteoLayer }
 }
 
 /** Releases the map resources; call it when the container unmounts. */

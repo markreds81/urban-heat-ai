@@ -1,51 +1,61 @@
+import type { MapSelectionController } from '../../hooks/useMapSelection'
 import type { MeteoLayerController } from '../../hooks/useMeteoLayer'
 import type { AoiSummary } from '../../types/aoi'
-import { AoiInspector } from './AoiInspector'
-import { AoiPanel } from './AoiPanel'
-import { LayersPanel } from './LayersPanel'
-import { MeteoPanel } from './MeteoPanel'
-import { MeteoStationDetail } from './MeteoStationDetail'
+import { DetailsTab } from './DetailsTab'
+import { ExploreTab } from './ExploreTab'
+import { TabList, TabPanel, type TabDefinition } from './Tabs'
+
+export type SidebarTabId = 'explore' | 'details'
+
+const TABS: TabDefinition[] = [
+  { id: 'explore', label: 'Explore' },
+  { id: 'details', label: 'Details' },
+]
 
 interface SidebarProps {
+  activeTab: SidebarTabId
+  onActiveTabChange: (tab: SidebarTabId) => void
   isBaseLayerVisible: boolean
   onBaseLayerVisibleChange: (visible: boolean) => void
-  isDrawing: boolean
-  onStartDrawing: () => void
-  onCancelDrawing: () => void
-  onDeleteAoi: () => void
-  aoi: AoiSummary | null
-  isAoiSelected: boolean
   meteo: MeteoLayerController
+  mapSelection: MapSelectionController
+  aoi: AoiSummary | null
 }
 
-/** Right-hand sidebar: layers, AOI tools, AOI inspector and meteo observations. */
+/**
+ * Right-hand sidebar: a fixed Explore/Details tab header over a scrollable
+ * content area. Both panels stay mounted at all times (see `Tabs.tsx`), so
+ * switching tabs never recreates the map, reloads data, or loses expanded
+ * sections/in-progress filters.
+ */
 export function Sidebar({
+  activeTab,
+  onActiveTabChange,
   isBaseLayerVisible,
   onBaseLayerVisibleChange,
-  isDrawing,
-  onStartDrawing,
-  onCancelDrawing,
-  onDeleteAoi,
-  aoi,
-  isAoiSelected,
   meteo,
+  mapSelection,
+  aoi,
 }: SidebarProps) {
   return (
     <aside className="sidebar" aria-label="Tools">
-      <LayersPanel
-        isBaseLayerVisible={isBaseLayerVisible}
-        onBaseLayerVisibleChange={onBaseLayerVisibleChange}
+      <TabList
+        tabs={TABS}
+        activeTabId={activeTab}
+        onActiveTabChange={(id) => onActiveTabChange(id as SidebarTabId)}
       />
-      <AoiPanel
-        isDrawing={isDrawing}
-        hasAoi={aoi !== null}
-        onStartDrawing={onStartDrawing}
-        onCancelDrawing={onCancelDrawing}
-        onDeleteAoi={onDeleteAoi}
-      />
-      <AoiInspector aoi={aoi} isAoiSelected={isAoiSelected} />
-      <MeteoPanel controller={meteo} />
-      <MeteoStationDetail controller={meteo} />
+      <div className="sidebar__content">
+        <TabPanel id="explore" isActive={activeTab === 'explore'}>
+          <ExploreTab
+            isBaseLayerVisible={isBaseLayerVisible}
+            onBaseLayerVisibleChange={onBaseLayerVisibleChange}
+            meteo={meteo}
+          />
+        </TabPanel>
+        <TabPanel id="details" isActive={activeTab === 'details'}>
+          <DetailsTab mapSelection={mapSelection} meteo={meteo} aoi={aoi} />
+        </TabPanel>
+      </div>
     </aside>
   )
 }

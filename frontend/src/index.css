@@ -9,7 +9,7 @@
   --color-accent: #e2603c;
   --color-accent-dark: #b8391a;
 
-  --sidebar-width: 320px;
+  --sidebar-width: 380px;
   --header-height: 48px;
 
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
@@ -86,6 +86,51 @@ body,
   inset: 0;
 }
 
+/* Map toolbar overlay (AOI tools, "my location") - top right, clear of
+   OpenLayers' zoom control (top left) and attribution (bottom right). */
+.map-toolbar {
+  position: absolute;
+  top: 0.75rem;
+  right: 0.75rem;
+  z-index: 1;
+  display: flex;
+  gap: 0.5rem;
+  padding: 0.4rem;
+  border-radius: 6px;
+  background-color: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 1px 4px rgba(29, 39, 51, 0.25);
+}
+
+.map-toolbar__button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.4rem 0.65rem;
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  background-color: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.map-toolbar__button:hover:not(:disabled) {
+  border-color: var(--color-text-muted);
+}
+
+.map-toolbar__button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.map-toolbar__button[aria-pressed='true'] {
+  border-color: var(--color-accent-dark);
+  background-color: var(--color-accent);
+  color: #ffffff;
+}
+
 .map-view__hint {
   position: absolute;
   left: 50%;
@@ -100,14 +145,70 @@ body,
   pointer-events: none;
 }
 
+.map-view__geolocation-error {
+  position: absolute;
+  top: 3.5rem;
+  right: 0.75rem;
+  z-index: 1;
+  margin: 0;
+  padding: 0.4rem 0.75rem;
+  border-radius: 4px;
+  background-color: rgba(178, 34, 34, 0.92);
+  color: #ffffff;
+  font-size: 0.8rem;
+  max-width: 220px;
+}
+
 /* Sidebar ----------------------------------------------------------------- */
 
 .sidebar {
+  display: flex;
+  flex-direction: column;
   flex: none;
   width: var(--sidebar-width);
-  overflow-y: auto;
+  min-height: 0;
   border-left: 1px solid var(--color-border);
   background-color: var(--color-surface);
+}
+
+.sidebar__content {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* Tabs (fixed header; only .sidebar__content scrolls) ---------------------- */
+
+.tabs {
+  display: flex;
+  flex: none;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.tabs__tab {
+  flex: 1;
+  padding: 0.65rem 0.5rem;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tabs__tab:hover {
+  color: var(--color-text);
+}
+
+.tabs__tab:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+
+.tabs__tab--active {
+  color: var(--color-accent-dark);
+  border-bottom-color: var(--color-accent);
 }
 
 .sidebar-section {
@@ -159,6 +260,61 @@ body,
   letter-spacing: 0.04em;
 }
 
+/* Layer sections (Explore tab) --------------------------------------------- */
+
+.layer-section__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.layer-section__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.2rem 0.5rem;
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  background-color: var(--color-surface);
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.layer-section__toggle:hover {
+  border-color: var(--color-text-muted);
+  color: var(--color-text);
+}
+
+.layer-section__body {
+  margin-top: 0.5rem;
+}
+
+.disclosure {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-top: 0.5rem;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--color-accent-dark);
+  font: inherit;
+  font-size: 0.75rem;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.status--pending {
+  margin-top: 0.5rem;
+  color: var(--color-accent-dark);
+  font-weight: 600;
+  font-size: 0.8rem;
+}
+
 /* Buttons ----------------------------------------------------------------- */
 
 .button-row {
@@ -168,6 +324,9 @@ body,
 }
 
 .button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
   padding: 0.4rem 0.75rem;
   border: 1px solid var(--color-border);
   border-radius: 4px;
@@ -266,6 +425,32 @@ body,
   background-color: var(--color-surface);
   color: var(--color-text);
   font: inherit;
+  min-width: 0;
+}
+
+.field-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+/* Side-by-side label + control when the sidebar is wide enough; wraps to
+   stacked automatically on narrow viewports (see the media query below). */
+.field--inline {
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.field--inline .field__label {
+  flex: none;
+  white-space: nowrap;
+}
+
+.field--inline .field__control {
+  flex: 1;
+  min-width: 8rem;
 }
 
 /* Legend ----------------------------------------------------------------- */
@@ -293,4 +478,40 @@ body,
   font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
   color: var(--color-text-muted);
+}
+
+/* Selection chooser --------------------------------------------------------- */
+
+.chooser-list {
+  margin: 0.75rem 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.chooser-list__button {
+  width: 100%;
+  text-align: left;
+}
+
+/* Narrow/short viewports: stack the map and sidebar instead of scrolling
+   horizontally, and let the sidebar take a natural, reachable height. */
+@media (max-width: 640px) {
+  .app__body {
+    flex-direction: column;
+  }
+
+  .map-view {
+    flex: none;
+    height: 55vh;
+    min-height: 220px;
+  }
+
+  .sidebar {
+    width: 100%;
+    flex: 1;
+    min-height: 0;
+  }
 }

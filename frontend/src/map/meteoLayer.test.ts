@@ -1,11 +1,10 @@
 import type Point from 'ol/geom/Point'
-import Select from 'ol/interaction/Select'
 import { fromLonLat } from 'ol/proj'
 import VectorSource from 'ol/source/Vector'
 import { describe, expect, it } from 'vitest'
 
 import { GEOGRAPHIC_PROJECTION, MAP_PROJECTION } from './config'
-import { applyMeteoFeatures, setMeteoSelectionStyle, syncMeteoSelection } from './meteoLayer'
+import { applyMeteoFeatures, setMeteoSelectionStyle } from './meteoLayer'
 import type { LayerFeatureCollection } from '../types/meteo'
 
 function sampleCollection(): LayerFeatureCollection {
@@ -97,76 +96,5 @@ describe('setMeteoSelectionStyle', () => {
     applyMeteoFeatures(source, sampleCollection(), () => '#000')
     expect(() => setMeteoSelectionStyle(source, 7, () => '#000')).not.toThrow()
     expect(source.getFeatures()).toHaveLength(1)
-  })
-})
-
-describe('syncMeteoSelection', () => {
-  // OpenLayers' Select interaction tracks "currently selected" in its own
-  // `getFeatures()` collection, and only fires a new `select` event for a
-  // feature that is not already in it - clicking an already-selected
-  // feature again is a no-op there. Closing the detail panel is a plain
-  // React state change; without also clearing this collection, OpenLayers
-  // still believes the closed station is selected, so clicking it again
-  // fires nothing and the panel cannot be reopened. These tests exercise
-  // the real OpenLayers Select/VectorSource objects (no map/DOM needed for
-  // this - `getFeatures()` does not require a rendered map).
-
-  it('clears the Select interaction\'s own bookkeeping when the station is deselected (Close)', () => {
-    const source = new VectorSource()
-    applyMeteoFeatures(source, sampleCollection(), () => '#000')
-    const select = new Select({ layers: [] })
-    const feature = source.getFeatureById(7)!
-
-    // Simulates OpenLayers' own state right after the user's first click.
-    select.getFeatures().push(feature)
-    expect(select.getFeatures().getArray()).toEqual([feature])
-
-    // Simulates "Close": the fix must empty OpenLayers' bookkeeping too,
-    // not just the application's React state.
-    syncMeteoSelection(select, source, null)
-    expect(select.getFeatures().getLength()).toBe(0)
-  })
-
-  it('lets the same station be selected again immediately after being cleared', () => {
-    const source = new VectorSource()
-    applyMeteoFeatures(source, sampleCollection(), () => '#000')
-    const select = new Select({ layers: [] })
-    const feature = source.getFeatureById(7)!
-
-    select.getFeatures().push(feature)
-    syncMeteoSelection(select, source, null) // Close.
-    syncMeteoSelection(select, source, 7) // Click the same station again.
-
-    expect(select.getFeatures().getArray()).toEqual([feature])
-  })
-
-  it('re-points the selection at the new feature object after the layer is reloaded', () => {
-    const source = new VectorSource()
-    applyMeteoFeatures(source, sampleCollection(), () => '#000')
-    const select = new Select({ layers: [] })
-    const staleFeature = source.getFeatureById(7)!
-    select.getFeatures().push(staleFeature)
-
-    // A reload replaces every feature, including station 7's, with a new
-    // object at the same id.
-    applyMeteoFeatures(source, sampleCollection(), () => '#000')
-    const freshFeature = source.getFeatureById(7)!
-    expect(freshFeature).not.toBe(staleFeature)
-
-    syncMeteoSelection(select, source, 7)
-    expect(select.getFeatures().getArray()).toEqual([freshFeature])
-  })
-
-  it('clears the selection when the station is no longer present after a reload', () => {
-    const source = new VectorSource()
-    applyMeteoFeatures(source, sampleCollection(), () => '#000')
-    const select = new Select({ layers: [] })
-    select.getFeatures().push(source.getFeatureById(7)!)
-
-    const empty: LayerFeatureCollection = { ...sampleCollection(), features: [] }
-    applyMeteoFeatures(source, empty, () => '#000')
-
-    syncMeteoSelection(select, source, null)
-    expect(select.getFeatures().getLength()).toBe(0)
   })
 })

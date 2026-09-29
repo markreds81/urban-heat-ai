@@ -10,6 +10,7 @@
 import { MAX_AGE_SECONDS_LIMIT } from '../api/meteoClient'
 import { contextKey } from '../api/context'
 import type { AvailabilityOut, LayerFeatureProperties, ObservationContext, VariableOut } from '../types/meteo'
+import { MAX_AGE_PRESETS, type MaxAgePresetKey } from '../utils/maxAgePresets'
 import { datetimeLocalToUtcIso, utcIsoToDatetimeLocal } from '../utils/utcTime'
 
 export type LoadStatus = 'idle' | 'loading' | 'loaded' | 'error'
@@ -45,6 +46,15 @@ export interface MeteoState {
   /** Once true, availability reloads must never overwrite `atInput`. */
   atManuallySet: boolean
   maxAgeSecondsInput: string
+  /**
+   * Which tolerance preset is explicitly selected, independent of whether
+   * `maxAgeSecondsInput` happens to numerically match one - selecting
+   * "Custom" must reveal the free-form field and keep it visible while
+   * typing, even if the typed value equals a preset's seconds. Read/set
+   * only via `selectMaxAgePreset`/`setMaxAgeSeconds`, never derived from
+   * `maxAgeSecondsInput` alone (see MeteoLayerSection.tsx).
+   */
+  maxAgeInputMode: MaxAgePresetKey
 
   layerStatus: LoadStatus
   layerError: string | null
@@ -58,8 +68,6 @@ export interface MeteoState {
    * in-preparation selection above. */
   appliedQuery: AppliedLayerQuery | null
   loadedFeatures: LayerFeatureProperties[]
-
-  selectedStationPkid: number | null
 }
 
 export const initialMeteoState: MeteoState = {
@@ -75,12 +83,12 @@ export const initialMeteoState: MeteoState = {
   atInput: '',
   atManuallySet: false,
   maxAgeSecondsInput: '',
+  maxAgeInputMode: 'custom',
   layerStatus: 'idle',
   layerError: null,
   isStale: false,
   appliedQuery: null,
   loadedFeatures: [],
-  selectedStationPkid: null,
 }
 
 export type MeteoAction =
@@ -94,11 +102,11 @@ export type MeteoAction =
   | { type: 'selectContext'; key: string }
   | { type: 'setAt'; value: string }
   | { type: 'setMaxAgeSeconds'; value: string }
+  | { type: 'selectMaxAgePreset'; key: MaxAgePresetKey }
   | { type: 'setLayerVisible'; visible: boolean }
   | { type: 'layerLoading' }
   | { type: 'layerLoaded'; features: LayerFeatureProperties[]; appliedQuery: AppliedLayerQuery }
   | { type: 'layerFailed'; message: string }
-  | { type: 'selectStation'; pkid: number | null }
 
 /** As required: prefer B12101 when present, else the first available variable. */
 export function pickInitialVariableCode(variables: VariableOut[]): string | null {
@@ -179,7 +187,21 @@ export function meteoReducer(state: MeteoState, action: MeteoAction): MeteoState
       return { ...state, atInput: action.value, atManuallySet: true }
 
     case 'setMaxAgeSeconds':
+      // Only ever dispatched from the free-form field, which is only
+      // rendered while maxAgeInputMode === 'custom' - so this never needs
+      // to touch the mode itself, and typing a value that happens to equal
+      // a preset's seconds never silently leaves Custom.
       return { ...state, maxAgeSecondsInput: action.value }
+
+    case 'selectMaxAgePreset': {
+      const preset = MAX_AGE_PRESETS.find((candidate) => candidate.key === action.key)
+      if (preset && preset.seconds !== null) {
+        return { ...state, maxAgeInputMode: preset.key, maxAgeSecondsInput: String(preset.seconds) }
+      }
+      // 'custom' (or an unrecognized key, defensively): keep the current
+      // value exactly as it is and just reveal the free-form field.
+      return { ...state, maxAgeInputMode: 'custom' }
+    }
 
     case 'setLayerVisible':
       return { ...state, isLayerVisible: action.visible }
@@ -187,10 +209,7 @@ export function meteoReducer(state: MeteoState, action: MeteoAction): MeteoState
     case 'layerLoading':
       return { ...state, layerStatus: 'loading', layerError: null }
 
-    case 'layerLoaded': {
-      const stationStillPresent =
-        state.selectedStationPkid !== null &&
-        action.features.some((feature) => feature.station_pkid === state.selectedStationPkid)
+    case 'layerLoaded':
       return {
         ...state,
         layerStatus: 'loaded',
@@ -198,9 +217,7 @@ export function meteoReducer(state: MeteoState, action: MeteoAction): MeteoState
         isStale: false,
         appliedQuery: action.appliedQuery,
         loadedFeatures: action.features,
-        selectedStationPkid: stationStillPresent ? state.selectedStationPkid : null,
       }
-    }
 
     case 'layerFailed':
       return {
@@ -210,12 +227,17 @@ export function meteoReducer(state: MeteoState, action: MeteoAction): MeteoState
         isStale: state.appliedQuery !== null,
       }
 
-    case 'selectStation':
-      return { ...state, selectedStationPkid: action.pkid }
-
     default:
       return state
   }
+}
+
+/** Whether `pkid` is one of the currently loaded features - used to close
+ * (or keep open) the station detail after a reload; see useMeteoLayer.ts,
+ * which owns the selected station via the shared map-selection state, not
+ * this reducer. */
+export function isStationLoaded(features: LayerFeatureProperties[], pkid: number): boolean {
+  return features.some((feature) => feature.station_pkid === pkid)
 }
 
 /** Whether the current in-preparation selection is complete and valid
@@ -258,9 +280,32 @@ export function selectedContextOf(state: MeteoState): ObservationContext | null 
   return match ? match.context : null
 }
 
-export function selectedStationOf(state: MeteoState): LayerFeatureProperties | null {
-  if (state.selectedStationPkid === null) {
-    return null
+/**
+ * Whether the in-preparation selection (variable/context/instant/tolerance)
+ * differs from `appliedQuery` - i.e. what is actually on the map is not
+ * what the controls currently say. `false` before anything has ever been
+ * applied: an untouched, ready-to-load selection is not itself a "change".
+ * Becomes `false` again automatically once a load succeeds, because
+ * `appliedQuery` is then updated to match; no separate bookkeeping needed.
+ */
+export function hasUnappliedChanges(state: MeteoState): boolean {
+  const applied = state.appliedQuery
+  if (!applied) {
+    return false
   }
-  return state.loadedFeatures.find((feature) => feature.station_pkid === state.selectedStationPkid) ?? null
+  if (state.selectedVariableCode !== applied.variableCode) {
+    return true
+  }
+  const currentContext = selectedContextOf(state)
+  if (!currentContext || contextKey(currentContext) !== contextKey(applied.context)) {
+    return true
+  }
+  if (datetimeLocalToUtcIso(state.atInput) !== applied.at) {
+    return true
+  }
+  if (state.maxAgeSecondsInput.trim() === '') {
+    return true
+  }
+  const maxAgeSeconds = Number(state.maxAgeSecondsInput)
+  return !Number.isFinite(maxAgeSeconds) || maxAgeSeconds !== applied.maxAgeSeconds
 }

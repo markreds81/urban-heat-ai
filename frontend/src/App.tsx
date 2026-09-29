@@ -1,30 +1,50 @@
+import { useState } from 'react'
+
 import { AppHeader } from './components/layout/AppHeader'
 import { MapView } from './components/map/MapView'
-import { Sidebar } from './components/sidebar/Sidebar'
+import { Sidebar, type SidebarTabId } from './components/sidebar/Sidebar'
 import { useAoiMap } from './hooks/useAoiMap'
+import { useGeolocation } from './hooks/useGeolocation'
 import { useGisMap } from './hooks/useGisMap'
+import { useMapSelection } from './hooks/useMapSelection'
 import { useMeteoLayer } from './hooks/useMeteoLayer'
 
 export default function App() {
   const { containerRef, context } = useGisMap()
-  const aoi = useAoiMap(context)
-  const meteo = useMeteoLayer(context)
+  const [activeTab, setActiveTab] = useState<SidebarTabId>('explore')
+
+  // A new selection (a click resolving to one element, several candidates,
+  // or a freshly drawn AOI) opens Details automatically, triggered directly
+  // by the event that creates it. Clearing the selection (Close, or
+  // clicking empty space) never forces a tab switch either way.
+  const mapSelection = useMapSelection(context, () => setActiveTab('details'))
+  const aoi = useAoiMap(context, mapSelection)
+  const meteo = useMeteoLayer(context, mapSelection)
+  const geolocation = useGeolocation(context)
 
   return (
     <div className="app">
       <AppHeader />
       <div className="app__body">
-        <MapView containerRef={containerRef} isDrawing={aoi.isDrawing} />
-        <Sidebar
-          isBaseLayerVisible={aoi.isBaseLayerVisible}
-          onBaseLayerVisibleChange={aoi.setBaseLayerVisible}
+        <MapView
+          containerRef={containerRef}
           isDrawing={aoi.isDrawing}
+          hasAoi={aoi.aoi !== null}
           onStartDrawing={aoi.startDrawing}
           onCancelDrawing={aoi.cancelDrawing}
           onDeleteAoi={aoi.deleteAoi}
-          aoi={aoi.aoi}
-          isAoiSelected={aoi.isAoiSelected}
+          isLocating={geolocation.isLocating}
+          locateError={geolocation.error}
+          onLocate={geolocation.locate}
+        />
+        <Sidebar
+          activeTab={activeTab}
+          onActiveTabChange={setActiveTab}
+          isBaseLayerVisible={aoi.isBaseLayerVisible}
+          onBaseLayerVisibleChange={aoi.setBaseLayerVisible}
           meteo={meteo}
+          mapSelection={mapSelection}
+          aoi={aoi.aoi}
         />
       </div>
     </div>

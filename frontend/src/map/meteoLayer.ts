@@ -1,6 +1,5 @@
 import type Feature from 'ol/Feature'
 import GeoJSON from 'ol/format/GeoJSON'
-import type Select from 'ol/interaction/Select'
 import type VectorSource from 'ol/source/Vector'
 
 import { GEOGRAPHIC_PROJECTION, MAP_PROJECTION } from './config'
@@ -44,39 +43,6 @@ export function applyMeteoFeatures(
 
 export function clearMeteoFeatures(source: VectorSource): void {
   source.clear()
-}
-
-/**
- * Keeps the `Select` interaction's own selected-features bookkeeping in
- * sync with `stationPkid` (the application's single source of truth for
- * "which station is selected").
- *
- * OpenLayers' `Select` interaction tracks "currently selected" internally,
- * in `select.getFeatures()`, and only fires a new `select` event for a
- * feature that is *not already* in that collection - clicking an
- * already-selected feature again is a no-op and fires nothing. If the
- * detail panel is closed by a plain React state change (e.g. a "Close"
- * button) without also clearing this collection, OpenLayers still believes
- * that station is selected: clicking the very same station again then does
- * nothing, and the panel cannot be reopened. Calling this function whenever
- * the application changes the selected station from anywhere other than
- * the interaction's own `select` event (which already keeps its collection
- * correct on its own) avoids that divergence.
- *
- * Mutating `select.getFeatures()` directly does not dispatch a `select`
- * event (that only happens from the interaction's own pointer-event
- * handling), so this never re-triggers a `select` listener or loops back
- * into application state.
- */
-export function syncMeteoSelection(select: Select, source: VectorSource, stationPkid: number | null): void {
-  const collection = select.getFeatures()
-  collection.clear()
-  if (stationPkid !== null) {
-    const feature = source.getFeatureById(stationPkid)
-    if (feature) {
-      collection.push(feature)
-    }
-  }
 }
 
 /** Applies (or clears) the selected-station highlight on the map. */
