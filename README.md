@@ -132,11 +132,43 @@ detail types. There is still no satellite ingestion and no AI model.
   discarding it or showing a partial result as complete.
 - OpenStreetMap and every AOI tool keep working exactly as before, including
   with the backend stopped.
+- **Geographic scope**: "Entire network" or "Area of interest" (only
+  selectable once an AOI is drawn), applied consistently to the layer *and*
+  to the data-availability calendar/summary below - never to only one of
+  them. The AOI option always uses its **bounding box**, labelled as such
+  (not an exact filter on the drawn polygon). Redrawing or deleting the AOI
+  while it is the active scope is never silent: it surfaces as "Changes not
+  applied" (and blocks reloading if there is no longer an AOI to scope to)
+  until the user explicitly reloads.
+- **Data availability**: a navigable UTC calendar for the displayed month
+  (day cells) and, once a day is picked, its 24 UTC hours - both coloured by
+  *distinct station count* (never observation count alone), with the same
+  numbers also given as text/title/aria-label so nothing depends on colour
+  alone. Clicking an hour sets the reference instant to its start *without*
+  loading the layer. Below it, an instant summary distinguishes "exactly at
+  this instant" from "anywhere within the current tolerance, including
+  exact matches" - two different questions that are never merged into one
+  count. All of this reacts to the in-preparation selection (variable,
+  context, instant, tolerance, scope), independently of whatever is actually
+  loaded on the map. See `backend/README.md`, "Temporal availability", for
+  the exact semantics and the two new endpoints behind it.
+- **Observation history** (Details, for the inspected station): an explicit
+  UTC "From"/"To" range and a Load action over
+  `/stations/{pkid}/observations`, using that station's own variable and
+  context (not Explore's in-preparation filters). Handles pagination without
+  truncating silently - it keeps fetching pages until complete or until a
+  client-side display cap is hit, in which case it says so and asks for a
+  narrower range rather than showing a partial series as complete. Plotted
+  as unconnected points (no line, no interpolation across gaps) in a small
+  hand-rolled SVG chart, plus the same data as a plain table; Celsius
+  conversion for `B12101` applies here too, presentation-only.
 
 ### What is not implemented yet
 
-Satellite layers, WMS/WMTS services, automatic data acquisition, time-series
-charts, LST/UHI computation, AI models and AOI persistence.
+Satellite layers, WMS/WMTS services, automatic data acquisition,
+LST/UHI computation, AI models, AOI persistence, and any spatial or
+temporal interpolation/sampling (the calendar and station chart show
+exactly what was observed, never a filled-in or resampled series).
 
 ## Backend read API
 
@@ -258,19 +290,31 @@ stopped; only the meteo panel reports it as unavailable.
 5. Back in **Explore**, in "Meteorological observations": pick a variable
    (defaults to air temperature, `B12101`, if available), pick a measurement
    context (skipped automatically when only one exists for that variable;
-   its full breakdown is available under "Show context details"), set the
-   UTC reference instant and a maximum age tolerance (a preset, or "Custom"
-   for a specific number of seconds), then click **Load layer**. The dataset
-   is historical, so the instant is not defaulted to "now" - it starts at
-   the selected context's own latest available timestamp instead.
-6. Changing any of the above after loading shows a **"Changes not applied"**
-   notice next to the button until the next load succeeds; the legend and
-   summary below keep describing what is actually on the map throughout.
-7. Click a point on the map to see that station's observation in
+   its full breakdown is available under "Show context details"), and
+   choose a **geographic scope** ("Entire network", or "Area of interest" -
+   only selectable once you have drawn one; it uses the AOI's bounding box,
+   not an exact filter on the polygon).
+6. Use **Data availability** to pick a good instant: browse the calendar
+   (day cells show distinct station count for that day), click a day to see
+   its 24 UTC hours, and click an hour to set the reference instant to its
+   start - this never loads the layer by itself. The summary below it shows
+   how many stations have an observation *exactly* at that instant versus
+   *anywhere within* the current tolerance (a preset, or "Custom" for a
+   specific number of seconds) - two different counts, kept distinct.
+7. Click **Load layer** to actually load it. Changing any of the above
+   afterwards (including the scope, or redrawing/deleting the AOI while it
+   is the active scope) shows a **"Changes not applied"** notice next to the
+   button until the next load succeeds; the legend and summary below keep
+   describing what is actually on the map throughout.
+8. Click a point on the map to see that station's observation in
    **Details**: value and unit, actual UTC timestamp, age relative to the
    requested instant, full measurement context and reliability. If the click
    also hits the AOI, a compact chooser lets you pick which one to inspect.
-8. Change the selection and click **Refresh layer** to reload; if it fails,
+   Below it, set a UTC **From**/**To** range and click **Load series** to
+   see that station's own observation history as a small scatter chart
+   (unconnected points - see "What the meteorological observations layer
+   implements" above) plus a plain table.
+9. Change the selection and click **Refresh layer** to reload; if it fails,
    the map keeps showing the previous load and the panel says so explicitly,
    while still offering to retry.
 
@@ -298,11 +342,19 @@ stopped; only the meteo panel reports it as unavailable.
   See "What the meteorological observations layer implements" above.
 - A single click resolving against more than one selectable element (a
   station and the AOI) offers an explicit chooser instead of guessing.
+- Geographic scope (entire network / AOI bounding box), a data-availability
+  calendar and hour grid with an exact-vs-tolerance instant summary, and a
+  per-station observation history chart - see "What the meteorological
+  observations layer implements" above and `backend/README.md`'s "Temporal
+  availability" section for the exact semantics.
 
 ### Future (not implemented, not yet designed in detail)
 
-- Time-series charts for a selected station (deliberately out of scope this
-  sprint).
+- A richer station time-series chart (connected lines over a verified
+  nominal acquisition calendar, zoom/pan, multi-variable overlay) - this
+  sprint's chart deliberately stays to unconnected points over a
+  user-chosen range, see "What the meteorological observations layer
+  implements" above.
 - Automatic layer refresh on map pan/zoom (this sprint loads the layer only
   on an explicit action).
 - AOI persistence and GeoJSON import/export.
@@ -320,3 +372,13 @@ No algorithm, indicator or model is claimed or validated at this stage.
 Map tiles are © [OpenStreetMap](https://www.openstreetmap.org/copyright)
 contributors. Future datasets will keep their own licences and attributions,
 which will be documented together with their provenance.
+
+## Temperature comparability report
+
+A reproducible, read-only audit is available in `scripts/analyze_temperatures.py`.
+It reports temperature contexts, observed cadence, diagnostic missing slots,
+exact temporal overlap and explicitly separate backward-tolerance scenarios.
+An optional original JSONL file can be reconciled by timestamp counts.
+See [audit instructions](scripts/README.md#temperature-comparability-audit).
+Generated HTML/JSON/CSV artifacts live under ignored `data/reports/`; no
+interpolation, urban/rural classification or quality certification is implied.

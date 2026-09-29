@@ -9,11 +9,54 @@
  */
 import { MAX_AGE_SECONDS_LIMIT } from '../api/meteoClient'
 import { contextKey } from '../api/context'
+import type { BoundingBox4326 } from '../types/aoi'
 import type { AvailabilityOut, LayerFeatureProperties, ObservationContext, VariableOut } from '../types/meteo'
 import { MAX_AGE_PRESETS, type MaxAgePresetKey } from '../utils/maxAgePresets'
 import { datetimeLocalToUtcIso, utcIsoToDatetimeLocal } from '../utils/utcTime'
 
 export type LoadStatus = 'idle' | 'loading' | 'loaded' | 'error'
+
+/** The user's choice of geographic scope - independent of whether an AOI
+ * actually exists right now (see `resolveScope` below, which reconciles the
+ * two): picking "Area of interest" is a preserved, deliberate choice, not
+ * re-derived from whether an AOI happens to be present at any given render. */
+export type ScopeMode = 'network' | 'aoi'
+
+/** The scope actually usable right now. `'aoi-missing'` is `mode === 'aoi'`
+ * with no AOI currently drawn - distinct from `'network'` so callers never
+ * silently treat "no AOI to scope to" as "the whole network", which would
+ * misrepresent what is about to be requested. */
+export type EffectiveScope =
+  | { kind: 'network' }
+  | { kind: 'aoi'; bbox: BoundingBox4326 }
+  | { kind: 'aoi-missing' }
+
+/** The scope of an already-applied request - always resolvable (never
+ * `'aoi-missing'`: loading is blocked while the scope is unusable, see
+ * `canLoadLayer`), so every applied query has an unambiguous scope to
+ * compare future selections against. */
+export type LayerScope = { kind: 'network' } | { kind: 'aoi'; bbox: BoundingBox4326 }
+
+export function resolveScope(mode: ScopeMode, aoiBoundingBox: BoundingBox4326 | null): EffectiveScope {
+  if (mode === 'network') {
+    return { kind: 'network' }
+  }
+  return aoiBoundingBox ? { kind: 'aoi', bbox: aoiBoundingBox } : { kind: 'aoi-missing' }
+}
+
+function boundingBoxesEqual(a: BoundingBox4326, b: BoundingBox4326): boolean {
+  return a[0] === b[0] && a[1] === b[1] && a[2] === b[2] && a[3] === b[3]
+}
+
+/** Whether `applied` (an already-resolved `LayerScope`) matches `current`
+ * (possibly not yet resolvable) - used to decide whether the applied layer
+ * was loaded for a scope that no longer matches the current selection. */
+export function scopesMatch(applied: LayerScope, current: EffectiveScope): boolean {
+  if (current.kind === 'aoi-missing' || applied.kind !== current.kind) {
+    return false
+  }
+  return applied.kind === 'network' || boundingBoxesEqual(applied.bbox, (current as { bbox: BoundingBox4326 }).bbox)
+}
 
 export interface AppliedLayerQuery {
   variableCode: string
@@ -24,6 +67,11 @@ export interface AppliedLayerQuery {
   /** UTC ISO timestamp actually sent as `at`. */
   at: string
   maxAgeSeconds: number
+  /** The geographic scope actually used for this load - compared against
+   * the *current* selection by `hasUnappliedChanges`, so redrawing or
+   * deleting the AOI a load used is visible as "Changes not applied"
+   * instead of silently describing a scope that no longer applies. */
+  scope: LayerScope
 }
 
 export interface MeteoState {
@@ -56,6 +104,12 @@ export interface MeteoState {
    */
   maxAgeInputMode: MaxAgePresetKey
 
+  /** User's chosen geographic scope - see `ScopeMode`/`resolveScope`. Reset
+   * to `'network'` only ever happens via explicit `setScopeMode`, never
+   * because the AOI was deleted (that surfaces through `EffectiveScope`
+   * turning `'aoi-missing'`, not through silently switching this back). */
+  scopeMode: ScopeMode
+
   layerStatus: LoadStatus
   layerError: string | null
   /** True when the displayed layer is from a load older than the last
@@ -84,6 +138,7 @@ export const initialMeteoState: MeteoState = {
   atManuallySet: false,
   maxAgeSecondsInput: '',
   maxAgeInputMode: 'custom',
+  scopeMode: 'network',
   layerStatus: 'idle',
   layerError: null,
   isStale: false,
@@ -96,6 +151,7 @@ export type MeteoAction =
   | { type: 'variablesLoaded'; variables: VariableOut[] }
   | { type: 'variablesFailed'; message: string }
   | { type: 'selectVariable'; code: string }
+  | { type: 'availabilityUnavailable' }
   | { type: 'availabilityLoading' }
   | { type: 'availabilityLoaded'; availability: AvailabilityOut }
   | { type: 'availabilityFailed'; message: string }
@@ -103,6 +159,7 @@ export type MeteoAction =
   | { type: 'setAt'; value: string }
   | { type: 'setMaxAgeSeconds'; value: string }
   | { type: 'selectMaxAgePreset'; key: MaxAgePresetKey }
+  | { type: 'setScopeMode'; mode: ScopeMode }
   | { type: 'setLayerVisible'; visible: boolean }
   | { type: 'layerLoading' }
   | { type: 'layerLoaded'; features: LayerFeatureProperties[]; appliedQuery: AppliedLayerQuery }
@@ -147,6 +204,15 @@ export function meteoReducer(state: MeteoState, action: MeteoAction): MeteoState
         selectedContextKey: null,
         atInput: '',
         atManuallySet: false,
+      }
+
+    case 'availabilityUnavailable':
+      return {
+        ...state,
+        availability: null,
+        availabilityStatus: 'idle',
+        availabilityError: null,
+        selectedContextKey: null,
       }
 
     case 'availabilityLoading':
@@ -203,6 +269,9 @@ export function meteoReducer(state: MeteoState, action: MeteoAction): MeteoState
       return { ...state, maxAgeInputMode: 'custom' }
     }
 
+    case 'setScopeMode':
+      return { ...state, scopeMode: action.mode }
+
     case 'setLayerVisible':
       return { ...state, isLayerVisible: action.visible }
 
@@ -242,8 +311,14 @@ export function isStationLoaded(features: LayerFeatureProperties[], pkid: number
 
 /** Whether the current in-preparation selection is complete and valid
  * enough to send a layer request. Mirrors backend validation bounds
- * (`max_age_seconds`) so obviously invalid input fails locally first. */
-export function canLoadLayer(state: MeteoState): boolean {
+ * (`max_age_seconds`) so obviously invalid input fails locally first.
+ * `scope` must already be resolved (`'aoi-missing'` blocks loading - there
+ * is nothing meaningful to send, and silently falling back to the whole
+ * network would load something the user did not ask for). */
+export function canLoadLayer(state: MeteoState, scope: EffectiveScope): boolean {
+  if (scope.kind === 'aoi-missing') {
+    return false
+  }
   if (state.selectedVariableCode === null || state.selectedContextKey === null) {
     return false
   }
@@ -281,14 +356,21 @@ export function selectedContextOf(state: MeteoState): ObservationContext | null 
 }
 
 /**
- * Whether the in-preparation selection (variable/context/instant/tolerance)
- * differs from `appliedQuery` - i.e. what is actually on the map is not
- * what the controls currently say. `false` before anything has ever been
- * applied: an untouched, ready-to-load selection is not itself a "change".
- * Becomes `false` again automatically once a load succeeds, because
- * `appliedQuery` is then updated to match; no separate bookkeeping needed.
+ * Whether the in-preparation selection (variable/context/instant/tolerance/
+ * scope) differs from `appliedQuery` - i.e. what is actually on the map is
+ * not what the controls currently say. `false` before anything has ever
+ * been applied: an untouched, ready-to-load selection is not itself a
+ * "change". Becomes `false` again automatically once a load succeeds,
+ * because `appliedQuery` is then updated to match; no separate bookkeeping
+ * needed. `scope` is the *current* selection (from `resolveScope`) - a
+ * scope that no longer matches what was applied (a redrawn/deleted AOI
+ * while the layer was loaded with the old one, or vice versa) counts as
+ * unapplied, exactly like any other changed filter - including when
+ * `scope.kind === 'aoi-missing'` (there is no way to currently reproduce
+ * the applied AOI scope, so the map's contents are not what the current
+ * selection asks for).
  */
-export function hasUnappliedChanges(state: MeteoState): boolean {
+export function hasUnappliedChanges(state: MeteoState, scope: EffectiveScope): boolean {
   const applied = state.appliedQuery
   if (!applied) {
     return false
@@ -304,6 +386,9 @@ export function hasUnappliedChanges(state: MeteoState): boolean {
     return true
   }
   if (state.maxAgeSecondsInput.trim() === '') {
+    return true
+  }
+  if (!scopesMatch(applied.scope, scope)) {
     return true
   }
   const maxAgeSeconds = Number(state.maxAgeSecondsInput)

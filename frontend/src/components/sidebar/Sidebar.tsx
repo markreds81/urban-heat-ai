@@ -50,6 +50,7 @@ export function Sidebar({
             isBaseLayerVisible={isBaseLayerVisible}
             onBaseLayerVisibleChange={onBaseLayerVisibleChange}
             meteo={meteo}
+            aoi={aoi}
           />
         </TabPanel>
         <TabPanel id="details" isActive={activeTab === 'details'}>

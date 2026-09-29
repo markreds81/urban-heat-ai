@@ -53,8 +53,10 @@ variables: `UHAI_API_CORS_ORIGINS` (comma-separated exact origins, dev
 only), `UHAI_API_DEFAULT_PAGE_SIZE`/`UHAI_API_MAX_PAGE_SIZE` (pagination caps
 for `/stations` and `/stations/{pkid}/observations`), and
 `UHAI_API_MAX_LAYER_FEATURES` (hard cap for `/layers/observations`, see
-below). No setting alters the database schema; there is no startup
-migration.
+below), and `UHAI_API_MAX_AVAILABILITY_BUCKETS` (hard cap on the number of
+buckets `/availability/buckets` can return in one request, see "Temporal
+availability" below). No setting alters the database schema; there is no
+startup migration.
 
 ## Architecture
 
@@ -101,7 +103,9 @@ All under `/api/v1/meteo`, except health checks:
 | `GET /api/v1/meteo/stations` | Stations as a GeoJSON `FeatureCollection`. Filters: `network`, `source`, `bbox`. Paginated. |
 | `GET /api/v1/meteo/stations/{pkid}` | One station as a GeoJSON `Feature`. 404 if unknown. |
 | `GET /api/v1/meteo/stations/{pkid}/observations` | Paginated time series `[start, end)` for one variable at one station. |
-| `GET /api/v1/meteo/availability` | Distinct measurement contexts and their time range for a variable. |
+| `GET /api/v1/meteo/availability` | Distinct measurement contexts and their time range for a variable. Filters: `station`, `network`, `bbox`. |
+| `GET /api/v1/meteo/availability/buckets` | Daily or hourly `[start, end)` distribution (distinct station count + observation count per bucket) for an exact context. |
+| `GET /api/v1/meteo/availability/instant` | How many distinct stations have an observation exactly at `at`, and how many within `[at - max_age_seconds, at]` - same selection semantics as the layer, counted instead of returned. |
 | `GET /api/v1/meteo/layers/observations` | GeoJSON layer: at most one (latest, non-future) observation per station for an exact context. |
 
 `/ready` checks table existence (`to_regclass`) *and* that every column the
@@ -187,6 +191,63 @@ can grey out or restyle stale points without another request.
 These are **observed station measurements**, not LST, not a UHI indicator,
 and not AI output; nothing here is interpolated, gridded or rasterized.
 
+### Temporal availability: buckets and instant summary
+
+Two endpoints answer "when is there data?" without downloading every
+observation to count it client-side; both require a fully specified context,
+exactly like the layer, so they never mix two different heights,
+accumulation periods or instant/sum measurements in one number.
+
+**`/availability/buckets`** — `variable`, `granularity` (`day` or `hour`),
+`start`/`end` (both require a UTC offset), the five context fields, and the
+same optional station-scope filters as the layer (`network`, `source`,
+`bbox`). `end - start` must be an exact multiple of one bucket
+(`granularity=day` → whole days, `granularity=hour` → whole hours); the
+implied bucket count is capped by `UHAI_API_MAX_AVAILABILITY_BUCKETS`
+(default 400) — a request for e.g. a full year at hourly granularity is
+rejected with `422` asking for a narrower range, rather than computing an
+unbounded number of aggregates. Each returned bucket is `{start, end,
+station_count, observation_count}`:
+
+- `[start, end)` is half-open and UTC, same convention as every other
+  interval in this API; an observation exactly at a bucket's `end` belongs
+  to the *next* bucket, never both.
+- `station_count` is the number of **distinct** stations with at least one
+  observation anywhere in the bucket - a station with several observations
+  in the same hour is still counted once. This is a different question from
+  `observation_count` (the total row count in the bucket), and a different
+  question again from "a station with an observation exactly at the
+  bucket's start" (see `/availability/instant` below for that).
+- Every bucket in `[start, end)` is present in the response, including ones
+  with `station_count`/`observation_count` both `0` - an empty bucket is
+  never omitted, so a client can render a full calendar/hour grid directly
+  from the array's length without gap-filling itself.
+- The frontend calls this once per displayed month (`granularity=day`) and
+  once per selected day (`granularity=hour`) - never once per cell.
+
+**`/availability/instant`** — `variable`, `at`, `max_age_seconds`, the five
+context fields, and the same optional scope filters, mirroring
+`/layers/observations`'s own parameters exactly (same station selection
+semantics, just counted instead of fetched: no future values, one station
+counted once even with several observations in the window). Returns
+`{exact_station_count, window_station_count}`:
+
+- `exact_station_count` — distinct stations with an observation at *exactly*
+  `at`.
+- `window_station_count` — distinct stations with at least one observation
+  anywhere in `[at - max_age_seconds, at]`. This always includes every
+  station counted by `exact_station_count`, since `at` itself is always
+  inside that interval.
+- An hour bucket from `/availability/buckets` having data does **not** imply
+  `exact_station_count > 0` for that hour's start - a station can report at
+  14:03 and 14:47 without reporting at exactly 14:00; the two endpoints
+  answer genuinely different questions and must not be conflated in the UI.
+
+Both endpoints echo the request's `context` and `scope` (`network`,
+`source`, `bbox`) actually applied, same reasoning as `LayerQueryMeta` on
+the layer response: a client must never attribute one request's numbers to
+a different, currently-selected-but-not-yet-applied scope or context.
+
 ### Units, values and reliability
 
 Values keep their original WMO unit exactly as imported — `305.35` stays
@@ -247,6 +308,12 @@ curl 'http://127.0.0.1:8000/api/v1/meteo/stations/38/observations?variable=B1210
 curl 'http://127.0.0.1:8000/api/v1/meteo/availability?variable=B12101'
 
 curl 'http://127.0.0.1:8000/api/v1/meteo/layers/observations?variable=B12101&at=2026-08-07T23:55:00Z&max_age_seconds=3600&level_type=103&level_value=2000&level_type2=null&level_value2=null&timerange=254,0,0'
+
+curl 'http://127.0.0.1:8000/api/v1/meteo/availability/buckets?variable=B12101&granularity=day&start=2026-08-01T00:00:00Z&end=2026-08-08T00:00:00Z&level_type=103&level_value=2000&level_type2=null&level_value2=null&timerange=254,0,0'
+
+curl 'http://127.0.0.1:8000/api/v1/meteo/availability/buckets?variable=B12101&granularity=hour&start=2026-08-07T00:00:00Z&end=2026-08-08T00:00:00Z&level_type=103&level_value=2000&level_type2=null&level_value2=null&timerange=254,0,0'
+
+curl 'http://127.0.0.1:8000/api/v1/meteo/availability/instant?variable=B12101&at=2026-08-07T23:55:00Z&max_age_seconds=3600&level_type=103&level_value=2000&level_type2=null&level_value2=null&timerange=254,0,0'
 ```
 
 The layer call above returns 23 features (one per station that reported
@@ -287,12 +354,24 @@ values" and window-boundary selection for the layer endpoint, an empty
 `FeatureCollection` for a valid request with no matches, and the
 `UHAI_API_MAX_LAYER_FEATURES` guard.
 
+- `tests/test_meteo_availability.py` (same disposable-database gate) covers
+  `/availability/buckets` and `/availability/instant`: distinct station
+  count vs. total observation count, empty buckets included explicitly,
+  half-open buckets at day/hour boundaries, UTC normalization, context
+  separation (including a NULL-bearing `timerange` element), `bbox` scope
+  matching the layer's own filter, the exact-vs-window distinction (an hour
+  with data does not imply an exact match at its start), inclusive tolerance
+  boundaries, "no future values", the summary's `window_station_count`
+  matching the layer's own returned feature count for the same request, and
+  the `granularity`/range/bucket-count/full-context validation errors.
+
 Read-only verification against the real development database (EXPLAIN
-ANALYZE of the layer and time-series queries, and live HTTP calls) was done
-manually during this sprint; see the example calls above. Both core queries
-use existing indexes (`idx_meteo_observation_variable_time`,
-`uq_meteo_observation`) and run in single-digit milliseconds on the current
-~735k-row table — no new index was added.
+ANALYZE of the layer, time-series and new bucket/instant queries, and live
+HTTP calls) was done manually during this sprint; see the example calls
+above. All four query shapes use existing indexes
+(`idx_meteo_observation_variable_time`, `uq_meteo_observation`,
+`idx_meteo_station_geom`) and run in double-digit milliseconds at most on
+the current ~735k-row table — no new index was added.
 
 ## What this sprint does not do
 

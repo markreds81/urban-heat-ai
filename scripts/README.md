@@ -103,3 +103,46 @@ named disposable database (created and removed by the test). They require the
 local development database with all migrations applied and CREATE DATABASE
 permission, available to the development role. Tests cover lossless migration,
 backfill, idempotency, unsupported codes, conflicting units and unchanged K/Pa values.
+
+## Temperature comparability audit
+
+`analyze_temperatures.py` reads B12101 in a single read-only, repeatable-read
+snapshot. It creates an Italian HTML report for discussion, plus JSON and CSV
+exports under `data/reports/temperature-audit/` (ignored by Git). It does not
+interpolate, change the database, or classify observations as validated.
+
+From the repository root, using the existing virtualenv and PostgreSQL variables:
+
+```bash
+.venv/bin/python scripts/analyze_temperatures.py
+# Explicit UTC window and optional raw-export reconciliation:
+.venv/bin/python scripts/analyze_temperatures.py \
+  --start 2026-08-01T00:00:00Z --end 2026-08-08T00:00:00Z \
+  --source-jsonl /absolute/path/to/meteohub.json
+.venv/bin/python -m unittest discover -s scripts/tests -p 'test_temperature_audit.py' -v
+```
+
+Connection settings follow the importer's PG* environment variables and local
+fallbacks; no credentials are written to the report. Default time bounds cover
+whole UTC days from the first to the last temperature observation. End is
+exclusive. Windows longer than 366 days must be split explicitly.
+
+Outputs separate every full measurement context. Cadence is inferred from modal
+consecutive timestamp differences, not from a declared acquisition schedule.
+Coverage uses that modal cadence and phase over the entire requested window,
+including leading/trailing missing slots. It is a diagnostic, not official
+network completeness. Tied modes are flagged; the smaller is used deterministically.
+Timestamp arrays are retained in memory for the selected temperature window;
+observations are read with a server-side cursor. The importer itself is unchanged.
+
+Exact hourly and three-hourly comparisons use UTC clock boundaries. Tolerances
+of 15/60 minutes are explicitly separate, backward-looking diagnostic scenarios,
+not scientifically simultaneous values. Optional JSONL reconciliation streams
+the original file and compares non-null counts for every timestamp; it does not
+claim station/value-level identity. Observation, script and station-metadata
+fingerprints are recorded, alongside Git HEAD and source-file hash when supplied.
+
+The interpretation of level 103 and timerange 254 follows the linked DB-All.e
+documentation. Unit K follows the project's reviewed WMO catalog. Provider-side
+sensor processing, quality metadata, urban/rural classification and the rural
+reference still require investigation. Generated datasets must not be committed.

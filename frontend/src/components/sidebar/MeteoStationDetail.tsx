@@ -1,10 +1,11 @@
 import { X } from 'lucide-react'
 
-import { formatContextLabel } from '../../api/context'
+import { contextKey, formatContextLabel } from '../../api/context'
 import type { LayerFeatureProperties } from '../../types/meteo'
 import { displayValueFor, formatDisplayValue } from '../../utils/unitDisplay'
 import { formatDurationSeconds, formatUtc } from '../../utils/utcTime'
 import { SidebarSection } from './SidebarSection'
+import { StationObservationSection } from './StationObservationSection'
 
 interface MeteoStationDetailProps {
   station: LayerFeatureProperties
@@ -59,6 +60,10 @@ export function MeteoStationDetail({ station, onClose }: MeteoStationDetailProps
         <Property label="Context" value={formatContextLabel(station.context)} />
         <Property label="Reliability" value={formatReliability(station.reliable)} />
       </dl>
+      <StationObservationSection
+        key={`${station.station_pkid}-${station.variable_code}-${contextKey(station.context)}`}
+        station={station}
+      />
     </SidebarSection>
   )
 }

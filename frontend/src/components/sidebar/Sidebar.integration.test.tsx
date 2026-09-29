@@ -12,18 +12,27 @@ import { useGeolocation } from '../../hooks/useGeolocation'
 import { useMapSelection } from '../../hooks/useMapSelection'
 import { useMeteoLayer } from '../../hooks/useMeteoLayer'
 import { createFakeMapContext, fakeStationFeature, type FakeMapContext } from '../../testSupport/fakeMapContext'
-import type { AvailabilityOut, LayerFeatureCollection, VariablesOut } from '../../types/meteo'
+import type { AvailabilityOut, InstantAvailabilityOut, LayerFeatureCollection, VariablesOut } from '../../types/meteo'
 import type { ApiResult, LayerQuery } from '../../api/meteoClient'
 import { Sidebar, type SidebarTabId } from './Sidebar'
 
-vi.mock('../../api/meteoClient', () => ({
-  MAX_AGE_SECONDS_LIMIT: 100 * 365 * 24 * 3600,
-  fetchVariables: vi.fn(),
-  fetchAvailability: vi.fn(),
-  fetchLayerObservations: vi.fn(),
-}))
+vi.mock('../../api/meteoClient', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../api/meteoClient')>()
+  return {
+    ...actual,
+    fetchVariables: vi.fn(),
+    fetchAvailability: vi.fn(),
+    fetchLayerObservations: vi.fn(),
+    fetchAvailabilityBuckets: vi.fn(),
+    fetchInstantAvailability: vi.fn(),
+    fetchStationObservations: vi.fn(),
+  }
+})
 
-import { fetchAvailability, fetchLayerObservations, fetchVariables } from '../../api/meteoClient'
+import {
+  fetchAvailability, fetchAvailabilityBuckets, fetchInstantAvailability, fetchLayerObservations,
+  fetchStationObservations, fetchVariables,
+} from '../../api/meteoClient'
 
 const VARIABLES: VariablesOut = {
   variables: [
@@ -35,7 +44,7 @@ const CONTEXT = { level_type: 103, level_value: 2000, level_type2: null, level_v
 
 const AVAILABILITY: AvailabilityOut = {
   variable: { pkid: 1, code: 'B12101', name: 'Temperature/air temperature', unit_code: 'K', unit_name: 'kelvin' },
-  filters: { station: null, network: null },
+  filters: { station: null, network: null, bbox: null },
   contexts: [{ context: CONTEXT, count: 10, first_observed_at: '2026-08-01T00:00:00Z', last_observed_at: '2026-08-07T23:55:00Z' }],
 }
 
@@ -83,7 +92,7 @@ function Harness({ fake }: { fake: FakeMapContext }) {
   const [activeTab, setActiveTab] = useState<SidebarTabId>('explore')
   const mapSelection = useMapSelection(fake.context, () => setActiveTab('details'))
   const aoi = useAoiMap(fake.context, mapSelection)
-  const meteo = useMeteoLayer(fake.context, mapSelection)
+  const meteo = useMeteoLayer(fake.context, mapSelection, aoi.aoi?.boundingBox ?? null)
   const geolocation = useGeolocation(fake.context)
   return (
     <div>
@@ -174,10 +183,62 @@ function selectAoiByClick(fake: FakeMapContext) {
   act(() => fake.click())
 }
 
+interface RawBucket {
+  start: string
+  end: string
+  station_count: number
+  observation_count: number
+}
+
+/** Arms `fetchAvailabilityBuckets` to return `day`/`hour` buckets depending
+ * on the requested granularity - persists until overridden again (the
+ * `beforeEach` default, empty buckets, applies to any test that doesn't
+ * call this). */
+function armBuckets({ day, hour }: { day?: RawBucket[]; hour?: RawBucket[] }) {
+  vi.mocked(fetchAvailabilityBuckets).mockImplementation(async (query) => ({
+    ok: true,
+    data: {
+      variable: AVAILABILITY.variable, context: query.context, granularity: query.granularity,
+      start: query.start, end: query.end,
+      scope: { network: null, source: null, bbox: query.scope?.bbox ?? null },
+      buckets: query.granularity === 'day' ? (day ?? []) : (hour ?? []),
+    },
+  }))
+}
+
+async function loadStationA(fake: FakeMapContext) {
+  await waitForReadyToLoad()
+  mockLayerResponse([stationFeature(1, 'Station A', 300)])
+  fireEvent.click(screen.getByRole('button', { name: /load layer/i }))
+  await waitFor(() => expect(screen.getByText(/1 station shown/i)).toBeInTheDocument())
+  selectStationByClick(fake, 1)
+  await screen.findByText(/Station A/)
+}
+
 beforeEach(() => {
   vi.mocked(fetchVariables).mockResolvedValue({ ok: true, data: VARIABLES })
   vi.mocked(fetchAvailability).mockResolvedValue({ ok: true, data: AVAILABILITY })
   mockLayerResponse([])
+  // Default "no data" responses for the Data availability section - tests
+  // that exercise the calendar/hour grid/instant summary specifically
+  // override these with mockImplementationOnce.
+  vi.mocked(fetchAvailabilityBuckets).mockImplementation(async (query) => ({
+    ok: true,
+    data: {
+      variable: AVAILABILITY.variable, context: query.context, granularity: query.granularity,
+      start: query.start, end: query.end,
+      scope: { network: null, source: null, bbox: query.scope?.bbox ?? null },
+      buckets: [],
+    },
+  }))
+  vi.mocked(fetchInstantAvailability).mockImplementation(async (query) => ({
+    ok: true,
+    data: {
+      variable: AVAILABILITY.variable, at: query.at, max_age_seconds: query.maxAgeSeconds, context: query.context,
+      scope: { network: null, source: null, bbox: query.scope?.bbox ?? null },
+      exact_station_count: 0, window_station_count: 0,
+    },
+  }))
 })
 
 afterEach(() => {
@@ -504,5 +565,493 @@ describe('current selection during an in-flight refresh', () => {
     })
     await waitFor(() => expect(screen.getByText(/1 station shown/i)).toBeInTheDocument())
     expect(screen.getByText('Nothing selected')).toBeInTheDocument()
+  })
+})
+
+describe('Data availability: calendar navigation and day/hour selection', () => {
+  const dayBucket = { start: '2026-08-03T00:00:00Z', end: '2026-08-04T00:00:00Z', station_count: 5, observation_count: 12 }
+  const hourBucket = { start: '2026-08-03T14:00:00Z', end: '2026-08-03T15:00:00Z', station_count: 41, observation_count: 120 }
+
+  it('shows the month containing the current reference instant, lets me pick a day then an hour, and never loads the layer by itself', async () => {
+    armBuckets({ day: [dayBucket], hour: [hourBucket] })
+    renderHarness()
+    await waitForReadyToLoad() // atInput becomes 2026-08-07T23:55 (from the availability fixture)
+
+    expect(await screen.findByText('August 2026')).toBeInTheDocument()
+    const dayCell = await screen.findByRole('button', { name: /5 stations, 12 observations/i })
+    expect(dayCell.tagName).toBe('BUTTON')
+
+    fireEvent.click(dayCell)
+    const hourCell = await screen.findByRole('button', { name: /41 stations, 120 observations/i })
+    expect(hourCell.tagName).toBe('BUTTON')
+
+    fireEvent.click(hourCell)
+    expect((screen.getByLabelText('Reference instant (UTC)') as HTMLInputElement).value).toBe('2026-08-03T14:00')
+    expect(fetchLayerObservations).not.toHaveBeenCalled()
+  })
+
+  it('navigating to the next month re-fetches daily buckets for it and clears the selected day', async () => {
+    armBuckets({ day: [dayBucket], hour: [hourBucket] })
+    renderHarness()
+    await waitForReadyToLoad()
+
+    const dayCell = await screen.findByRole('button', { name: /5 stations/i })
+    fireEvent.click(dayCell)
+    await screen.findByRole('button', { name: /41 stations/i })
+
+    vi.mocked(fetchAvailabilityBuckets).mockClear()
+    fireEvent.click(screen.getByRole('button', { name: 'Next month' }))
+
+    expect(await screen.findByText('September 2026')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /41 stations/i })).not.toBeInTheDocument()
+    const dayCalls = vi.mocked(fetchAvailabilityBuckets).mock.calls.filter(([q]) => q.granularity === 'day')
+    expect(dayCalls.at(-1)?.[0].start).toBe('2026-09-01T00:00:00Z')
+    expect(dayCalls.at(-1)?.[0].end).toBe('2026-10-01T00:00:00Z')
+  })
+
+  it('keeps the selected day and hour grid when switching to Details and back', async () => {
+    armBuckets({ day: [dayBucket], hour: [hourBucket] })
+    renderHarness()
+    await waitForReadyToLoad()
+
+    fireEvent.click(await screen.findByRole('button', { name: /5 stations/i }))
+    await screen.findByRole('button', { name: /41 stations/i })
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Details' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Explore' }))
+
+    expect(screen.getByRole('button', { name: /41 stations/i })).toBeInTheDocument()
+  })
+
+  it('does not silently replace a manually chosen reference instant when a new availability response arrives', async () => {
+    renderHarness()
+    await waitForReadyToLoad()
+
+    fireEvent.change(screen.getByLabelText('Reference instant (UTC)'), { target: { value: '2026-08-02T09:30' } })
+    armBuckets({ day: [dayBucket] })
+    fireEvent.click(screen.getByRole('button', { name: 'Next month' }))
+    await screen.findByText('September 2026')
+
+    expect((screen.getByLabelText('Reference instant (UTC)') as HTMLInputElement).value).toBe('2026-08-02T09:30')
+  })
+})
+
+describe('Data availability: independence from the applied layer', () => {
+  it('updates the calendar/instant summary for an in-preparation variable change without touching the applied legend', async () => {
+    renderHarness()
+    await waitForReadyToLoad()
+    mockLayerResponse([stationFeature(1, 'Station A', 300)])
+    fireEvent.click(screen.getByRole('button', { name: /load layer/i }))
+    await waitFor(() => expect(screen.getByText(/1 station shown/i)).toBeInTheDocument())
+    expect(screen.getByText(/Displayed: Temperature\/air temperature/)).toBeInTheDocument()
+
+    vi.mocked(fetchInstantAvailability).mockClear()
+    fireEvent.change(screen.getByLabelText('Reference instant (UTC)'), { target: { value: '2026-08-02T09:30' } })
+
+    // Changing the in-preparation instant re-fetches the instant summary...
+    await waitFor(() => expect(fetchInstantAvailability).toHaveBeenCalled())
+    // ...but the already-applied layer/legend must be completely unaffected
+    // by an in-preparation change that was never loaded.
+    expect(screen.getByText(/1 station shown/i)).toBeInTheDocument()
+    expect(screen.getByText(/Displayed: Temperature\/air temperature/)).toBeInTheDocument()
+    expect(screen.getByText('Changes not applied')).toBeInTheDocument()
+  })
+})
+
+describe('Data availability: instant summary correctness', () => {
+  it('keeps only the latest instant summary when an older request resolves after a newer one (out-of-order responses)', async () => {
+    renderHarness()
+    await waitForReadyToLoad()
+
+    const deferred: Array<() => void> = []
+    vi.mocked(fetchInstantAvailability).mockImplementation(
+      (query) =>
+        new Promise((resolve) => {
+          const n = deferred.length + 1
+          deferred.push(() =>
+            resolve({
+              ok: true,
+              data: {
+                variable: AVAILABILITY.variable, at: query.at, max_age_seconds: query.maxAgeSeconds,
+                context: query.context, scope: { network: null, source: null, bbox: null },
+                exact_station_count: n, window_station_count: n,
+              },
+            }),
+          )
+        }),
+    )
+
+    fireEvent.change(screen.getByLabelText('Reference instant (UTC)'), { target: { value: '2026-08-03T10:00' } })
+    await waitFor(() => expect(deferred).toHaveLength(1))
+    fireEvent.change(screen.getByLabelText('Reference instant (UTC)'), { target: { value: '2026-08-03T11:00' } })
+    await waitFor(() => expect(deferred).toHaveLength(2))
+
+    // The newer (2nd) request resolves first; the stale 1st one resolves after.
+    await act(async () => deferred[1]!())
+    await waitFor(() => expect(screen.getByText(/Exactly at 11:00 UTC/)).toBeInTheDocument())
+    await act(async () => deferred[0]!())
+
+    expect(screen.getByText(/Exactly at 11:00 UTC/)).toBeInTheDocument()
+    expect(screen.getAllByText('2 stations')).toHaveLength(2) // exact and window both echo the 2nd (latest) request
+  })
+
+  it('shows an error without displaying a stale or misleading station count', async () => {
+    renderHarness()
+    await waitForReadyToLoad()
+
+    vi.mocked(fetchInstantAvailability).mockResolvedValue({ ok: false, error: { kind: 'network', message: 'offline' } })
+    fireEvent.change(screen.getByLabelText('Reference instant (UTC)'), { target: { value: '2026-08-03T10:00' } })
+
+    await waitFor(() => expect(screen.getByText(/Backend unavailable: offline/)).toBeInTheDocument())
+    expect(screen.queryByText(/\d+ stations$/)).not.toBeInTheDocument()
+  })
+})
+
+describe('Geographic scope', () => {
+  it('disables "Area of interest" until an AOI is drawn, and scopes availability requests to its bounding box once selected', async () => {
+    const fake = renderHarness()
+    await waitForReadyToLoad()
+
+    const aoiRadio = screen.getByRole('radio', { name: /area of interest/i })
+    expect(aoiRadio).toBeDisabled()
+
+    drawAoi(fake)
+    fireEvent.click(screen.getByRole('tab', { name: 'Explore' }))
+    expect(aoiRadio).toBeEnabled()
+
+    vi.mocked(fetchAvailabilityBuckets).mockClear()
+    fireEvent.click(aoiRadio)
+
+    await waitFor(() =>
+      expect(vi.mocked(fetchAvailabilityBuckets).mock.calls.some(([q]) => q.scope?.bbox !== undefined)).toBe(true),
+    )
+    expect(screen.getByText(/AOI bounding box, not an exact filter/i)).toBeInTheDocument()
+  })
+
+  it('never changes counts to the AOI bbox until the layer is explicitly reloaded, even after selecting "Area of interest"', async () => {
+    const fake = renderHarness()
+    drawAoi(fake)
+    fireEvent.click(screen.getByRole('tab', { name: 'Explore' }))
+    await waitForReadyToLoad()
+    mockLayerResponse([stationFeature(1, 'Station A', 300)])
+    fireEvent.click(screen.getByRole('button', { name: /load layer/i }))
+    await waitFor(() => expect(screen.getByText(/1 station shown/i)).toBeInTheDocument())
+    const appliedScope = () => screen.getByText('Displayed geographic scope').closest('.property')!.querySelector('.property__value')!.textContent
+    expect(appliedScope()).toMatch(/Entire network/)
+
+    fireEvent.click(screen.getByRole('radio', { name: /area of interest/i }))
+    // Selecting the new scope alone must not reload the map layer.
+    expect(fetchLayerObservations).toHaveBeenCalledTimes(1)
+    expect(appliedScope()).toMatch(/Entire network/) // still describing the applied (old) scope
+    expect(screen.getByText('Changes not applied')).toBeInTheDocument()
+  })
+
+  it('marks the layer as having unapplied changes and blocks reloading when the AOI is deleted while scoped to it', async () => {
+    const fake = renderHarness()
+    drawAoi(fake)
+    fireEvent.click(screen.getByRole('tab', { name: 'Explore' }))
+    await waitForReadyToLoad()
+    fireEvent.click(screen.getByRole('radio', { name: /area of interest/i }))
+    mockLayerResponse([stationFeature(1, 'Station A', 300)])
+    fireEvent.click(screen.getByRole('button', { name: /load layer/i }))
+    await waitFor(() => expect(screen.getByText(/1 station shown/i)).toBeInTheDocument())
+    expect(screen.queryByText('Changes not applied')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /delete aoi/i }))
+
+    expect(screen.getByText('Changes not applied')).toBeInTheDocument()
+    expect(screen.getByText(/Area of interest was removed/i)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /refresh layer/i })).toBeDisabled()
+    // The previously loaded layer/legend must remain untouched.
+    expect(screen.getByText(/1 station shown/i)).toBeInTheDocument()
+  })
+})
+
+describe('Station observation history (Details)', () => {
+  it('loads the series only on explicit action and reports the full accumulated count after paginating, without truncating silently', async () => {
+    const fake = renderHarness()
+    await loadStationA(fake)
+
+    vi.mocked(fetchStationObservations).mockImplementation(async (pkid, query) => {
+      const offset = query.offset ?? 0
+      if (offset === 0) {
+        return {
+          ok: true,
+          data: {
+            station: { pkid, name: 'Station A', source: 'meteohub', network: 'sir-toscana' },
+            variable: AVAILABILITY.variable, start: query.start, end: query.end,
+            pagination: { limit: 2, offset: 0, returned: 2, has_more: true },
+            observations: [
+              { pkid: 1, observed_at: '2026-08-07T00:00:00Z', value: 300, reliable: null, context: CONTEXT },
+              { pkid: 2, observed_at: '2026-08-07T01:00:00Z', value: 301, reliable: null, context: CONTEXT },
+            ],
+          },
+        }
+      }
+      return {
+        ok: true,
+        data: {
+          station: { pkid, name: 'Station A', source: 'meteohub', network: 'sir-toscana' },
+          variable: AVAILABILITY.variable, start: query.start, end: query.end,
+          pagination: { limit: 2, offset: 2, returned: 1, has_more: false },
+          observations: [{ pkid: 3, observed_at: '2026-08-07T02:00:00Z', value: 302, reliable: null, context: CONTEXT }],
+        },
+      }
+    })
+
+    expect(fetchStationObservations).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: /load series/i }))
+    await waitFor(() => expect(screen.getByText(/3 observations from/)).toBeInTheDocument())
+    expect(fetchStationObservations).toHaveBeenCalledTimes(2)
+  })
+
+  it('stops with a clear message instead of silently truncating when the range has too many observations', async () => {
+    const fake = renderHarness()
+    await loadStationA(fake)
+
+    vi.mocked(fetchStationObservations).mockImplementation(async (pkid, query) => ({
+      ok: true,
+      data: {
+        station: { pkid, name: 'Station A', source: 'meteohub', network: 'sir-toscana' },
+        variable: AVAILABILITY.variable, start: query.start, end: query.end,
+        pagination: { limit: 2001, offset: 0, returned: 2001, has_more: true },
+        observations: Array.from({ length: 2001 }, (_, index) => ({
+          pkid: index, observed_at: '2026-08-07T00:00:00Z', value: 300, reliable: null, context: CONTEXT,
+        })),
+      },
+    }))
+
+    fireEvent.click(screen.getByRole('button', { name: /load series/i }))
+    await waitFor(() => expect(screen.getByText(/more than 2000 observations/i)).toBeInTheDocument())
+    expect(screen.queryByRole('img', { name: /scatter of/i })).not.toBeInTheDocument()
+  })
+
+  it('converts a B12101 Kelvin value to Celsius for display without altering the underlying data', async () => {
+    const fake = renderHarness()
+    await loadStationA(fake)
+
+    vi.mocked(fetchStationObservations).mockResolvedValue({
+      ok: true,
+      data: {
+        station: { pkid: 1, name: 'Station A', source: 'meteohub', network: 'sir-toscana' },
+        variable: AVAILABILITY.variable, start: '2026-08-06T00:00:00Z', end: '2026-08-07T00:00:00Z',
+        pagination: { limit: 500, offset: 0, returned: 1, has_more: false },
+        observations: [{ pkid: 1, observed_at: '2026-08-06T12:00:00Z', value: 300, reliable: null, context: CONTEXT }],
+      },
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: /load series/i }))
+    fireEvent.click(await screen.findByText('Show as a table'))
+    expect((await screen.findAllByText(/26\.85\s*°C/)).length).toBeGreaterThan(0)
+  })
+
+  it('resets the range/results when a different station is selected', async () => {
+    const fake = renderHarness()
+    await waitForReadyToLoad()
+    mockLayerResponse([stationFeature(1, 'Station A', 300), stationFeature(2, 'Station B', 310)])
+    fireEvent.click(screen.getByRole('button', { name: /load layer/i }))
+    await waitFor(() => expect(screen.getByText(/2 stations shown/i)).toBeInTheDocument())
+
+    selectStationByClick(fake, 1)
+    await screen.findByText(/Station A/)
+    vi.mocked(fetchStationObservations).mockResolvedValue({
+      ok: true,
+      data: {
+        station: { pkid: 1, name: 'Station A', source: 'meteohub', network: 'sir-toscana' },
+        variable: AVAILABILITY.variable, start: '2026-08-06T00:00:00Z', end: '2026-08-07T00:00:00Z',
+        pagination: { limit: 500, offset: 0, returned: 1, has_more: false },
+        observations: [{ pkid: 1, observed_at: '2026-08-06T12:00:00Z', value: 300, reliable: null, context: CONTEXT }],
+      },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /load series/i }))
+    await waitFor(() => expect(screen.getByText(/1 observation from/)).toBeInTheDocument())
+
+    selectStationByClick(fake, 2)
+    await screen.findByText(/Station B/)
+    // A fresh station's history section must not still show A's loaded series.
+    expect(screen.queryByText(/1 observation from/)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /load series/i })).toBeInTheDocument()
+  })
+
+  it('keeps the chart/displayed range consistent with the last completed load when From/To are edited without pressing Load', async () => {
+    const fake = renderHarness()
+    await loadStationA(fake)
+
+    // Set an explicit, known range before loading, rather than relying on
+    // the default (which is derived from the inspected observation's own
+    // instant - see hooks/useStationObservations.ts - and would make the
+    // expected text below a moving target).
+    fireEvent.change(screen.getByLabelText('From (UTC)'), { target: { value: '2026-08-06T00:00' } })
+    fireEvent.change(screen.getByLabelText('To (UTC, exclusive)'), { target: { value: '2026-08-07T00:00' } })
+
+    vi.mocked(fetchStationObservations).mockResolvedValue({
+      ok: true,
+      data: {
+        station: { pkid: 1, name: 'Station A', source: 'meteohub', network: 'sir-toscana' },
+        variable: AVAILABILITY.variable, start: '2026-08-06T00:00:00Z', end: '2026-08-07T00:00:00Z',
+        pagination: { limit: 500, offset: 0, returned: 1, has_more: false },
+        observations: [{ pkid: 1, observed_at: '2026-08-06T12:00:00Z', value: 300, reliable: null, context: CONTEXT }],
+      },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /load series/i }))
+    await waitFor(() => expect(screen.getByText(/1 observation from/)).toBeInTheDocument())
+    expect(screen.getByText(/2026-08-06 00:00:00 UTC to 2026-08-07 00:00:00 UTC/)).toBeInTheDocument()
+    expect(screen.getByText('08-06 00:00')).toBeInTheDocument()
+    expect(screen.getByText('08-07 00:00')).toBeInTheDocument()
+
+    // Edit From/To without pressing Load again.
+    fireEvent.change(screen.getByLabelText('From (UTC)'), { target: { value: '2026-01-01T00:00' } })
+    fireEvent.change(screen.getByLabelText('To (UTC, exclusive)'), { target: { value: '2026-01-02T00:00' } })
+
+    // The displayed summary, chart axis and table must still describe the
+    // last *completed* request, not the edited (not yet applied) inputs.
+    expect(screen.getByText(/2026-08-06 00:00:00 UTC to 2026-08-07 00:00:00 UTC/)).toBeInTheDocument()
+    expect(screen.getByText('08-06 00:00')).toBeInTheDocument()
+    expect(screen.getByText('08-07 00:00')).toBeInTheDocument()
+    expect(screen.queryByText(/2026-01-0/)).not.toBeInTheDocument()
+    expect(fetchStationObservations).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('Geographic scope: AOI deletion never silently falls back to the whole network', () => {
+  const dayBucket = { start: '2026-08-01T00:00:00Z', end: '2026-08-02T00:00:00Z', station_count: 3, observation_count: 9 }
+
+  it('stops daily/hourly/instant requests, hides previous counts, ignores a late response, and does not change the selected mode', async () => {
+    const fake = renderHarness()
+    drawAoi(fake)
+    fireEvent.click(screen.getByRole('tab', { name: 'Explore' }))
+    await waitForReadyToLoad()
+    armBuckets({ day: [dayBucket] })
+    fireEvent.click(screen.getByRole('radio', { name: /area of interest/i }))
+    await screen.findByRole('button', { name: /3 stations, 9 observations/i })
+
+    // Arm a deferred instant response so it can be resolved *after* deletion.
+    let resolveInstant!: (value: ApiResult<InstantAvailabilityOut>) => void
+    let capturedAt = ''
+    vi.mocked(fetchInstantAvailability).mockImplementationOnce((query) => {
+      capturedAt = query.at
+      return new Promise((resolve) => {
+        resolveInstant = resolve
+      })
+    })
+    fireEvent.change(screen.getByLabelText('Reference instant (UTC)'), { target: { value: '2026-08-01T12:00' } })
+    await waitFor(() => expect(capturedAt).not.toBe(''))
+
+    vi.mocked(fetchAvailabilityBuckets).mockClear()
+    vi.mocked(fetchInstantAvailability).mockClear()
+
+    fireEvent.click(screen.getByRole('button', { name: /delete aoi/i }))
+
+    // Previous counts are hidden and an explicit message takes their place.
+    expect(screen.queryByRole('button', { name: /3 stations, 9 observations/i })).not.toBeInTheDocument()
+    expect(screen.getAllByText(/No Area of Interest is currently defined/i).length).toBeGreaterThan(0)
+
+    // No new geo-scoped request goes out once the AOI is gone.
+    expect(fetchAvailabilityBuckets).not.toHaveBeenCalled()
+    expect(fetchInstantAvailability).not.toHaveBeenCalled()
+
+    // The stale in-flight instant response resolves late - it must be ignored.
+    await act(async () => {
+      resolveInstant({
+        ok: true,
+        data: {
+          variable: AVAILABILITY.variable, at: capturedAt, max_age_seconds: 0, context: CONTEXT,
+          scope: { network: null, source: null, bbox: [11, 43, 12, 44] },
+          exact_station_count: 42, window_station_count: 42,
+        },
+      })
+    })
+    expect(screen.queryByText('42 stations')).not.toBeInTheDocument()
+    expect(screen.getAllByText(/No Area of Interest is currently defined/i).length).toBeGreaterThan(0)
+
+    // The chosen geographic mode itself never silently reverts.
+    expect(screen.getByRole('radio', { name: /area of interest/i })).toBeChecked()
+  })
+
+  it('resumes automatically once a new AOI is drawn while "Area of interest" is still selected', async () => {
+    const fake = renderHarness()
+    drawAoi(fake)
+    fireEvent.click(screen.getByRole('tab', { name: 'Explore' }))
+    await waitForReadyToLoad()
+    fireEvent.click(screen.getByRole('radio', { name: /area of interest/i }))
+    fireEvent.click(screen.getByRole('button', { name: /delete aoi/i }))
+    expect(screen.getAllByText(/No Area of Interest is currently defined/i).length).toBeGreaterThan(0)
+
+    vi.mocked(fetchAvailabilityBuckets).mockClear()
+    drawAoi(fake)
+    fireEvent.click(screen.getByRole('tab', { name: 'Explore' }))
+
+    await waitFor(() =>
+      expect(vi.mocked(fetchAvailabilityBuckets).mock.calls.some(([q]) => q.scope?.bbox !== undefined)).toBe(true),
+    )
+    expect(screen.queryByText(/No Area of Interest is currently defined/i)).not.toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: /area of interest/i })).toBeChecked()
+  })
+
+  it('resumes without a geographic filter once "Entire network" is explicitly selected after the AOI is deleted', async () => {
+    const fake = renderHarness()
+    drawAoi(fake)
+    fireEvent.click(screen.getByRole('tab', { name: 'Explore' }))
+    await waitForReadyToLoad()
+    fireEvent.click(screen.getByRole('radio', { name: /area of interest/i }))
+    fireEvent.click(screen.getByRole('button', { name: /delete aoi/i }))
+    expect(screen.getAllByText(/No Area of Interest is currently defined/i).length).toBeGreaterThan(0)
+
+    vi.mocked(fetchAvailabilityBuckets).mockClear()
+    fireEvent.click(screen.getByRole('radio', { name: /entire network/i }))
+
+    await waitFor(() => expect(fetchAvailabilityBuckets).toHaveBeenCalled())
+    expect(screen.queryByText(/No Area of Interest is currently defined/i)).not.toBeInTheDocument()
+    const lastCall = vi.mocked(fetchAvailabilityBuckets).mock.calls.at(-1)![0]
+    expect(lastCall.scope?.bbox).toBeUndefined()
+  })
+})
+
+
+describe('Measurement contexts when the AOI is missing', () => {
+  it.each([false, true])('clears contexts after deletion (request pending: %s) and restores them', async (pending) => {
+    const fake = renderHarness()
+    drawAoi(fake)
+    fireEvent.click(screen.getByRole('tab', { name: 'Explore' }))
+    await waitForReadyToLoad()
+
+    let resolveAvailability!: (value: ApiResult<AvailabilityOut>) => void
+    let signal: AbortSignal | undefined
+    if (pending) {
+      vi.mocked(fetchAvailability).mockImplementationOnce((_code, options) => {
+        signal = options?.signal
+        return new Promise((resolve) => { resolveAvailability = resolve })
+      })
+    }
+    fireEvent.click(screen.getByRole('radio', { name: /area of interest/i }))
+    if (pending) {
+      expect(screen.getByText('Loading measurement contexts…')).toBeInTheDocument()
+    } else {
+      await screen.findByRole('option', { name: /10 obs\./ })
+      fireEvent.click(screen.getByRole('button', { name: 'Show context details' }))
+      expect(screen.getByText(/Available 2026/)).toBeInTheDocument()
+    }
+    vi.mocked(fetchAvailability).mockClear()
+    fireEvent.click(screen.getByRole('button', { name: /delete aoi/i }))
+    expect(fetchAvailability).not.toHaveBeenCalled()
+    expect(screen.queryByText('Loading measurement contexts…')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Measurement context')).not.toBeInTheDocument()
+    expect(screen.queryByText(/Available 2026/)).not.toBeInTheDocument()
+    expect(screen.getByText(/Draw an Area of Interest or select Entire network to see measurement contexts/)).toBeInTheDocument()
+    if (pending) {
+      expect(signal?.aborted).toBe(true)
+      await act(async () => resolveAvailability({ ok: true, data: AVAILABILITY }))
+      expect(screen.queryByLabelText('Measurement context')).not.toBeInTheDocument()
+    }
+
+    if (pending) {
+      fireEvent.click(screen.getByRole('radio', { name: /entire network/i }))
+    } else {
+      drawAoi(fake)
+      fireEvent.click(screen.getByRole('tab', { name: 'Explore' }))
+    }
+    await screen.findByRole('option', { name: /10 obs\./ })
+    expect(screen.getByRole('button', { name: /load layer/i })).toBeEnabled()
+    expect(fetchLayerObservations).not.toHaveBeenCalled()
   })
 })

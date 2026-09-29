@@ -7,7 +7,7 @@ without depending on the web layer (see backend/README.md).
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 import math
 
@@ -17,9 +17,10 @@ from ..errors import NotFoundError, ValidationError
 from ..filters import Filter, sql_predicate
 from ..schemas.common import GeoJSONFeature, GeoJSONPoint, PaginationMeta
 from ..schemas.meteo import (
-    AvailabilityContextOut, AvailabilityFilters, AvailabilityOut, LayerFeatureCollection,
-    LayerFeatureProperties, LayerQueryMeta, ObservationContext, ObservationOut, ObservationSeriesOut,
-    StationFeatureCollection, StationProperties, StationRef, UnitOut, VariableOut, VariableRef, VariablesOut,
+    AvailabilityBucketsOut, AvailabilityContextOut, AvailabilityFilters, AvailabilityOut, AvailabilityScope,
+    InstantAvailabilityOut, LayerFeatureCollection, LayerFeatureProperties, LayerQueryMeta, ObservationContext,
+    ObservationOut, ObservationSeriesOut, StationFeatureCollection, StationProperties, StationRef, TimeBucketOut,
+    UnitOut, VariableOut, VariableRef, VariablesOut,
 )
 
 _CONTEXT_COLUMNS = ('level_type', 'level_value', 'level_type2', 'level_value2', 'timerange')
@@ -38,6 +39,47 @@ def require_utc(value: datetime, label: str) -> datetime:
     if value.tzinfo is None:
         raise ValidationError(f'{label}: timestamp must include a UTC offset')
     return value.astimezone(timezone.utc)
+
+
+def _validate_max_age_seconds(max_age_seconds: float) -> None:
+    if not math.isfinite(max_age_seconds):
+        raise ValidationError('max_age_seconds must be a finite number (NaN/Infinity are not supported)')
+    if not 0 <= max_age_seconds <= MAX_AGE_SECONDS:
+        raise ValidationError(f'max_age_seconds must be between 0 and {MAX_AGE_SECONDS}')
+
+
+def _require_full_context(level_type: Filter, level_value: Filter, level_type2: Filter,
+                           level_value2: Filter, timerange: Filter) -> None:
+    """Shared by every endpoint that, like the layer, must never average or
+    pick "latest"/"count" across two different heights, accumulation
+    periods or instant/sum measurements - every context field must be given
+    explicitly (a value or 'null'), never left to match anything."""
+    context_filters = dict(level_type=level_type, level_value=level_value,
+                            level_type2=level_type2, level_value2=level_value2, timerange=timerange)
+    missing = [name for name, filt in context_filters.items() if filt.omitted]
+    if missing:
+        raise ValidationError(
+            "an explicit context is required: pass a value or 'null' for "
+            f"{', '.join(missing)} to avoid mixing incompatible measurements")
+
+
+def _scope_predicates(params: list, *, network: str | None, source: str | None,
+                       bbox: tuple[float, float, float, float] | None) -> list[str]:
+    """Station-scope predicates shared by the layer and the two new
+    availability endpoints - appends to `params` in the same order as the
+    returned predicates, same convention as `sql_predicate`."""
+    predicates = []
+    if network is not None:
+        predicates.append('s.network = %s')
+        params.append(network)
+    if source is not None:
+        predicates.append('s.source = %s')
+        params.append(source)
+    if bbox is not None:
+        min_lon, min_lat, max_lon, max_lat = bbox
+        predicates.append('s.geom && ST_MakeEnvelope(%s, %s, %s, %s, 4326)')
+        params.extend([min_lon, min_lat, max_lon, max_lat])
+    return predicates
 
 
 def _row_context(row: dict) -> ObservationContext:
@@ -208,15 +250,13 @@ async def get_station_observations(
 
 async def get_availability(
     conn: AsyncConnection, *, variable_code: str, station_pkid: int | None, network: str | None,
+    bbox: tuple[float, float, float, float] | None = None,
 ) -> AvailabilityOut:
     variable_row = await _fetch_variable_ref(conn, variable_code)
     params: list = [variable_row['pkid']]
     predicates = ['o.fk_meteo_variable = %s']
-    joins = ''
-    if network is not None:
-        joins = 'JOIN uhai.meteo_station s ON s.pkid = o.fk_meteo_station'
-        predicates.append('s.network = %s')
-        params.append(network)
+    joins = 'JOIN uhai.meteo_station s ON s.pkid = o.fk_meteo_station' if network is not None or bbox is not None else ''
+    predicates.extend(_scope_predicates(params, network=network, source=None, bbox=bbox))
     if station_pkid is not None:
         predicates.append('o.fk_meteo_station = %s')
         params.append(station_pkid)
@@ -241,7 +281,7 @@ async def get_availability(
     ]
     return AvailabilityOut(
         variable=_variable_ref(variable_row),
-        filters=AvailabilityFilters(station=station_pkid, network=network),
+        filters=AvailabilityFilters(station=station_pkid, network=network, bbox=bbox),
         contexts=contexts,
     )
 
@@ -253,17 +293,8 @@ async def get_layer_observations(
     bbox: tuple[float, float, float, float] | None, max_features: int,
 ):
     at = require_utc(at, 'at')
-    if not math.isfinite(max_age_seconds):
-        raise ValidationError('max_age_seconds must be a finite number (NaN/Infinity are not supported)')
-    if not 0 <= max_age_seconds <= MAX_AGE_SECONDS:
-        raise ValidationError(f'max_age_seconds must be between 0 and {MAX_AGE_SECONDS}')
-    context_filters = dict(level_type=level_type, level_value=level_value,
-                            level_type2=level_type2, level_value2=level_value2, timerange=timerange)
-    missing = [name for name, filt in context_filters.items() if filt.omitted]
-    if missing:
-        raise ValidationError(
-            "layer requires an explicit context: pass a value or 'null' for "
-            f"{', '.join(missing)} to avoid mixing incompatible measurements")
+    _validate_max_age_seconds(max_age_seconds)
+    _require_full_context(level_type, level_value, level_type2, level_value2, timerange)
 
     variable_row = await _fetch_variable_ref(conn, variable_code)
 
@@ -276,16 +307,7 @@ async def get_layer_observations(
     for column, filt in zip(_CONTEXT_COLUMNS, (level_type, level_value, level_type2, level_value2, timerange)):
         predicates.append(sql_predicate(f'o.{column}', filt, params))
     predicates.append(sql_predicate('o.reliable', reliable, params))
-    if network is not None:
-        predicates.append('s.network = %s')
-        params.append(network)
-    if source is not None:
-        predicates.append('s.source = %s')
-        params.append(source)
-    if bbox is not None:
-        min_lon, min_lat, max_lon, max_lat = bbox
-        predicates.append('s.geom && ST_MakeEnvelope(%s, %s, %s, %s, 4326)')
-        params.extend([min_lon, min_lat, max_lon, max_lat])
+    predicates.extend(_scope_predicates(params, network=network, source=source, bbox=bbox))
 
     query = f'''
         SELECT DISTINCT ON (o.fk_meteo_station)
@@ -320,13 +342,158 @@ async def get_layer_observations(
         )
         features.append(GeoJSONFeature(geometry=_station_point(row['geom_json']), properties=properties))
 
-    resolved_context = ObservationContext(
+    return LayerFeatureCollection(
+        features=features,
+        meta=LayerQueryMeta(variable=_variable_ref(variable_row), at=at,
+                             max_age_seconds=max_age_seconds,
+                             context=_resolved_context(level_type, level_value, level_type2, level_value2, timerange)),
+    )
+
+
+def _resolved_context(level_type: Filter, level_value: Filter, level_type2: Filter,
+                       level_value2: Filter, timerange: Filter) -> ObservationContext:
+    """The exact context actually applied, from filters already checked by
+    `_require_full_context` (so every `.value` here is meaningful, never
+    "omitted"). Echoed back in every full-context response's meta, next to
+    `_resolved_scope` below."""
+    return ObservationContext(
         level_type=level_type.value, level_value=level_value.value,
         level_type2=level_type2.value, level_value2=level_value2.value,
         timerange=tuple(timerange.value) if timerange.value is not None else None,
     )
-    return LayerFeatureCollection(
-        features=features,
-        meta=LayerQueryMeta(variable=_variable_ref(variable_row), at=at,
-                             max_age_seconds=max_age_seconds, context=resolved_context),
+
+
+def _resolved_scope(*, network: str | None, source: str | None,
+                     bbox: tuple[float, float, float, float] | None) -> AvailabilityScope:
+    return AvailabilityScope(network=network, source=source, bbox=bbox)
+
+
+_GRANULARITY_INTERVALS: dict[str, timedelta] = {'day': timedelta(days=1), 'hour': timedelta(hours=1)}
+
+
+async def get_availability_buckets(
+    conn: AsyncConnection, *, variable_code: str, granularity: str, start: datetime, end: datetime,
+    level_type: Filter, level_value: Filter, level_type2: Filter, level_value2: Filter, timerange: Filter,
+    network: str | None, source: str | None, bbox: tuple[float, float, float, float] | None, max_buckets: int,
+) -> AvailabilityBucketsOut:
+    """Daily/hourly `[start, end)` distribution for the calendar and hour
+    grid (see backend/README.md): one query, aggregated in the database -
+    the caller asks once per displayed month or day, never once per cell.
+    Empty buckets are included explicitly (`LEFT JOIN` below), not omitted.
+    """
+    bucket_interval = _GRANULARITY_INTERVALS.get(granularity)
+    if bucket_interval is None:
+        raise ValidationError(f"granularity must be one of {sorted(_GRANULARITY_INTERVALS)}")
+    start = require_utc(start, 'start')
+    end = require_utc(end, 'end')
+    if not start < end:
+        raise ValidationError('start must be before end (interval is [start, end))')
+    span = end - start
+    if span % bucket_interval != timedelta(0):
+        raise ValidationError(f'end - start must be an exact multiple of one {granularity}')
+    bucket_count = span // bucket_interval
+    if bucket_count > max_buckets:
+        raise ValidationError(
+            f'the requested range would produce {bucket_count} buckets; the limit is {max_buckets} - narrow start/end')
+    _require_full_context(level_type, level_value, level_type2, level_value2, timerange)
+
+    variable_row = await _fetch_variable_ref(conn, variable_code)
+
+    # Positional params, in the exact order their `%s` appear in `query`
+    # below: the `bucket_series`/`date_bin` arguments first, then `matched`'s
+    # own WHERE clause (variable, range, then every predicate appended after).
+    params: list = [start, end, bucket_interval, bucket_interval, bucket_interval, start, variable_row['pkid'], start, end]
+    predicates = ['o.fk_meteo_variable = %s', 'o.observed_at >= %s', 'o.observed_at < %s']
+    for column, filt in zip(_CONTEXT_COLUMNS, (level_type, level_value, level_type2, level_value2, timerange)):
+        predicates.append(sql_predicate(f'o.{column}', filt, params))
+    predicates.extend(_scope_predicates(params, network=network, source=source, bbox=bbox))
+
+    query = f'''
+        WITH bucket_series AS (
+            SELECT generate_series(%s::timestamptz, %s::timestamptz - %s::interval, %s::interval) AS bucket_start
+        ),
+        matched AS (
+            SELECT date_bin(%s::interval, o.observed_at, %s::timestamptz) AS bucket_start,
+                   o.fk_meteo_station AS station_pkid
+            FROM uhai.meteo_observation o
+            JOIN uhai.meteo_station s ON s.pkid = o.fk_meteo_station
+            WHERE {' AND '.join(predicates)}
+        ),
+        agg AS (
+            SELECT bucket_start, count(DISTINCT station_pkid) AS station_count, count(*) AS observation_count
+            FROM matched
+            GROUP BY bucket_start
+        )
+        SELECT bs.bucket_start, COALESCE(a.station_count, 0) AS station_count,
+               COALESCE(a.observation_count, 0) AS observation_count
+        FROM bucket_series bs
+        LEFT JOIN agg a USING (bucket_start)
+        ORDER BY bs.bucket_start
+    '''
+    async with conn.cursor() as cur:
+        await cur.execute(query, params)
+        rows = await cur.fetchall()
+
+    buckets = [
+        TimeBucketOut(start=row['bucket_start'], end=row['bucket_start'] + bucket_interval,
+                      station_count=row['station_count'], observation_count=row['observation_count'])
+        for row in rows
+    ]
+    return AvailabilityBucketsOut(
+        variable=_variable_ref(variable_row),
+        context=_resolved_context(level_type, level_value, level_type2, level_value2, timerange),
+        granularity=granularity, start=start, end=end,
+        scope=_resolved_scope(network=network, source=source, bbox=bbox),
+        buckets=buckets,
+    )
+
+
+async def get_instant_availability(
+    conn: AsyncConnection, *, variable_code: str, at: datetime, max_age_seconds: float,
+    level_type: Filter, level_value: Filter, level_type2: Filter, level_value2: Filter, timerange: Filter,
+    reliable: Filter, network: str | None, source: str | None,
+    bbox: tuple[float, float, float, float] | None,
+) -> InstantAvailabilityOut:
+    """How many distinct stations match the same selection `/layers/
+    observations` would use, without fetching every feature: exactly at
+    `at`, and anywhere in `[at - max_age_seconds, at]` (never a future
+    value) - the same "latest per station, no future values" semantics as
+    the layer, just counted instead of returned. `window_station_count`
+    always includes every station counted by `exact_station_count`, since
+    `at` itself is always inside `[at - max_age_seconds, at]`.
+    """
+    at = require_utc(at, 'at')
+    _validate_max_age_seconds(max_age_seconds)
+    _require_full_context(level_type, level_value, level_type2, level_value2, timerange)
+
+    variable_row = await _fetch_variable_ref(conn, variable_code)
+
+    params: list = [at, variable_row['pkid'], at, max_age_seconds, at]
+    predicates = [
+        'o.fk_meteo_variable = %s',
+        'o.observed_at >= %s - make_interval(secs => %s)',
+        'o.observed_at <= %s',
+    ]
+    for column, filt in zip(_CONTEXT_COLUMNS, (level_type, level_value, level_type2, level_value2, timerange)):
+        predicates.append(sql_predicate(f'o.{column}', filt, params))
+    predicates.append(sql_predicate('o.reliable', reliable, params))
+    predicates.extend(_scope_predicates(params, network=network, source=source, bbox=bbox))
+
+    query = f'''
+        SELECT
+            count(DISTINCT o.fk_meteo_station) FILTER (WHERE o.observed_at = %s) AS exact_station_count,
+            count(DISTINCT o.fk_meteo_station) AS window_station_count
+        FROM uhai.meteo_observation o
+        JOIN uhai.meteo_station s ON s.pkid = o.fk_meteo_station
+        WHERE {' AND '.join(predicates)}
+    '''
+    async with conn.cursor() as cur:
+        await cur.execute(query, params)
+        row = await cur.fetchone()
+
+    return InstantAvailabilityOut(
+        variable=_variable_ref(variable_row), at=at, max_age_seconds=max_age_seconds,
+        context=_resolved_context(level_type, level_value, level_type2, level_value2, timerange),
+        scope=_resolved_scope(network=network, source=source, bbox=bbox),
+        exact_station_count=row['exact_station_count'], window_station_count=row['window_station_count'],
     )

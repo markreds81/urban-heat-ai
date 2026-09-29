@@ -4,7 +4,7 @@ logic and SQL live in app.services.meteo.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Optional
+from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, Query
 
@@ -14,8 +14,8 @@ from ..geo import parse_bbox
 from ..pagination import clamp_pagination
 from ..schemas.common import GeoJSONFeature
 from ..schemas.meteo import (
-    AvailabilityOut, LayerFeatureCollection, ObservationSeriesOut, StationFeatureCollection,
-    StationProperties, VariablesOut,
+    AvailabilityBucketsOut, AvailabilityOut, InstantAvailabilityOut, LayerFeatureCollection,
+    ObservationSeriesOut, StationFeatureCollection, StationProperties, VariablesOut,
 )
 from ..services import meteo as services
 from ..services.meteo import MAX_AGE_SECONDS
@@ -91,9 +91,60 @@ async def availability(
     variable: str = Query(..., description='MeteoHub variable code, e.g. B12101'),
     station: Optional[int] = Query(None, description='Restrict to one station pkid'),
     network: Optional[str] = Query(None, description='Restrict to one station network'),
+    bbox: Optional[str] = Query(None, description='minLon,minLat,maxLon,maxLat in EPSG:4326'),
     conn=Depends(get_conn),
 ) -> AvailabilityOut:
-    return await services.get_availability(conn, variable_code=variable, station_pkid=station, network=network)
+    bbox_tuple = parse_bbox(bbox) if bbox is not None else None
+    return await services.get_availability(
+        conn, variable_code=variable, station_pkid=station, network=network, bbox=bbox_tuple)
+
+
+@router.get('/availability/buckets', response_model=AvailabilityBucketsOut)
+async def availability_buckets(
+    variable: str = Query(..., description='MeteoHub variable code, e.g. B12101'),
+    granularity: Literal['day', 'hour'] = Query(..., description="Bucket width: one calendar day or one hour"),
+    start: datetime = Query(..., description='Inclusive range start; requires a UTC offset'),
+    end: datetime = Query(..., description='Exclusive range end; requires a UTC offset'),
+    level_type: Optional[str] = Query(None, description='Required: ' + _CONTEXT_QUERY_DOC),
+    level_value: Optional[str] = Query(None, description='Required: ' + _CONTEXT_QUERY_DOC),
+    level_type2: Optional[str] = Query(None, description='Required: ' + _CONTEXT_QUERY_DOC),
+    level_value2: Optional[str] = Query(None, description='Required: ' + _CONTEXT_QUERY_DOC),
+    timerange: Optional[str] = Query(None, description="Required: 'p1,p2,p3' " + _CONTEXT_QUERY_DOC),
+    network: Optional[str] = Query(None, description='Exact station network match'),
+    source: Optional[str] = Query(None, description='Exact station source match'),
+    bbox: Optional[str] = Query(None, description='minLon,minLat,maxLon,maxLat in EPSG:4326'),
+    conn=Depends(get_conn), settings=Depends(get_settings),
+) -> AvailabilityBucketsOut:
+    filters = _context_filters(level_type, level_value, level_type2, level_value2, timerange)
+    bbox_tuple = parse_bbox(bbox) if bbox is not None else None
+    return await services.get_availability_buckets(
+        conn, variable_code=variable, granularity=granularity, start=start, end=end,
+        network=network, source=source, bbox=bbox_tuple, max_buckets=settings.max_availability_buckets, **filters)
+
+
+@router.get('/availability/instant', response_model=InstantAvailabilityOut)
+async def availability_instant(
+    variable: str = Query(..., description='MeteoHub variable code, e.g. B12101'),
+    at: datetime = Query(..., description='Reference timestamp; requires a UTC offset'),
+    max_age_seconds: float = Query(
+        ..., ge=0, le=MAX_AGE_SECONDS,
+        description=f'Maximum age of the observation counted as "within window", in seconds (0..{MAX_AGE_SECONDS})'),
+    level_type: Optional[str] = Query(None, description='Required: ' + _CONTEXT_QUERY_DOC),
+    level_value: Optional[str] = Query(None, description='Required: ' + _CONTEXT_QUERY_DOC),
+    level_type2: Optional[str] = Query(None, description='Required: ' + _CONTEXT_QUERY_DOC),
+    level_value2: Optional[str] = Query(None, description='Required: ' + _CONTEXT_QUERY_DOC),
+    timerange: Optional[str] = Query(None, description="Required: 'p1,p2,p3' " + _CONTEXT_QUERY_DOC),
+    reliable: Optional[str] = Query(None, description="'true', 'false', or 'null' for unknown; omit for no filter"),
+    network: Optional[str] = Query(None, description='Exact station network match'),
+    source: Optional[str] = Query(None, description='Exact station source match'),
+    bbox: Optional[str] = Query(None, description='minLon,minLat,maxLon,maxLat in EPSG:4326'),
+    conn=Depends(get_conn),
+) -> InstantAvailabilityOut:
+    filters = _context_filters(level_type, level_value, level_type2, level_value2, timerange)
+    bbox_tuple = parse_bbox(bbox) if bbox is not None else None
+    return await services.get_instant_availability(
+        conn, variable_code=variable, at=at, max_age_seconds=max_age_seconds,
+        reliable=parse_reliable(reliable), network=network, source=source, bbox=bbox_tuple, **filters)
 
 
 @router.get('/layers/observations', response_model=LayerFeatureCollection)

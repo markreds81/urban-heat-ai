@@ -1,27 +1,34 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef } from 'react'
 
-import type { ApiError } from '../api/meteoClient'
-import { fetchAvailability, fetchLayerObservations, fetchVariables } from '../api/meteoClient'
+import { describeApiError, fetchAvailability, fetchLayerObservations, fetchVariables } from '../api/meteoClient'
 import type { MapContext } from '../map/createMap'
 import { applyMeteoFeatures, setMeteoSelectionStyle } from '../map/meteoLayer'
+import type { BoundingBox4326 } from '../types/aoi'
 import type { LayerFeatureProperties, VariableOut } from '../types/meteo'
 import type { MaxAgePresetKey } from '../utils/maxAgePresets'
 import { colorForValue, computeValueRange, type ValueRange } from '../utils/valueScale'
 import { createLatestRequestGuard } from '../utils/latestRequest'
 import { datetimeLocalToUtcIso } from '../utils/utcTime'
 import type { MapSelectionController } from './useMapSelection'
-import type { MeteoState } from './meteoReducer'
+import type { EffectiveScope, MeteoState, ScopeMode } from './meteoReducer'
 import {
   canLoadLayer,
   hasUnappliedChanges,
   initialMeteoState,
   isStationLoaded,
   meteoReducer,
+  resolveScope,
   selectedContextOf,
 } from './meteoReducer'
 
 export interface MeteoLayerController {
   state: MeteoState
+  /** The geographic scope actually usable right now, from `state.scopeMode`
+   * reconciled against whether an AOI currently exists (see
+   * `meteoReducer.ts`, `resolveScope`) - read this instead of
+   * `state.scopeMode` alone to know whether "Area of interest" is actually
+   * selectable/usable this render. */
+  effectiveScope: EffectiveScope
   selectedStation: LayerFeatureProperties | null
   valueRange: ValueRange | null
   canLoadLayer: boolean
@@ -31,23 +38,11 @@ export interface MeteoLayerController {
   setAt: (value: string) => void
   setMaxAgeSeconds: (value: string) => void
   selectMaxAgePreset: (key: MaxAgePresetKey) => void
+  selectScopeMode: (mode: ScopeMode) => void
   setLayerVisible: (visible: boolean) => void
   loadLayer: () => void
   retryVariables: () => void
   retryAvailability: () => void
-}
-
-function describeApiError(error: ApiError): string {
-  switch (error.kind) {
-    case 'network':
-      return `Backend unavailable: ${error.message}`
-    case 'http':
-      return error.status === 503 ? 'Backend not ready (database unavailable).' : error.detail
-    case 'invalid_response':
-      return `Backend returned an invalid response: ${error.message}`
-    case 'aborted':
-      return 'Request cancelled.'
-  }
 }
 
 /**
@@ -60,9 +55,25 @@ function describeApiError(error: ApiError): string {
  * useMapSelection.ts); this hook never manages station selection itself,
  * only reacts to it and closes it when the selected station stops being
  * loaded.
+ *
+ * `aoiBoundingBox` is the current Area Of Interest's bounding box (`null`
+ * when none is drawn) - owned by `useAoiMap`, passed through here only to
+ * resolve the geographic scope (`meteoReducer.ts`, `resolveScope`); this
+ * hook never manages AOI state itself.
  */
-export function useMeteoLayer(context: MapContext | null, mapSelection: MapSelectionController): MeteoLayerController {
+export function useMeteoLayer(
+  context: MapContext | null,
+  mapSelection: MapSelectionController,
+  aoiBoundingBox: BoundingBox4326 | null,
+): MeteoLayerController {
   const [state, dispatch] = useReducer(meteoReducer, initialMeteoState)
+  // resolveScope returns a new object every render even when its inputs
+  // haven't changed - memoizing on its JSON gives a reference that only
+  // actually changes when the resolved scope's content does, so effects/
+  // callbacks below can honestly depend on `effectiveScope` itself.
+  const rawEffectiveScope = resolveScope(state.scopeMode, aoiBoundingBox)
+  const effectiveScopeKey = JSON.stringify(rawEffectiveScope)
+  const effectiveScope = useMemo(() => rawEffectiveScope, [effectiveScopeKey])
 
   const layerGuard = useRef(createLatestRequestGuard()).current
   const availabilityGuard = useRef(createLatestRequestGuard()).current
@@ -99,13 +110,27 @@ export function useMeteoLayer(context: MapContext | null, mapSelection: MapSelec
   }, [retryVariables])
 
   const loadAvailability = useCallback(
-    (code: string) => {
+    (code: string, scope: EffectiveScope) => {
       availabilityAbortRef.current?.abort()
+      // Always bump the guard, whether or not a request actually follows -
+      // this invalidates any earlier in-flight request the instant scope
+      // becomes unusable (e.g. the AOI was just deleted), so a late
+      // response fetched under the old scope can never repopulate the
+      // context list (same rule and reasoning as
+      // hooks/useAvailabilityCalendar.ts's `scopeUsable`).
+      const token = availabilityGuard.start()
+      if (scope.kind === 'aoi-missing') {
+        availabilityAbortRef.current = null
+        dispatch({ type: 'availabilityUnavailable' })
+        return
+      }
       const controller = new AbortController()
       availabilityAbortRef.current = controller
-      const token = availabilityGuard.start()
       dispatch({ type: 'availabilityLoading' })
-      void fetchAvailability(code, { signal: controller.signal }).then((result) => {
+      void fetchAvailability(code, {
+        signal: controller.signal,
+        scope: scope.kind === 'aoi' ? { bbox: scope.bbox } : undefined,
+      }).then((result) => {
         if (!availabilityGuard.isCurrent(token)) {
           return
         }
@@ -121,17 +146,20 @@ export function useMeteoLayer(context: MapContext | null, mapSelection: MapSelec
 
   const retryAvailability = useCallback(() => {
     if (state.selectedVariableCode) {
-      loadAvailability(state.selectedVariableCode)
+      loadAvailability(state.selectedVariableCode, effectiveScope)
     }
-  }, [state.selectedVariableCode, loadAvailability])
+  }, [state.selectedVariableCode, effectiveScope, loadAvailability])
 
-  // Availability follows the selected variable automatically, whether that
-  // selection came from the user or from the initial auto-pick.
+  // Availability follows the selected variable and the geographic scope
+  // automatically ("availability and the layer must use the same scope") -
+  // whether the variable selection came from the user or the initial
+  // auto-pick, and whether the scope came from switching modes or from the
+  // AOI itself changing (redrawn/deleted) while scoped to it.
   useEffect(() => {
     if (state.selectedVariableCode) {
-      loadAvailability(state.selectedVariableCode)
+      loadAvailability(state.selectedVariableCode, effectiveScope)
     }
-  }, [state.selectedVariableCode, loadAvailability])
+  }, [state.selectedVariableCode, effectiveScope, loadAvailability])
 
   const selectVariable = useCallback((code: string) => {
     dispatch({ type: 'selectVariable', code })
@@ -151,6 +179,10 @@ export function useMeteoLayer(context: MapContext | null, mapSelection: MapSelec
 
   const selectMaxAgePreset = useCallback((key: MaxAgePresetKey) => {
     dispatch({ type: 'selectMaxAgePreset', key })
+  }, [])
+
+  const selectScopeMode = useCallback((mode: ScopeMode) => {
+    dispatch({ type: 'setScopeMode', mode })
   }, [])
 
   const setLayerVisible = useCallback((visible: boolean) => {
@@ -187,7 +219,8 @@ export function useMeteoLayer(context: MapContext | null, mapSelection: MapSelec
   }, [context, mapSelection.selected, valueRange])
 
   const loadLayer = useCallback(() => {
-    if (!context || !canLoadLayer(state) || state.selectedVariableCode === null) {
+    const scope = effectiveScope
+    if (!context || !canLoadLayer(state, scope) || state.selectedVariableCode === null || scope.kind === 'aoi-missing') {
       return
     }
     const selContext = selectedContextOf(state)
@@ -206,7 +239,8 @@ export function useMeteoLayer(context: MapContext | null, mapSelection: MapSelec
     dispatch({ type: 'layerLoading' })
 
     void fetchLayerObservations(
-      { variableCode, at: atIso, maxAgeSeconds, context: selContext },
+      { variableCode, at: atIso, maxAgeSeconds, context: selContext,
+        scope: scope.kind === 'aoi' ? { bbox: scope.bbox } : undefined },
       { signal: controller.signal },
     ).then((result) => {
       if (!layerGuard.isCurrent(token)) {
@@ -254,10 +288,11 @@ export function useMeteoLayer(context: MapContext | null, mapSelection: MapSelec
           context: collection.meta.context,
           at: collection.meta.at,
           maxAgeSeconds: collection.meta.max_age_seconds,
+          scope,
         },
       })
     })
-  }, [context, state, layerGuard])
+  }, [context, state, layerGuard, effectiveScope])
 
   // Cancel any in-flight requests when the panel goes away.
   useEffect(() => {
@@ -269,15 +304,17 @@ export function useMeteoLayer(context: MapContext | null, mapSelection: MapSelec
 
   return {
     state,
+    effectiveScope,
     selectedStation,
     valueRange,
-    canLoadLayer: canLoadLayer(state),
-    hasUnappliedChanges: hasUnappliedChanges(state),
+    canLoadLayer: canLoadLayer(state, effectiveScope),
+    hasUnappliedChanges: hasUnappliedChanges(state, effectiveScope),
     selectVariable,
     selectContext,
     setAt,
     setMaxAgeSeconds,
     selectMaxAgePreset,
+    selectScopeMode,
     setLayerVisible,
     loadLayer,
     retryVariables,

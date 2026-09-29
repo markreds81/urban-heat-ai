@@ -93,7 +93,30 @@ anything, and keep it up to date when the project's rules change.
 - Frontend meteorological observations layer (variable/context/instant
   selection, OpenLayers point layer, station detail, value-based legend)
   consuming that API; see README.md, "What the meteorological observations
-  layer implements". No time-series charts, no auto-refresh on pan/zoom.
+  layer implements". No auto-refresh on pan/zoom.
+- Temporal availability: `GET /api/v1/meteo/availability/buckets` (daily/
+  hourly distinct-station/observation-count buckets) and `GET
+  /api/v1/meteo/availability/instant` (exact-at vs. within-tolerance station
+  counts), both requiring a full context like the layer; `/availability`
+  also takes an optional `bbox`. See backend/README.md, "Temporal
+  availability: buckets and instant summary". Frontend: Explore's "Data
+  availability" calendar/hour grid/instant summary
+  (`hooks/useAvailabilityCalendar.ts`), reacting to the in-preparation
+  selection, never the applied layer.
+- Geographic scope (`hooks/meteoReducer.ts`'s `ScopeMode`/`resolveScope`):
+  "Entire network" or "Area of interest" (AOI bounding box, only selectable
+  once one exists), applied identically to the layer and to availability.
+  Redrawing/deleting the AOI while scoped to it surfaces as "Changes not
+  applied" (or blocks loading if the scope becomes unusable), never silently.
+- Station observation history in Details (`hooks/useStationObservations.ts`,
+  `components/sidebar/StationObservationSection.tsx`): an explicit UTC
+  From/To range and Load action over `/stations/{pkid}/observations`, using
+  the *inspected* station's own variable/context. Paginates until complete
+  or a client-side display cap, never truncating silently; plotted as
+  unconnected points (`components/sidebar/StationObservationChart.tsx`, a
+  small hand-rolled SVG, no charting library) - no line, no gap
+  interpolation, since there is no verified nominal acquisition calendar to
+  tell a real gap from irregular reporting.
 - Air temperature (`B12101`) is converted Kelvin→Celsius for display only,
   in `frontend/src/utils/unitDisplay.ts`; API responses, application state
   and map feature properties stay in the original WMO units untouched. No
@@ -108,6 +131,9 @@ anything, and keep it up to date when the project's rules change.
 - The map toolbar also has a "My location" button (`hooks/useGeolocation.ts`,
   `map/mapView.ts`) that recentres the view on the position from the
   browser's Geolocation API - client-side only, never sent to the backend.
+- Read-only temperature comparability audit in `scripts/analyze_temperatures.py`;
+  generated HTML/JSON/CSV reports in ignored `data/reports/`. Cadence/coverage
+  are diagnostic estimates, not nominal schedules or quality certification.
 - No satellite data, no AI model, no AOI persistence.
 
 ## Meteorological unit conventions

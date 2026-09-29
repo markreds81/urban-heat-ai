@@ -480,6 +480,166 @@ body,
   color: var(--color-text-muted);
 }
 
+/* Geographic scope radios (meteo panel) ------------------------------------ */
+
+.radio-option {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.85rem;
+}
+
+/* Data availability (calendar + hour grid + instant summary) -------------- */
+
+.availability {
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--color-border);
+}
+
+.availability__title {
+  margin: 0 0 0.5rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.availability__calendar-header {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.availability__calendar-month {
+  font-size: 0.85rem;
+  font-weight: 600;
+  min-width: 8rem;
+  text-align: center;
+}
+
+.availability__grid {
+  display: grid;
+  gap: 0.2rem;
+  margin: 0.4rem 0;
+}
+
+.availability__grid--month {
+  grid-template-columns: repeat(7, 1fr);
+}
+
+.availability__grid--hours {
+  grid-template-columns: repeat(6, 1fr);
+}
+
+.availability__cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 1;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  background-color: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 0.7rem;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.availability__cell--blank {
+  visibility: hidden;
+  cursor: default;
+}
+
+.availability__cell--empty {
+  background-color: var(--color-surface) !important;
+  color: var(--color-text-muted);
+}
+
+.availability__cell--selected {
+  outline: 2px solid var(--color-accent-dark);
+  outline-offset: -2px;
+}
+
+.availability__cell:hover {
+  border-color: var(--color-text-muted);
+}
+
+.availability__hours {
+  margin-top: 0.5rem;
+}
+
+.availability__legend {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.25rem;
+}
+
+.availability__legend-gradient {
+  width: 3rem;
+  height: 8px;
+  border-radius: 4px;
+  flex: none;
+}
+
+/* Station observation history (Details) ------------------------------------ */
+
+.observation-history {
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--color-border);
+}
+
+.observation-history__title {
+  margin: 0 0 0.5rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.observation-history__table {
+  margin-top: 0.5rem;
+  font-size: 0.75rem;
+}
+
+.observation-history__table table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 0.4rem;
+}
+
+.observation-history__table th,
+.observation-history__table td {
+  text-align: left;
+  padding: 0.2rem 0.4rem;
+  border-bottom: 1px solid var(--color-border);
+  font-variant-numeric: tabular-nums;
+}
+
+.station-chart {
+  display: block;
+  margin-top: 0.5rem;
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+}
+
+.station-chart__axis {
+  stroke: var(--color-text-muted);
+  stroke-width: 1;
+}
+
+.station-chart__tick {
+  font-size: 8px;
+  fill: var(--color-text-muted);
+}
+
+.station-chart__point {
+  fill: var(--color-accent-dark);
+}
+
 /* Selection chooser --------------------------------------------------------- */
 
 .chooser-list {

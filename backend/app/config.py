@@ -34,6 +34,8 @@ class Settings:
     default_page_size: int = field(default_factory=lambda: _int_env('UHAI_API_DEFAULT_PAGE_SIZE', 500))
     max_page_size: int = field(default_factory=lambda: _int_env('UHAI_API_MAX_PAGE_SIZE', 5000))
     max_layer_features: int = field(default_factory=lambda: _int_env('UHAI_API_MAX_LAYER_FEATURES', 2000))
+    max_availability_buckets: int = field(
+        default_factory=lambda: _int_env('UHAI_API_MAX_AVAILABILITY_BUCKETS', 400))
 
     pool_min_size: int = field(default_factory=lambda: _int_env('UHAI_API_POOL_MIN_SIZE', 1))
     pool_max_size: int = field(default_factory=lambda: _int_env('UHAI_API_POOL_MAX_SIZE', 10))

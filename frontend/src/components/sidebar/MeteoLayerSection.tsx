@@ -3,17 +3,24 @@ import { useState } from 'react'
 import { ChevronDown, ChevronRight, Download, RefreshCw } from 'lucide-react'
 
 import { contextKey, formatContextLabel } from '../../api/context'
-import { hasDisplayedLayer } from '../../hooks/meteoReducer'
+import { hasDisplayedLayer, selectedContextOf, type ScopeMode } from '../../hooks/meteoReducer'
+import { useAvailabilityCalendar } from '../../hooks/useAvailabilityCalendar'
 import type { MeteoLayerController } from '../../hooks/useMeteoLayer'
+import type { AoiSummary } from '../../types/aoi'
 import { MAX_AGE_PRESETS, type MaxAgePresetKey } from '../../utils/maxAgePresets'
 import { displayUnitSymbolFor, displayValueFor, formatDisplayValue } from '../../utils/unitDisplay'
 import { formatUtc } from '../../utils/utcTime'
 import { colorForNormalizedValue } from '../../utils/valueScale'
+import { DataAvailabilitySection } from './DataAvailabilitySection'
 import { LayerSectionHeader } from './LayerSectionHeader'
 import { SidebarSection } from './SidebarSection'
 
 interface MeteoPanelProps {
   controller: MeteoLayerController
+}
+
+interface MeteoLayerSectionProps extends MeteoPanelProps {
+  aoi: AoiSummary | null
 }
 
 /**
@@ -27,9 +34,18 @@ interface MeteoPanelProps {
  * and not AI output; the colour scale below is a plain linear scale over
  * the loaded values, not an interpolation or heatmap.
  */
-export function MeteoLayerSection({ controller }: MeteoPanelProps) {
+export function MeteoLayerSection({ controller, aoi }: MeteoLayerSectionProps) {
   const [isExpanded, setIsExpanded] = useState(true)
   const { state } = controller
+
+  const availability = useAvailabilityCalendar({
+    variableCode: state.selectedVariableCode,
+    context: selectedContextOf(state),
+    atInput: state.atInput,
+    maxAgeSecondsInput: state.maxAgeSecondsInput,
+    scope: controller.effectiveScope,
+    onSelectAt: controller.setAt,
+  })
 
   return (
     <SidebarSection title="Meteorological observations">
@@ -46,6 +62,8 @@ export function MeteoLayerSection({ controller }: MeteoPanelProps) {
           <VariableSelect controller={controller} />
           <ContextSelect controller={controller} />
           <TimeControls controller={controller} />
+          <GeoScopeSelect controller={controller} aoi={aoi} />
+          <DataAvailabilitySection controller={availability} scope={controller.effectiveScope} />
 
           <div className="button-row">
             <button
@@ -111,6 +129,10 @@ function VariableSelect({ controller }: MeteoPanelProps) {
 function ContextSelect({ controller }: MeteoPanelProps) {
   const { state } = controller
   const [showDetails, setShowDetails] = useState(false)
+
+  if (controller.effectiveScope.kind === 'aoi-missing') {
+    return <p className="hint">Draw an Area of Interest or select Entire network to see measurement contexts.</p>
+  }
 
   if (state.availabilityStatus === 'loading') {
     return <p className="hint">Loading measurement contexts…</p>
@@ -233,6 +255,54 @@ function TimeControls({ controller }: MeteoPanelProps) {
   )
 }
 
+/**
+ * "Entire network" vs. "Area of interest" - the same scope this section's
+ * data-availability calendar/summary and the Load/Refresh layer button
+ * below apply (see hooks/meteoReducer.ts, `resolveScope`). Deleting or
+ * redrawing the AOI while scoped to it is never silent: `effectiveScope`
+ * becomes `'aoi-missing'` (blocking loading) or a new bounding box
+ * (surfacing as "Changes not applied" once something was already loaded),
+ * without this component doing anything special itself.
+ */
+function GeoScopeSelect({ controller, aoi }: { controller: MeteoLayerController; aoi: AoiSummary | null }) {
+  const mode = controller.state.scopeMode
+  return (
+    <fieldset className="field">
+      <legend className="field__label">Geographic scope</legend>
+      <label className="radio-option">
+        <input
+          type="radio"
+          name="meteo-geo-scope"
+          checked={mode === 'network'}
+          onChange={() => controller.selectScopeMode('network' satisfies ScopeMode)}
+        />
+        Entire network
+      </label>
+      <label className="radio-option">
+        <input
+          type="radio"
+          name="meteo-geo-scope"
+          checked={mode === 'aoi'}
+          disabled={!aoi}
+          onChange={() => controller.selectScopeMode('aoi' satisfies ScopeMode)}
+        />
+        Area of interest{!aoi && ' (draw one first)'}
+      </label>
+      {controller.effectiveScope.kind === 'aoi' && (
+        <p className="hint">
+          Using the AOI bounding box, not an exact filter on the drawn polygon - stations inside the box but
+          outside the polygon may be included.
+        </p>
+      )}
+      {controller.effectiveScope.kind === 'aoi-missing' && (
+        <p className="status status--error">
+          The Area of interest was removed or is not yet drawn - draw one, or switch to &quot;Entire network&quot;.
+        </p>
+      )}
+    </fieldset>
+  )
+}
+
 function LayerStatus({ controller }: MeteoPanelProps) {
   const { state } = controller
   return (
@@ -318,6 +388,12 @@ function AppliedSummary({ controller }: MeteoPanelProps) {
       <div className="property">
         <dt className="property__label">Max age tolerance</dt>
         <dd className="property__value">{query.maxAgeSeconds} s</dd>
+      </div>
+      <div className="property">
+        <dt className="property__label">Displayed geographic scope</dt>
+        <dd className="property__value">
+          {query.scope.kind === 'network' ? 'Entire network' : `AOI bounding box (${query.scope.bbox.map((v) => v.toFixed(3)).join(', ')})`}
+        </dd>
       </div>
     </dl>
   )

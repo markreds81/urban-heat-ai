@@ -19,7 +19,7 @@ export default function App() {
   // clicking empty space) never forces a tab switch either way.
   const mapSelection = useMapSelection(context, () => setActiveTab('details'))
   const aoi = useAoiMap(context, mapSelection)
-  const meteo = useMeteoLayer(context, mapSelection)
+  const meteo = useMeteoLayer(context, mapSelection, aoi.aoi?.boundingBox ?? null)
   const geolocation = useGeolocation(context)
 
   return (

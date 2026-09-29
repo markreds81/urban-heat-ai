@@ -10,9 +10,14 @@ import {
   isStationLoaded,
   meteoReducer,
   pickInitialVariableCode,
+  resolveScope,
+  scopesMatch,
   selectedContextOf,
   type AppliedLayerQuery,
+  type EffectiveScope,
 } from './meteoReducer'
+
+const NETWORK_SCOPE: EffectiveScope = { kind: 'network' }
 
 const VARIABLES: VariableOut[] = [
   { pkid: 1, code: 'B10004', wmo_fxy: '010004', name: 'Pressure', unit: { pkid: 1, code: 'Pa', name: 'pascal', wmo_uri: null } },
@@ -25,7 +30,7 @@ const CTX2 = { level_type: 103, level_value: 10000, level_type2: null, level_val
 function availabilityWith(...contexts: (typeof CTX1)[]): AvailabilityOut {
   return {
     variable: { pkid: 2, code: 'B12101', name: 'Temperature/air temperature', unit_code: 'K', unit_name: 'kelvin' },
-    filters: { station: null, network: null },
+    filters: { station: null, network: null, bbox: null },
     contexts: contexts.map((context) => ({
       context,
       count: 10,
@@ -156,6 +161,7 @@ describe('meteoReducer: layer load', () => {
     context: CTX1,
     at: '2026-08-07T23:55:00Z',
     maxAgeSeconds: 3600,
+    scope: { kind: 'network' },
   }
 
   it('marks the layer stale on a failed reload but keeps the previous features', () => {
@@ -188,20 +194,67 @@ describe('selectors', () => {
   })
 
   it('canLoadLayer requires a variable, a context and a valid instant/tolerance', () => {
-    expect(canLoadLayer(initialMeteoState)).toBe(false)
+    expect(canLoadLayer(initialMeteoState, NETWORK_SCOPE)).toBe(false)
 
     let state = meteoReducer(initialMeteoState, { type: 'selectVariable', code: 'B12101' })
     state = meteoReducer(state, { type: 'availabilityLoaded', availability: availabilityWith(CTX1) })
-    expect(canLoadLayer(state)).toBe(false) // no max_age_seconds yet
+    expect(canLoadLayer(state, NETWORK_SCOPE)).toBe(false) // no max_age_seconds yet
 
     state = meteoReducer(state, { type: 'setMaxAgeSeconds', value: '3600' })
-    expect(canLoadLayer(state)).toBe(true)
+    expect(canLoadLayer(state, NETWORK_SCOPE)).toBe(true)
 
     const negative = meteoReducer(state, { type: 'setMaxAgeSeconds', value: '-1' })
-    expect(canLoadLayer(negative)).toBe(false)
+    expect(canLoadLayer(negative, NETWORK_SCOPE)).toBe(false)
 
     const badInstant = meteoReducer(state, { type: 'setAt', value: 'not-a-date' })
-    expect(canLoadLayer(badInstant)).toBe(false)
+    expect(canLoadLayer(badInstant, NETWORK_SCOPE)).toBe(false)
+  })
+
+  it('canLoadLayer is blocked while the scope is "aoi" but no AOI is currently drawn', () => {
+    let state = meteoReducer(initialMeteoState, { type: 'selectVariable', code: 'B12101' })
+    state = meteoReducer(state, { type: 'availabilityLoaded', availability: availabilityWith(CTX1) })
+    state = meteoReducer(state, { type: 'setMaxAgeSeconds', value: '3600' })
+    expect(canLoadLayer(state, NETWORK_SCOPE)).toBe(true)
+    expect(canLoadLayer(state, { kind: 'aoi-missing' })).toBe(false)
+    expect(canLoadLayer(state, { kind: 'aoi', bbox: [11, 43, 12, 44] })).toBe(true)
+  })
+})
+
+describe('resolveScope', () => {
+  it('is "network" regardless of any AOI when mode is "network"', () => {
+    expect(resolveScope('network', null)).toEqual({ kind: 'network' })
+    expect(resolveScope('network', [11, 43, 12, 44])).toEqual({ kind: 'network' })
+  })
+
+  it('is "aoi" with the bounding box when mode is "aoi" and an AOI exists', () => {
+    expect(resolveScope('aoi', [11, 43, 12, 44])).toEqual({ kind: 'aoi', bbox: [11, 43, 12, 44] })
+  })
+
+  it('is "aoi-missing" when mode is "aoi" but there is no AOI', () => {
+    expect(resolveScope('aoi', null)).toEqual({ kind: 'aoi-missing' })
+  })
+})
+
+describe('scopesMatch', () => {
+  it('matches two "network" scopes', () => {
+    expect(scopesMatch({ kind: 'network' }, { kind: 'network' })).toBe(true)
+  })
+
+  it('matches two "aoi" scopes with the same bounding box', () => {
+    expect(scopesMatch({ kind: 'aoi', bbox: [11, 43, 12, 44] }, { kind: 'aoi', bbox: [11, 43, 12, 44] })).toBe(true)
+  })
+
+  it('does not match "aoi" scopes with different bounding boxes (a redrawn AOI)', () => {
+    expect(scopesMatch({ kind: 'aoi', bbox: [11, 43, 12, 44] }, { kind: 'aoi', bbox: [11, 43, 12, 45] })).toBe(false)
+  })
+
+  it('does not match "network" against "aoi", in either direction', () => {
+    expect(scopesMatch({ kind: 'network' }, { kind: 'aoi', bbox: [11, 43, 12, 44] })).toBe(false)
+    expect(scopesMatch({ kind: 'aoi', bbox: [11, 43, 12, 44] }, { kind: 'network' })).toBe(false)
+  })
+
+  it('never matches "aoi-missing" (the AOI that was applied is gone)', () => {
+    expect(scopesMatch({ kind: 'aoi', bbox: [11, 43, 12, 44] }, { kind: 'aoi-missing' })).toBe(false)
   })
 })
 
@@ -214,6 +267,7 @@ describe('hasDisplayedLayer: legend/summary visibility survives a failed refresh
     context: CTX1,
     at: '2026-08-07T23:55:00Z',
     maxAgeSeconds: 3600,
+    scope: { kind: 'network' },
   }
 
   it('is false before anything has ever loaded successfully', () => {
@@ -281,6 +335,7 @@ describe('hasUnappliedChanges', () => {
     context: CTX1,
     at: '2026-08-07T23:55:00Z',
     maxAgeSeconds: 3600,
+    scope: { kind: 'network' },
   }
 
   function loadedState() {
@@ -295,36 +350,63 @@ describe('hasUnappliedChanges', () => {
     let state = meteoReducer(initialMeteoState, { type: 'selectVariable', code: 'B12101' })
     state = meteoReducer(state, { type: 'availabilityLoaded', availability: availabilityWith(CTX1) })
     state = meteoReducer(state, { type: 'setMaxAgeSeconds', value: '3600' })
-    expect(hasUnappliedChanges(state)).toBe(false)
+    expect(hasUnappliedChanges(state, NETWORK_SCOPE)).toBe(false)
   })
 
   it('is false right after a successful load that matches the current selection', () => {
-    expect(hasUnappliedChanges(loadedState())).toBe(false)
+    expect(hasUnappliedChanges(loadedState(), NETWORK_SCOPE)).toBe(false)
   })
 
   it('becomes true after switching the variable away from what is applied', () => {
     const state = meteoReducer(loadedState(), { type: 'selectVariable', code: 'B10004' })
-    expect(hasUnappliedChanges(state)).toBe(true)
+    expect(hasUnappliedChanges(state, NETWORK_SCOPE)).toBe(true)
   })
 
   it('becomes true after changing the reference instant', () => {
     const state = meteoReducer(loadedState(), { type: 'setAt', value: '2026-08-02T10:00' })
-    expect(hasUnappliedChanges(state)).toBe(true)
+    expect(hasUnappliedChanges(state, NETWORK_SCOPE)).toBe(true)
   })
 
   it('becomes true after changing the tolerance', () => {
     const state = meteoReducer(loadedState(), { type: 'setMaxAgeSeconds', value: '60' })
-    expect(hasUnappliedChanges(state)).toBe(true)
+    expect(hasUnappliedChanges(state, NETWORK_SCOPE)).toBe(true)
   })
 
   it('is removed again once a new load applies the changed selection', () => {
     const changed = meteoReducer(loadedState(), { type: 'setMaxAgeSeconds', value: '60' })
-    expect(hasUnappliedChanges(changed)).toBe(true)
+    expect(hasUnappliedChanges(changed, NETWORK_SCOPE)).toBe(true)
     const reapplied = meteoReducer(changed, {
       type: 'layerLoaded',
       features: [feature(1)],
       appliedQuery: { ...appliedQuery, maxAgeSeconds: 60 },
     })
-    expect(hasUnappliedChanges(reapplied)).toBe(false)
+    expect(hasUnappliedChanges(reapplied, NETWORK_SCOPE)).toBe(false)
+  })
+
+  it('becomes true when the AOI is redrawn (bounding box changes) while scoped to it', () => {
+    const aoiApplied = { ...appliedQuery, scope: { kind: 'aoi' as const, bbox: [11, 43, 12, 44] as [number, number, number, number] } }
+    let state = meteoReducer(initialMeteoState, { type: 'selectVariable', code: 'B12101' })
+    state = meteoReducer(state, { type: 'availabilityLoaded', availability: availabilityWith(CTX1) })
+    state = meteoReducer(state, { type: 'setAt', value: '2026-08-07T23:55' })
+    state = meteoReducer(state, { type: 'setMaxAgeSeconds', value: '3600' })
+    state = meteoReducer(state, { type: 'layerLoaded', features: [feature(1)], appliedQuery: aoiApplied })
+
+    expect(hasUnappliedChanges(state, { kind: 'aoi', bbox: [11, 43, 12, 44] })).toBe(false)
+    expect(hasUnappliedChanges(state, { kind: 'aoi', bbox: [11, 43, 12, 45] })).toBe(true)
+  })
+
+  it('becomes true when the AOI is deleted while scoped to it', () => {
+    const aoiApplied = { ...appliedQuery, scope: { kind: 'aoi' as const, bbox: [11, 43, 12, 44] as [number, number, number, number] } }
+    let state = meteoReducer(initialMeteoState, { type: 'selectVariable', code: 'B12101' })
+    state = meteoReducer(state, { type: 'availabilityLoaded', availability: availabilityWith(CTX1) })
+    state = meteoReducer(state, { type: 'setAt', value: '2026-08-07T23:55' })
+    state = meteoReducer(state, { type: 'setMaxAgeSeconds', value: '3600' })
+    state = meteoReducer(state, { type: 'layerLoaded', features: [feature(1)], appliedQuery: aoiApplied })
+
+    expect(hasUnappliedChanges(state, { kind: 'aoi-missing' })).toBe(true)
+  })
+
+  it('becomes true when switching scope mode away from what is applied (network vs. AOI)', () => {
+    expect(hasUnappliedChanges(loadedState(), { kind: 'aoi', bbox: [11, 43, 12, 44] })).toBe(true)
   })
 })

@@ -18,7 +18,19 @@
  * frontend/.env.example) so no component hardcodes it.
  */
 import { appendContextParams } from './context'
-import type { AvailabilityOut, LayerFeatureCollection, ObservationContext, VariablesOut } from '../types/meteo'
+import type {
+  AvailabilityBucketsOut, AvailabilityOut, InstantAvailabilityOut, LayerFeatureCollection,
+  ObservationContext, ObservationSeriesOut, VariablesOut,
+} from '../types/meteo'
+
+/** [minLon, minLat, maxLon, maxLat] in EPSG:4326 - see backend/app/geo.py. */
+export type BoundingBox = [number, number, number, number]
+
+function appendBboxParam(params: URLSearchParams, bbox: BoundingBox | undefined): void {
+  if (bbox) {
+    params.set('bbox', bbox.join(','))
+  }
+}
 
 const DEFAULT_BASE_URL = 'http://127.0.0.1:8000'
 
@@ -38,6 +50,22 @@ export type ApiError =
   | { kind: 'aborted' }
 
 export type ApiResult<T> = { ok: true; data: T } | { ok: false; error: ApiError }
+
+/** Shared human-readable message for any `ApiError` - every hook that calls
+ * this client (useMeteoLayer.ts, useAvailabilityCalendar.ts,
+ * useStationObservations.ts) reports failures identically. */
+export function describeApiError(error: ApiError): string {
+  switch (error.kind) {
+    case 'network':
+      return `Backend unavailable: ${error.message}`
+    case 'http':
+      return error.status === 503 ? 'Backend not ready (database unavailable).' : error.detail
+    case 'invalid_response':
+      return `Backend returned an invalid response: ${error.message}`
+    case 'aborted':
+      return 'Request cancelled.'
+  }
+}
 
 interface RequestOptions {
   signal?: AbortSignal
@@ -154,8 +182,16 @@ export function fetchVariables(options: RequestOptions = {}): Promise<ApiResult<
   return request<VariablesOut>('/api/v1/meteo/variables', undefined, options)
 }
 
-export function fetchAvailability(variableCode: string, options: RequestOptions = {}): Promise<ApiResult<AvailabilityOut>> {
+export interface GeoScope {
+  bbox?: BoundingBox
+}
+
+export function fetchAvailability(
+  variableCode: string,
+  options: RequestOptions & { scope?: GeoScope } = {},
+): Promise<ApiResult<AvailabilityOut>> {
   const params = new URLSearchParams({ variable: variableCode })
+  appendBboxParam(params, options.scope?.bbox)
   return request<AvailabilityOut>('/api/v1/meteo/availability', params, options)
 }
 
@@ -165,6 +201,7 @@ export interface LayerQuery {
   at: string
   maxAgeSeconds: number
   context: ObservationContext
+  scope?: GeoScope
 }
 
 export function fetchLayerObservations(
@@ -176,5 +213,81 @@ export function fetchLayerObservations(
   params.set('at', query.at)
   params.set('max_age_seconds', String(query.maxAgeSeconds))
   appendContextParams(params, query.context)
+  appendBboxParam(params, query.scope?.bbox)
   return request<LayerFeatureCollection>('/api/v1/meteo/layers/observations', params, options)
+}
+
+export interface AvailabilityBucketsQuery {
+  variableCode: string
+  granularity: 'day' | 'hour'
+  /** UTC ISO 8601 timestamps: half-open `[start, end)`. */
+  start: string
+  end: string
+  context: ObservationContext
+  scope?: GeoScope
+}
+
+export function fetchAvailabilityBuckets(
+  query: AvailabilityBucketsQuery,
+  options: RequestOptions = {},
+): Promise<ApiResult<AvailabilityBucketsOut>> {
+  const params = new URLSearchParams()
+  params.set('variable', query.variableCode)
+  params.set('granularity', query.granularity)
+  params.set('start', query.start)
+  params.set('end', query.end)
+  appendContextParams(params, query.context)
+  appendBboxParam(params, query.scope?.bbox)
+  return request<AvailabilityBucketsOut>('/api/v1/meteo/availability/buckets', params, options)
+}
+
+export interface InstantAvailabilityQuery {
+  variableCode: string
+  /** UTC ISO 8601 timestamp. */
+  at: string
+  maxAgeSeconds: number
+  context: ObservationContext
+  scope?: GeoScope
+}
+
+export function fetchInstantAvailability(
+  query: InstantAvailabilityQuery,
+  options: RequestOptions = {},
+): Promise<ApiResult<InstantAvailabilityOut>> {
+  const params = new URLSearchParams()
+  params.set('variable', query.variableCode)
+  params.set('at', query.at)
+  params.set('max_age_seconds', String(query.maxAgeSeconds))
+  appendContextParams(params, query.context)
+  appendBboxParam(params, query.scope?.bbox)
+  return request<InstantAvailabilityOut>('/api/v1/meteo/availability/instant', params, options)
+}
+
+export interface StationObservationsQuery {
+  variableCode: string
+  /** UTC ISO 8601 timestamps: half-open `[start, end)`. */
+  start: string
+  end: string
+  context: ObservationContext
+  limit?: number
+  offset?: number
+}
+
+export function fetchStationObservations(
+  stationPkid: number,
+  query: StationObservationsQuery,
+  options: RequestOptions = {},
+): Promise<ApiResult<ObservationSeriesOut>> {
+  const params = new URLSearchParams()
+  params.set('variable', query.variableCode)
+  params.set('start', query.start)
+  params.set('end', query.end)
+  appendContextParams(params, query.context)
+  if (query.limit !== undefined) {
+    params.set('limit', String(query.limit))
+  }
+  if (query.offset !== undefined) {
+    params.set('offset', String(query.offset))
+  }
+  return request<ObservationSeriesOut>(`/api/v1/meteo/stations/${stationPkid}/observations`, params, options)
 }
