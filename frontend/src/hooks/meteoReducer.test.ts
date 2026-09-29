@@ -43,7 +43,7 @@ function availabilityWith(...contexts: (typeof CTX1)[]): AvailabilityOut {
 function feature(stationPkid: number, overrides: Partial<LayerFeatureProperties> = {}): LayerFeatureProperties {
   return {
     station_pkid: stationPkid,
-    station_name: `Station ${stationPkid}`,
+    station_display_name: `Station ${stationPkid}`,
     source: 'meteohub',
     network: 'sir-toscana',
     observation_pkid: stationPkid * 100,

@@ -121,7 +121,7 @@ async def list_variables(conn: AsyncConnection) -> VariablesOut:
 def _station_properties(row: dict) -> StationProperties:
     return StationProperties(
         pkid=row['pkid'], source=row['source'], network=row['network'],
-        external_id=row['external_id'], name=row['name'], elevation_m=row['elevation_m'],
+        external_id=row['external_id'], display_name=row['display_name'], elevation_m=row['elevation_m'],
     )
 
 
@@ -142,7 +142,7 @@ async def list_stations(
         predicates.append('geom && ST_MakeEnvelope(%s, %s, %s, %s, 4326)')
         params.extend([min_lon, min_lat, max_lon, max_lat])
     query = f'''
-        SELECT pkid, source, network, external_id, name, elevation_m, ST_AsGeoJSON(geom) AS geom_json
+        SELECT pkid, source, network, external_id, display_name, elevation_m, ST_AsGeoJSON(geom) AS geom_json
         FROM uhai.meteo_station
         WHERE {' AND '.join(predicates)}
         ORDER BY pkid
@@ -166,7 +166,7 @@ async def list_stations(
 async def get_station(conn: AsyncConnection, pkid: int) -> GeoJSONFeature:
     async with conn.cursor() as cur:
         await cur.execute('''
-            SELECT pkid, source, network, external_id, name, elevation_m, ST_AsGeoJSON(geom) AS geom_json
+            SELECT pkid, source, network, external_id, display_name, elevation_m, ST_AsGeoJSON(geom) AS geom_json
             FROM uhai.meteo_station WHERE pkid = %s
         ''', (pkid,))
         row = await cur.fetchone()
@@ -177,7 +177,7 @@ async def get_station(conn: AsyncConnection, pkid: int) -> GeoJSONFeature:
 
 async def _fetch_station_ref(conn: AsyncConnection, pkid: int) -> dict:
     async with conn.cursor() as cur:
-        await cur.execute('SELECT pkid, name, source, network FROM uhai.meteo_station WHERE pkid = %s', (pkid,))
+        await cur.execute('SELECT pkid, display_name, source, network FROM uhai.meteo_station WHERE pkid = %s', (pkid,))
         row = await cur.fetchone()
     if row is None:
         raise NotFoundError(f'station {pkid} not found')
@@ -240,7 +240,7 @@ async def get_station_observations(
         for row in rows
     ]
     return ObservationSeriesOut(
-        station=StationRef(pkid=station_row['pkid'], name=station_row['name'],
+        station=StationRef(pkid=station_row['pkid'], display_name=station_row['display_name'],
                             source=station_row['source'], network=station_row['network']),
         variable=_variable_ref(variable_row), start=start, end=end,
         pagination=PaginationMeta(limit=limit, offset=offset, returned=len(observations), has_more=has_more),
@@ -313,7 +313,7 @@ async def get_layer_observations(
         SELECT DISTINCT ON (o.fk_meteo_station)
             o.pkid AS observation_pkid, o.observed_at, o.value, o.reliable,
             o.level_type, o.level_value, o.level_type2, o.level_value2, o.timerange,
-            s.pkid AS station_pkid, s.name AS station_name, s.source, s.network,
+            s.pkid AS station_pkid, s.display_name AS station_display_name, s.source, s.network,
             ST_AsGeoJSON(s.geom) AS geom_json
         FROM uhai.meteo_observation o
         JOIN uhai.meteo_station s ON s.pkid = o.fk_meteo_station
@@ -333,7 +333,7 @@ async def get_layer_observations(
     for row in rows:
         age_seconds = (at - row['observed_at']).total_seconds()
         properties = LayerFeatureProperties(
-            station_pkid=row['station_pkid'], station_name=row['station_name'],
+            station_pkid=row['station_pkid'], station_display_name=row['station_display_name'],
             source=row['source'], network=row['network'], observation_pkid=row['observation_pkid'],
             variable_code=variable_row['code'], variable_name=variable_row['name'], value=row['value'],
             unit_code=variable_row['unit_code'], unit_name=variable_row['unit_name'],

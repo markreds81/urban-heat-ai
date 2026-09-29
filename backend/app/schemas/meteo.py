@@ -36,7 +36,7 @@ class StationProperties(BaseModel):
     source: str
     network: str
     external_id: Optional[str] = None
-    name: str
+    display_name: str
     elevation_m: Optional[float] = None
 
 
@@ -69,7 +69,7 @@ class VariableRef(BaseModel):
 
 class StationRef(BaseModel):
     pkid: int
-    name: str
+    display_name: str
     source: str
     network: str
 
@@ -162,7 +162,7 @@ class InstantAvailabilityOut(BaseModel):
 
 class LayerFeatureProperties(BaseModel):
     station_pkid: int
-    station_name: str
+    station_display_name: str
     source: str
     network: str
     observation_pkid: int

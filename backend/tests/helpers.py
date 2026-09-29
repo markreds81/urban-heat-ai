@@ -93,7 +93,7 @@ class DisposableDatabase:
     def _seed(self, conn: psycopg.Connection) -> None:
         def station(source, network, external_id, name, lon, lat):
             return conn.execute('''
-                INSERT INTO uhai.meteo_station (source, network, external_id, name, geom)
+                INSERT INTO uhai.meteo_station (source, network, external_id, display_name, geom)
                 VALUES (%s, %s, %s, %s, ST_SetSRID(ST_MakePoint(%s, %s), 4326)) RETURNING pkid
             ''', (source, network, external_id, name, lon, lat)).fetchone()[0]
 

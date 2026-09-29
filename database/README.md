@@ -90,3 +90,17 @@ Do not rerun the SQL migration or recreate/delete the data volume.
 On a fresh volume Compose runs `40-meteo-units.sql` after earlier scripts.
 No variables or units are preloaded: the importer creates only those needed.
 See [WMO catalog documentation](../scripts/catalogs/README.md).
+
+## Station display name upgrade
+
+The station column and API field are now `display_name`; observation layer
+properties use `station_display_name`. Variable and unit names are unchanged.
+Deploy backend and frontend together after upgrading an existing database:
+
+```bash
+docker compose exec -T db psql -U uhai -d uhai -v ON_ERROR_STOP=1 < database/init/50-station-display-name.sql
+```
+
+This transaction renames the column without changing IDs, values or references.
+It can be rerun and also works with the updated fresh-install schema.
+Do not delete the database volume. Existing API clients must adopt the new fields.

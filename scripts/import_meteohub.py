@@ -134,7 +134,7 @@ def import_file(conn, path: Path, catalog=None):
         station_count = 0
         for station, key in stations.items():
             network, ident, name, elevation, lon, lat = station
-            rows = conn.execute('''SELECT pkid, name, elevation_m, ST_X(geom), ST_Y(geom)
+            rows = conn.execute('''SELECT pkid, display_name, elevation_m, ST_X(geom), ST_Y(geom)
                 FROM uhai.meteo_station WHERE source='meteohub' AND network=%s
                 AND external_id IS NOT DISTINCT FROM %s
                 AND (%s::text IS NOT NULL OR (ST_X(geom)=%s AND ST_Y(geom)=%s))''',
@@ -147,7 +147,7 @@ def import_file(conn, path: Path, catalog=None):
                     raise ValueError(f'existing station metadata differs: {network}/{name}')
             else:
                 pkid = conn.execute('''INSERT INTO uhai.meteo_station
-                    (source,network,external_id,name,elevation_m,geom)
+                    (source,network,external_id,display_name,elevation_m,geom)
                     VALUES ('meteohub',%s,%s,%s,%s,ST_SetSRID(ST_MakePoint(%s,%s),4326)) RETURNING pkid''',
                     station).fetchone()[0]
                 station_count += 1

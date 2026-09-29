@@ -71,7 +71,7 @@ class MigrationAndImportTests(unittest.TestCase):
                     # Legacy IDs and observations must survive migration and backfill unchanged.
                     conn.execute("INSERT INTO uhai.meteo_variable (code) VALUES ('B12101'), ('B10004')")
                     conn.execute("INSERT INTO uhai.meteo_variable (code,name,unit) VALUES ('local', 'Legacy local', 'custom-unit')")
-                    station_id = conn.execute("""INSERT INTO uhai.meteo_station (source,network,name,geom)
+                    station_id = conn.execute("""INSERT INTO uhai.meteo_station (source,network,display_name,geom)
                         VALUES ('test','test','Historical',ST_SetSRID(ST_MakePoint(11,43),4326)) RETURNING pkid""").fetchone()[0]
                     variable_id = conn.execute("SELECT pkid FROM uhai.meteo_variable WHERE code='B12101'").fetchone()[0]
                     conn.execute("""INSERT INTO uhai.meteo_observation

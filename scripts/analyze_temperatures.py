@@ -110,7 +110,7 @@ def audit(start, end):
         end = timestamp(end) if end else int((last.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)).timestamp())
         if end <= start or end - start > 366 * 86400:
             raise ValueError('Require 0 < end-start <= 366 days; split longer audits')
-        stations = {r['pkid']: r for r in conn.execute('''SELECT pkid,name,source,network,external_id,elevation_m,
+        stations = {r['pkid']: r for r in conn.execute('''SELECT pkid,display_name,source,network,external_id,elevation_m,
             ST_X(geom) AS lon,ST_Y(geom) AS lat FROM uhai.meteo_station ORDER BY pkid''')}
         groups = {}
         digest = hashlib.sha256()
@@ -153,7 +153,7 @@ def audit(start, end):
                        nonfinite=len(obs)-len(vals), **cadence(times, start, end))
             station_rows.append(row)
         time_counts.extend(dict(context=cid, at=iso(t), stations=n) for t,n in sorted(exact.items()))
-        station_rows.sort(key=lambda r: (r['cadence_seconds'] or math.inf, r['name'], r['pkid']))
+        station_rows.sort(key=lambda r: (r['cadence_seconds'] or math.inf, r['display_name'], r['pkid']))
         all_station_rows.extend(station_rows)
         grids = []
         series = [sorted({o[0] for o in obs}) for obs in group.values()]
@@ -173,7 +173,7 @@ def audit(start, end):
         hm = []
         for row in station_rows:
             times = [o[0] for o in group[row['pkid']]]
-            hm.append(dict(pkid=row['pkid'],name=row['name'],counts=[sum(d<=t<min(d+86400,end) for t in times) for d in daily_targets]))
+            hm.append(dict(pkid=row['pkid'],display_name=row['display_name'],counts=[sum(d<=t<min(d+86400,end) for t in times) for d in daily_targets]))
         heatmaps.append(dict(context=cid,days=[iso(d) for d in daily_targets],stations=hm))
         contexts.append(dict(id=cid,level=list(key[:4]),timerange=key[4],
             declared_instantaneous_2m=(key == (103,2000,None,None,(254,0,0))),
@@ -281,14 +281,14 @@ def report(data):
         parts.append(f'<section><h2>Disponibilità alle ore esatte, giorno per giorno</h2><p>Colonne: ore UTC. Chiaro = poche/nessuna stazione; scuro = più stazioni. Passare sulle celle per leggere i conteggi. Tutti i valori sono nel CSV.</p><svg viewBox="0 0 735 {len(days)*30+40}" role="img" aria-label="Matrice della disponibilità oraria">{cells}</svg></section>')
         irregular=[r for r in rows if r['cadence_seconds']==3600]
         if irregular:
-            parts.append('<section><h2>Attenzione: passo prevalente non significa serie regolare</h2>'+table(['Stazione','Osservazioni','Intervalli pari alla moda %','Timestamp fuori fase'],[(r['name'],r['observations'],round(100*r['modal_gap_share'],1),r['off_grid']) for r in irregular])+'<p>Queste serie hanno moda oraria; la quota degli intervalli modali e i punti fuori fase mostrano quanto il calendario effettivo sia regolare. Non sono automaticamente reti con acquisizione nominale oraria.</p></section>')
+            parts.append('<section><h2>Attenzione: passo prevalente non significa serie regolare</h2>'+table(['Stazione','Osservazioni','Intervalli pari alla moda %','Timestamp fuori fase'],[(r['display_name'],r['observations'],round(100*r['modal_gap_share'],1),r['off_grid']) for r in irregular])+'<p>Queste serie hanno moda oraria; la quota degli intervalli modali e i punti fuori fase mostrano quanto il calendario effettivo sia regolare. Non sono automaticamente reti con acquisizione nominale oraria.</p></section>')
         worst=sorted(rows,key=lambda r:r['grid_coverage_pct'] if r['grid_coverage_pct'] is not None else -1)[:12]
-        parts.append('<section><h2>Priorità di verifica delle lacune</h2>'+table(['Stazione','Passo min','Copertura griglia inferita %','Massimo intervallo h'],[(r['name'],r['cadence_seconds']/60 if r['cadence_seconds'] else '—',r['grid_coverage_pct'],round(r['max_gap_seconds']/3600,2) if r['max_gap_seconds'] else '—') for r in worst])+
+        parts.append('<section><h2>Priorità di verifica delle lacune</h2>'+table(['Stazione','Passo min','Copertura griglia inferita %','Massimo intervallo h'],[(r['display_name'],r['cadence_seconds']/60 if r['cadence_seconds'] else '—',r['grid_coverage_pct'],round(r['max_gap_seconds']/3600,2) if r['max_gap_seconds'] else '—') for r in worst])+
             '<p>Copertura = timestamp sulla fase modale / slot attesi nella finestra globale. Include i bordi senza dati. Le assenze sono rispetto a una griglia <em>inferita</em>: non sono guasti accertati né una misura ufficiale della completezza della rete. Off-grid, parità della moda e intervalli interni sono esportati separatamente.</p></section>')
         elevations=[r['elevation_m'] for r in rows if r['elevation_m'] is not None]
         lon0,lon1=min(r['lon'] for r in rows),max(r['lon'] for r in rows)
         lat0,lat1=min(r['lat'] for r in rows),max(r['lat'] for r in rows)
-        points=''.join(f'<circle cx="{45+(r["lon"]-lon0)/max(lon1-lon0,0.001)*640:.2f}" cy="{310-(r["lat"]-lat0)/max(lat1-lat0,0.001)*270:.2f}" r="3" fill="#237d91"><title>{html.escape(r["name"])} · {r["grid_coverage_pct"]}%</title></circle>' for r in rows)
+        points=''.join(f'<circle cx="{45+(r["lon"]-lon0)/max(lon1-lon0,0.001)*640:.2f}" cy="{310-(r["lat"]-lat0)/max(lat1-lat0,0.001)*270:.2f}" r="3" fill="#237d91"><title>{html.escape(r["display_name"])} · {r["grid_coverage_pct"]}%</title></circle>' for r in rows)
         parts.append(f'<section><h2>Distribuzione geografica e quota</h2><p>Coordinate EPSG:4326. Diagramma longitudine/latitudine senza base cartografica; non usare per misurare distanze. Nessuna classificazione urbana/rurale è ancora disponibile.</p><svg viewBox="0 0 740 355" role="img" aria-label="Distribuzione delle stazioni in longitudine e latitudine">{points}<text x="45" y="340">Longitudine {lon0:.3f} → {lon1:.3f}°E; latitudine {lat0:.3f} → {lat1:.3f}°N</text></svg><p>Quote disponibili: {len(elevations)}/{len(rows)}'+(f'; intervallo {min(elevations):.0f}–{max(elevations):.0f} m.' if elevations else '.')+'</p></section>')
     links=''.join(f'<li><a href="{url}">{html.escape(name)}</a></li>' for name,url in SOURCES.items())
     return '''<!doctype html><html lang="it"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>UHAI · Rapporto temperature</title><style>
@@ -314,7 +314,7 @@ def main():
     (args.output/'summary.json').write_text(json.dumps(data,default=str,ensure_ascii=False,indent=2,allow_nan=False)+'\n')
     write_csv(args.output/'stations.csv',data['stations'])
     write_csv(args.output/'availability.csv',data['slots'])
-    write_csv(args.output/'daily.csv',[dict(context=g['context'],station_pkid=s['pkid'],station=s['name'],day=d,observations=n) for g in data['daily'] for s in g['stations'] for d,n in zip(g['days'],s['counts'])])
+    write_csv(args.output/'daily.csv',[dict(context=g['context'],station_pkid=s['pkid'],station=s['display_name'],day=d,observations=n) for g in data['daily'] for s in g['stations'] for d,n in zip(g['days'],s['counts'])])
     (args.output/'report.html').write_text(report(data),encoding='utf-8')
     print(json.dumps({k:data[k] for k in ['window_start','window_end_exclusive','contexts']},default=str,indent=2))
     print(f'Report: {args.output.resolve()}/report.html')

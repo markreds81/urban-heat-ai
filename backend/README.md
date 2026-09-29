@@ -379,3 +379,17 @@ No write endpoints, no authentication, no unit conversion, no LST/UHI
 computation, no AI/model code, no schema migration at API startup, no
 production CORS/deployment configuration (`UHAI_API_CORS_ORIGINS` is for
 local development only).
+
+## Station display name upgrade
+
+The station column and API field are now `display_name`; observation layer
+properties use `station_display_name`. Variable and unit names are unchanged.
+Deploy backend and frontend together after upgrading an existing database:
+
+```bash
+docker compose exec -T db psql -U uhai -d uhai -v ON_ERROR_STOP=1 < database/init/50-station-display-name.sql
+```
+
+This transaction renames the column without changing IDs, values or references.
+It can be rerun and also works with the updated fresh-install schema.
+Do not delete the database volume. Existing API clients must adopt the new fields.

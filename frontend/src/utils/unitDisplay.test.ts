@@ -102,7 +102,7 @@ describe('display conversion never mutates the original data', () => {
   it('leaves the source feature\'s value/unit untouched (API/state/feature properties stay in Kelvin)', () => {
     const feature: LayerFeatureProperties = {
       station_pkid: 1,
-      station_name: 'Firenze',
+      station_display_name: 'Firenze',
       source: 'meteohub',
       network: 'sir-toscana',
       observation_pkid: 1,

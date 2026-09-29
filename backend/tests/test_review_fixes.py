@@ -264,7 +264,7 @@ class UtcNormalizationTests(unittest.TestCase):
         body = response.json()
         self.assertEqual(body['meta']['at'], '2026-08-01T00:10:00Z')
         station_a_feature = next(f for f in body['features']
-                                  if f['properties']['station_name'] == 'Station Alpha')
+                                  if f['properties']['station_display_name'] == 'Station Alpha')
         self.assertEqual(station_a_feature['properties']['value'], 301.0)
         self.assertEqual(station_a_feature['properties']['age_seconds'], 0)
         self.assertEqual(station_a_feature['properties']['observed_at'], '2026-08-01T00:10:00Z')

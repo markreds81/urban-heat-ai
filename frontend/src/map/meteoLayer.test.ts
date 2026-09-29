@@ -16,7 +16,7 @@ function sampleCollection(): LayerFeatureCollection {
         geometry: { type: 'Point', coordinates: [11.2558, 43.7696] },
         properties: {
           station_pkid: 7,
-          station_name: 'Firenze',
+          station_display_name: 'Firenze',
           source: 'meteohub',
           network: 'sir-toscana',
           observation_pkid: 12345,

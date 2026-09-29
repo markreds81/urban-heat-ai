@@ -70,7 +70,7 @@ function stationFeature(pkid: number, name: string, value: number) {
     geometry: { type: 'Point' as const, coordinates: [11 + pkid, 43] as [number, number] },
     properties: {
       station_pkid: pkid,
-      station_name: name,
+      station_display_name: name,
       source: 'meteohub',
       network: 'sir-toscana',
       observation_pkid: pkid * 100,
@@ -778,7 +778,7 @@ describe('Station observation history (Details)', () => {
         return {
           ok: true,
           data: {
-            station: { pkid, name: 'Station A', source: 'meteohub', network: 'sir-toscana' },
+            station: { pkid, display_name: 'Station A', source: 'meteohub', network: 'sir-toscana' },
             variable: AVAILABILITY.variable, start: query.start, end: query.end,
             pagination: { limit: 2, offset: 0, returned: 2, has_more: true },
             observations: [
@@ -791,7 +791,7 @@ describe('Station observation history (Details)', () => {
       return {
         ok: true,
         data: {
-          station: { pkid, name: 'Station A', source: 'meteohub', network: 'sir-toscana' },
+          station: { pkid, display_name: 'Station A', source: 'meteohub', network: 'sir-toscana' },
           variable: AVAILABILITY.variable, start: query.start, end: query.end,
           pagination: { limit: 2, offset: 2, returned: 1, has_more: false },
           observations: [{ pkid: 3, observed_at: '2026-08-07T02:00:00Z', value: 302, reliable: null, context: CONTEXT }],
@@ -812,7 +812,7 @@ describe('Station observation history (Details)', () => {
     vi.mocked(fetchStationObservations).mockImplementation(async (pkid, query) => ({
       ok: true,
       data: {
-        station: { pkid, name: 'Station A', source: 'meteohub', network: 'sir-toscana' },
+        station: { pkid, display_name: 'Station A', source: 'meteohub', network: 'sir-toscana' },
         variable: AVAILABILITY.variable, start: query.start, end: query.end,
         pagination: { limit: 2001, offset: 0, returned: 2001, has_more: true },
         observations: Array.from({ length: 2001 }, (_, index) => ({
@@ -833,7 +833,7 @@ describe('Station observation history (Details)', () => {
     vi.mocked(fetchStationObservations).mockResolvedValue({
       ok: true,
       data: {
-        station: { pkid: 1, name: 'Station A', source: 'meteohub', network: 'sir-toscana' },
+        station: { pkid: 1, display_name: 'Station A', source: 'meteohub', network: 'sir-toscana' },
         variable: AVAILABILITY.variable, start: '2026-08-06T00:00:00Z', end: '2026-08-07T00:00:00Z',
         pagination: { limit: 500, offset: 0, returned: 1, has_more: false },
         observations: [{ pkid: 1, observed_at: '2026-08-06T12:00:00Z', value: 300, reliable: null, context: CONTEXT }],
@@ -857,7 +857,7 @@ describe('Station observation history (Details)', () => {
     vi.mocked(fetchStationObservations).mockResolvedValue({
       ok: true,
       data: {
-        station: { pkid: 1, name: 'Station A', source: 'meteohub', network: 'sir-toscana' },
+        station: { pkid: 1, display_name: 'Station A', source: 'meteohub', network: 'sir-toscana' },
         variable: AVAILABILITY.variable, start: '2026-08-06T00:00:00Z', end: '2026-08-07T00:00:00Z',
         pagination: { limit: 500, offset: 0, returned: 1, has_more: false },
         observations: [{ pkid: 1, observed_at: '2026-08-06T12:00:00Z', value: 300, reliable: null, context: CONTEXT }],
@@ -887,7 +887,7 @@ describe('Station observation history (Details)', () => {
     vi.mocked(fetchStationObservations).mockResolvedValue({
       ok: true,
       data: {
-        station: { pkid: 1, name: 'Station A', source: 'meteohub', network: 'sir-toscana' },
+        station: { pkid: 1, display_name: 'Station A', source: 'meteohub', network: 'sir-toscana' },
         variable: AVAILABILITY.variable, start: '2026-08-06T00:00:00Z', end: '2026-08-07T00:00:00Z',
         pagination: { limit: 500, offset: 0, returned: 1, has_more: false },
         observations: [{ pkid: 1, observed_at: '2026-08-06T12:00:00Z', value: 300, reliable: null, context: CONTEXT }],

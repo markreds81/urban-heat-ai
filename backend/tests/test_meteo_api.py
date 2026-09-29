@@ -66,7 +66,7 @@ class MeteoApiTests(unittest.TestCase):
         station_a = self.db.ids['station_a']
         response = self.client.get(f'/api/v1/meteo/stations/{station_a}')
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()['properties']['name'], 'Station Alpha')
+        self.assertEqual(response.json()['properties']['display_name'], 'Station Alpha')
         response = self.client.get('/api/v1/meteo/stations/999999')
         self.assertEqual(response.status_code, 404)
 
@@ -159,7 +159,7 @@ class MeteoApiTests(unittest.TestCase):
                                 level_value2='null', timerange='254,0,0')
         body = response.json()
         self.assertEqual(body['type'], 'FeatureCollection')
-        by_station = {f['properties']['station_name']: f['properties'] for f in body['features']}
+        by_station = {f['properties']['station_display_name']: f['properties'] for f in body['features']}
         self.assertEqual(set(by_station), {'Station Alpha', 'Station Beta'})
         self.assertEqual(by_station['Station Alpha']['value'], 301.0)
         self.assertEqual(by_station['Station Alpha']['age_seconds'], 0)
@@ -174,7 +174,7 @@ class MeteoApiTests(unittest.TestCase):
                                 level_value2='null', timerange='254,0,0')
         body = response.json()
         self.assertEqual(len(body['features']), 1)
-        self.assertEqual(body['features'][0]['properties']['station_name'], 'Station Alpha')
+        self.assertEqual(body['features'][0]['properties']['station_display_name'], 'Station Alpha')
         self.assertEqual(body['features'][0]['properties']['value'], 310.0)
 
     def test_layer_never_selects_a_future_value(self):
@@ -182,7 +182,7 @@ class MeteoApiTests(unittest.TestCase):
                                 level_type=103, level_value=2000, level_type2='null',
                                 level_value2='null', timerange='254,0,0')
         body = response.json()
-        alpha = next(f for f in body['features'] if f['properties']['station_name'] == 'Station Alpha')
+        alpha = next(f for f in body['features'] if f['properties']['station_display_name'] == 'Station Alpha')
         self.assertEqual(alpha['properties']['value'], 300.0)
 
     def test_layer_valid_request_with_no_results_is_an_empty_collection(self):

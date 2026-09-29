@@ -8,7 +8,7 @@ CREATE TABLE uhai.meteo_station (
     source varchar(50) NOT NULL,
     network varchar(50) NOT NULL,
     external_id varchar(100),
-    name varchar(255) NOT NULL,
+    display_name varchar(255) NOT NULL,
     elevation_m double precision,
     -- WGS84 longitude/latitude, EPSG:4326.
     geom public.geometry(Point, 4326) NOT NULL

@@ -51,7 +51,7 @@ export function MeteoStationDetail({ station, onClose }: MeteoStationDetailProps
         </button>
       </div>
       <dl className="property-list">
-        <Property label="Station" value={`${station.station_name} (#${station.station_pkid})`} />
+        <Property label="Station" value={`${station.station_display_name} (#${station.station_pkid})`} />
         <Property label="Value" value={`${formatDisplayValue(displayed.value)} ${displayed.unitSymbol}`} />
         <Property label="Observed at (UTC)" value={formatUtc(station.observed_at)} />
         <Property label="Source / network" value={`${station.source} / ${station.network}`} />

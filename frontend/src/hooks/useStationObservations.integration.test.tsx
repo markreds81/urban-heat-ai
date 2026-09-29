@@ -25,7 +25,7 @@ function emptyPage(start: string, end: string) {
   return {
     ok: true as const,
     data: {
-      station: { pkid: 1, name: 'Station A', source: 'meteohub', network: 'sir-toscana' },
+      station: { pkid: 1, display_name: 'Station A', source: 'meteohub', network: 'sir-toscana' },
       variable: { pkid: 1, code: 'B12101', name: null, unit_code: 'K', unit_name: 'kelvin' },
       start, end,
       pagination: { limit: 500, offset: 0, returned: 0, has_more: false },

@@ -121,7 +121,7 @@ export interface InstantAvailabilityOut {
 
 export interface StationRef {
   pkid: number
-  name: string
+  display_name: string
   source: string
   network: string
 }
@@ -158,7 +158,7 @@ export interface GeoJSONPoint4326 {
 
 export interface LayerFeatureProperties {
   station_pkid: number
-  station_name: string
+  station_display_name: string
   source: string
   network: string
   observation_pkid: number
