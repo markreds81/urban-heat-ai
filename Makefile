@@ -1,4 +1,3 @@
-SHELL := /bin/bash
 .DEFAULT_GOAL := dev
 
 .PHONY: setup dev
@@ -18,4 +17,4 @@ dev: backend/.env
 	@echo "Starting PostgreSQL/PostGIS..."
 	docker compose up -d --wait db
 	@echo "Starting FastAPI at http://127.0.0.1:8000/docs"
-	@set -a; source backend/.env && set +a && exec .venv/bin/uvicorn app.main:app --app-dir backend --reload --port 8000
+	@.venv/bin/uvicorn app.main:app --app-dir backend --reload --port 8000 --env-file backend/.env
