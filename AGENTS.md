@@ -134,6 +134,9 @@ anything, and keep it up to date when the project's rules change.
 - Read-only temperature comparability audit in `scripts/analyze_temperatures.py`;
   generated HTML/JSON/CSV reports in ignored `data/reports/`. Cadence/coverage
   are diagnostic estimates, not nominal schedules or quality certification.
+- Municipal boundaries from the optional imported `uhai.comu_geom` table: read-only
+  `/api/v1/municipalities`, multipart grouping by municipality code, display-only
+  simplification/reprojection, name search, Arezzo shortcut and shared map selection.
 - No satellite data, no AI model, no AOI persistence.
 
 ## Meteorological unit conventions

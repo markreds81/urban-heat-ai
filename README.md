@@ -382,3 +382,22 @@ An optional original JSONL file can be reconciled by timestamp counts.
 See [audit instructions](scripts/README.md#temperature-comparability-audit).
 Generated HTML/JSON/CSV artifacts live under ignored `data/reports/`; no
 interpolation, urban/rural classification or quality certification is implied.
+
+## Tuscany municipal boundaries
+
+Explore → Municipal boundaries toggles the imported boundary layer and offers
+case-insensitive name search. Click a result or the **Arezzo** shortcut to show
+only that municipality, fit the map and open its attributes in Details.
+**Show all municipalities** restores the regional layer. These controls do not
+filter weather observations or change the drawn AOI. Clicking a municipality
+also opens Details; overlapping stations/AOI/municipalities use the existing
+explicit chooser. Boundary controls can be collapsed independently of visibility.
+
+The read API groups the parts of `uhai.comu_geom` by `codcom`. Source data stay
+in EPSG:3003; display geometry is simplified by 20 source metres and transformed
+to EPSG:4326, then explicitly to EPSG:3857 in OpenLayers. The display geometry
+is not intended for cadastral measurements or analysis. No migration modifies
+the imported table. Dates/licensing of the imported shapefile are not recorded
+by this feature; the layer reflects the supplied dataset, not a claim of current
+administrative coverage. Missing boundary data produce a retryable layer error
+without preventing use of weather observations.

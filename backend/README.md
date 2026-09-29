@@ -393,3 +393,25 @@ docker compose exec -T db psql -U uhai -d uhai -v ON_ERROR_STOP=1 < database/ini
 This transaction renames the column without changing IDs, values or references.
 It can be rerun and also works with the updated fresh-install schema.
 Do not delete the database volume. Existing API clients must adopt the new fields.
+
+## Municipal boundary display API
+
+`GET /api/v1/municipalities` returns a complete GeoJSON FeatureCollection for
+the imported regional table `uhai.comu_geom`, grouped by `codcom` (no pagination).
+It requires `geom` (MultiPolygon, EPSG:3003), `codcom`, `nome`, `codcatasto`,
+`codprov`, `sigla_prov`, `distr_asl`, and `asl`. The table is an optional external
+import: a missing table returns 503 for this endpoint only. It is not created
+by database initialization. Import it before using the layer on another machine.
+
+Feature IDs are municipality codes, preserving leading zeroes. Properties are
+`codcom`, `display_name`, `cadastral_code`, `province_code`, `province`,
+`health_district`, `health_authority`, and `source_part_count`. Per-part import
+IDs (`pkid`, `pk_uid`, `gml_id`) are not municipality identifiers and are omitted.
+The source attributes must be consistent across parts sharing a municipality
+code (verified for the supplied import). Geometry parts are collected, not
+replaced in storage or used to modify station/AOI filters. Display simplification
+uses ST_SimplifyPreserveTopology at 20 metres in EPSG:3003, followed by
+ST_Transform to EPSG:4326. Independently simplified adjacent boundaries can
+have small visual discrepancies; these are not authoritative analysis geometry.
+Response metadata states both CRSs and simplification tolerance. The frontend
+loads this small regional catalog once, then searches and filters locally.

@@ -14,6 +14,7 @@ import {
   MAX_ZOOM,
   MIN_ZOOM,
 } from './config'
+import { MUNICIPALITY_STYLE } from './municipalities'
 import { AOI_DRAW_STYLE, AOI_STYLE } from './styles'
 
 /**
@@ -36,6 +37,8 @@ export interface MapContext {
   /** Source holding the currently loaded meteorological observations layer. */
   meteoSource: VectorSource
   meteoLayer: VectorLayer
+  municipalitySource: VectorSource
+  municipalityLayer: VectorLayer
 }
 
 /** Creates the OpenLayers map and its interactions on the given container. */
@@ -60,9 +63,12 @@ export function createMap(target: HTMLElement): MapContext {
     properties: { title: 'Meteorological observations' },
   })
 
+  const municipalitySource = new VectorSource({ wrapX: false })
+  const municipalityLayer = new VectorLayer({ source: municipalitySource, style: MUNICIPALITY_STYLE, visible: false })
+
   const map = new Map({
     target,
-    layers: [baseLayer, aoiLayer, meteoLayer],
+    layers: [baseLayer, municipalityLayer, aoiLayer, meteoLayer],
     view: new View({
       projection: MAP_PROJECTION,
       center: fromLonLat(INITIAL_CENTER_LON_LAT, MAP_PROJECTION),
@@ -80,7 +86,7 @@ export function createMap(target: HTMLElement): MapContext {
   draw.setActive(false)
   map.addInteraction(draw)
 
-  return { map, baseLayer, aoiSource, aoiLayer, draw, meteoSource, meteoLayer }
+  return { map, baseLayer, aoiSource, aoiLayer, draw, meteoSource, meteoLayer, municipalitySource, municipalityLayer }
 }
 
 /** Releases the map resources; call it when the container unmounts. */

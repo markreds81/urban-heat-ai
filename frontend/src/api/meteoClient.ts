@@ -147,7 +147,7 @@ async function readErrorDetail(response: Response): Promise<{ detail: string } |
   return { detail: `request failed with status ${response.status}` }
 }
 
-async function request<T>(path: string, params: URLSearchParams | undefined, options: RequestOptions): Promise<ApiResult<T>> {
+export async function request<T>(path: string, params: URLSearchParams | undefined, options: RequestOptions): Promise<ApiResult<T>> {
   const url = new URL(path, BASE_URL)
   if (params) {
     url.search = params.toString()

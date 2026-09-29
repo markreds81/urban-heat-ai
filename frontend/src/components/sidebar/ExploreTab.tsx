@@ -1,3 +1,5 @@
+import { MunicipalitySection } from './MunicipalitySection'
+import type { MunicipalitiesController } from '../../hooks/useMunicipalities'
 import type { MeteoLayerController } from '../../hooks/useMeteoLayer'
 import type { AoiSummary } from '../../types/aoi'
 import { BaseMapSection } from './BaseMapSection'
@@ -6,6 +8,7 @@ import { MeteoLayerSection } from './MeteoLayerSection'
 interface ExploreTabProps {
   isBaseLayerVisible: boolean
   onBaseLayerVisibleChange: (visible: boolean) => void
+  municipalities?: MunicipalitiesController
   meteo: MeteoLayerController
   aoi: AoiSummary | null
 }
@@ -18,10 +21,11 @@ interface ExploreTabProps {
  * Adding a future layer type means adding another section like
  * `MeteoLayerSection`, not extending a plugin registry.
  */
-export function ExploreTab({ isBaseLayerVisible, onBaseLayerVisibleChange, meteo, aoi }: ExploreTabProps) {
+export function ExploreTab({ isBaseLayerVisible, onBaseLayerVisibleChange, meteo, aoi, municipalities }: ExploreTabProps) {
   return (
     <>
       <BaseMapSection isVisible={isBaseLayerVisible} onVisibleChange={onBaseLayerVisibleChange} />
+      {municipalities && <MunicipalitySection controller={municipalities} />}
       <MeteoLayerSection controller={meteo} aoi={aoi} />
     </>
   )

@@ -1,3 +1,4 @@
+import type { MunicipalitiesController } from '../../hooks/useMunicipalities'
 import type { MapSelectionController } from '../../hooks/useMapSelection'
 import type { MeteoLayerController } from '../../hooks/useMeteoLayer'
 import type { AoiSummary } from '../../types/aoi'
@@ -17,6 +18,7 @@ interface SidebarProps {
   onActiveTabChange: (tab: SidebarTabId) => void
   isBaseLayerVisible: boolean
   onBaseLayerVisibleChange: (visible: boolean) => void
+  municipalities?: MunicipalitiesController
   meteo: MeteoLayerController
   mapSelection: MapSelectionController
   aoi: AoiSummary | null
@@ -34,6 +36,7 @@ export function Sidebar({
   isBaseLayerVisible,
   onBaseLayerVisibleChange,
   meteo,
+  municipalities,
   mapSelection,
   aoi,
 }: SidebarProps) {
@@ -49,12 +52,13 @@ export function Sidebar({
           <ExploreTab
             isBaseLayerVisible={isBaseLayerVisible}
             onBaseLayerVisibleChange={onBaseLayerVisibleChange}
+            municipalities={municipalities}
             meteo={meteo}
             aoi={aoi}
           />
         </TabPanel>
         <TabPanel id="details" isActive={activeTab === 'details'}>
-          <DetailsTab mapSelection={mapSelection} meteo={meteo} aoi={aoi} />
+          <DetailsTab municipalities={municipalities} mapSelection={mapSelection} meteo={meteo} aoi={aoi} />
         </TabPanel>
       </div>
     </aside>
