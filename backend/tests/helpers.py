@@ -2,7 +2,7 @@
 
 Mirrors the pattern in scripts/tests/test_meteo_units.py: a uniquely named
 database, created and dropped by the test, applying the same init SQL files
-used by Compose. Requires CREATE DATABASE permission on the local
+retained as legacy test fixtures; these are not the current Compose schema. Requires CREATE DATABASE permission on the local
 development role and is only used when UHAI_TEST_DB=1 (see tests using it).
 """
 from __future__ import annotations
@@ -18,7 +18,7 @@ from psycopg import sql
 from app.config import Settings
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-INIT_DIR = REPO_ROOT / 'database' / 'init'
+LEGACY_SQL_DIR = Path(__file__).parent / 'fixtures' / 'legacy_sql'
 
 ADMIN_OPTIONS = dict(
     host=os.getenv('PGHOST', '127.0.0.1'),
@@ -43,7 +43,7 @@ def ts(text: str) -> datetime:
 
 class DisposableDatabase:
     """
-    ``migrations``: which database/init/*.sql files to apply, in order, after
+    ``migrations``: which fixtures/legacy_sql/*.sql files to apply, in order, after
     ``CREATE EXTENSION postgis`` — pass a prefix (e.g. without
     ``40-meteo-units.sql``) to reproduce a database that predates a later
     migration (used by the /ready schema-compatibility regression test).
@@ -72,7 +72,7 @@ class DisposableDatabase:
         with psycopg.connect(dbname=self.name, **ADMIN_OPTIONS) as conn:
             conn.execute('CREATE EXTENSION postgis')
             for filename in self._migrations:
-                conn.execute((INIT_DIR / filename).read_text())
+                conn.execute((LEGACY_SQL_DIR / filename).read_text())
             if self._role_timezone is not None:
                 conn.execute(sql.SQL('ALTER ROLE {} IN DATABASE {} SET timezone = {}').format(
                     sql.Identifier(ADMIN_OPTIONS['user']), sql.Identifier(self.name),

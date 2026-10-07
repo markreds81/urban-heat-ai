@@ -22,10 +22,10 @@ _REQUIRED_TABLES = (
 # metadata-only check (information_schema.columns), never a data read, and it
 # is not exhaustive of every column in the schema - only the ones this API
 # depends on, so a database missing e.g. `wmo_fxy` (a column added by
-# database/init/40-meteo-units.sql) is caught here as "not ready" instead of
+# legacy variable-schema migrations) is caught here as "not ready" instead of
 # every query against it failing with a 500.
 _REQUIRED_COLUMNS: dict[str, tuple[str, ...]] = {
-    'meteo_station': ('pkid', 'source', 'network', 'external_id', 'display_name', 'elevation_m', 'geom'),
+    'meteo_station': ('pkid', 'source', 'network', 'external_id', 'display_name', 'elevation', 'geom'),
     'meteo_variable': ('pkid', 'code', 'name', 'fk_meteo_unit', 'wmo_fxy'),
     'meteo_unit': ('pkid', 'code', 'name', 'wmo_uri'),
     'meteo_observation': ('pkid', 'fk_meteo_station', 'fk_meteo_variable', 'observed_at', 'value',

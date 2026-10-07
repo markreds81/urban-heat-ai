@@ -99,9 +99,9 @@ def audit(start, end):
         conn.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY')
         conn.execute("SET LOCAL TIME ZONE 'UTC'")
         inventory = conn.execute('''SELECT v.code,u.code AS unit,count(*) AS observations,
-            count(distinct o.fk_meteo_station) AS stations,min(observed_at) AS first,max(observed_at) AS last
-            FROM uhai.meteo_observation o JOIN uhai.meteo_variable v ON v.pkid=o.fk_meteo_variable
-            LEFT JOIN uhai.meteo_unit u ON u.pkid=v.fk_meteo_unit GROUP BY v.code,u.code ORDER BY v.code''').fetchall()
+            count(distinct o.fk_sir_station) AS stations,min(observed_at) AS first,max(observed_at) AS last
+            FROM staging.sir_observation o JOIN staging.sir_variable v ON v.pkid=o.fk_sir_variable
+            LEFT JOIN staging.sir_unit u ON u.pkid=v.fk_sir_unit GROUP BY v.code,u.code ORDER BY v.code''').fetchall()
         temp = [r for r in inventory if r['code'] == 'B12101']
         if len(temp) != 1 or temp[0]['unit'] != 'K':
             raise ValueError('Expected B12101 with verified unit K')
@@ -110,18 +110,18 @@ def audit(start, end):
         end = timestamp(end) if end else int((last.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)).timestamp())
         if end <= start or end - start > 366 * 86400:
             raise ValueError('Require 0 < end-start <= 366 days; split longer audits')
-        stations = {r['pkid']: r for r in conn.execute('''SELECT pkid,display_name,source,network,external_id,elevation_m,
-            ST_X(geom) AS lon,ST_Y(geom) AS lat FROM uhai.meteo_station ORDER BY pkid''')}
+        stations = {r['pkid']: r for r in conn.execute('''SELECT pkid,display_name,source,network,external_id,elevation,
+            ST_X(geom) AS lon,ST_Y(geom) AS lat FROM staging.sir_station ORDER BY pkid''')}
         groups = {}
         digest = hashlib.sha256()
         with conn.cursor(name='temperature_audit') as cur:
             cur.itersize = 10000
-            cur.execute('''SELECT o.pkid,fk_meteo_station,observed_at,value,level_type,level_value,
-                level_type2,level_value2,timerange,reliable FROM uhai.meteo_observation o
-                JOIN uhai.meteo_variable v ON v.pkid=o.fk_meteo_variable
+            cur.execute('''SELECT o.pkid,fk_sir_station,observed_at,value,level_type,level_value,
+                level_type2,level_value2,timerange,reliable FROM staging.sir_observation o
+                JOIN staging.sir_variable v ON v.pkid=o.fk_sir_variable
                 WHERE v.code='B12101' AND observed_at >= %s AND observed_at < %s
                 ORDER BY level_type NULLS FIRST,level_value NULLS FIRST,level_type2 NULLS FIRST,
-                level_value2 NULLS FIRST,timerange NULLS FIRST,fk_meteo_station,observed_at,o.pkid''',
+                level_value2 NULLS FIRST,timerange NULLS FIRST,fk_sir_station,observed_at,o.pkid''',
                 (datetime.fromtimestamp(start, UTC), datetime.fromtimestamp(end, UTC)))
             for r in cur:
                 context = (r['level_type'], r['level_value'], r['level_type2'], r['level_value2'],
@@ -130,7 +130,7 @@ def audit(start, end):
                 stamp = r['observed_at'].timestamp()
                 if stamp != int(stamp):
                     raise ValueError('Sub-second observations require explicit precision handling')
-                g[r['fk_meteo_station']].append((int(stamp), r['value'], r['reliable']))
+                g[r['fk_sir_station']].append((int(stamp), r['value'], r['reliable']))
                 digest.update((json.dumps(r, default=str, sort_keys=True) + '\n').encode())
         if not groups:
             raise ValueError('No temperature observations in requested window')
@@ -285,7 +285,7 @@ def report(data):
         worst=sorted(rows,key=lambda r:r['grid_coverage_pct'] if r['grid_coverage_pct'] is not None else -1)[:12]
         parts.append('<section><h2>Priorità di verifica delle lacune</h2>'+table(['Stazione','Passo min','Copertura griglia inferita %','Massimo intervallo h'],[(r['display_name'],r['cadence_seconds']/60 if r['cadence_seconds'] else '—',r['grid_coverage_pct'],round(r['max_gap_seconds']/3600,2) if r['max_gap_seconds'] else '—') for r in worst])+
             '<p>Copertura = timestamp sulla fase modale / slot attesi nella finestra globale. Include i bordi senza dati. Le assenze sono rispetto a una griglia <em>inferita</em>: non sono guasti accertati né una misura ufficiale della completezza della rete. Off-grid, parità della moda e intervalli interni sono esportati separatamente.</p></section>')
-        elevations=[r['elevation_m'] for r in rows if r['elevation_m'] is not None]
+        elevations=[r['elevation'] for r in rows if r['elevation'] is not None]
         lon0,lon1=min(r['lon'] for r in rows),max(r['lon'] for r in rows)
         lat0,lat1=min(r['lat'] for r in rows),max(r['lat'] for r in rows)
         points=''.join(f'<circle cx="{45+(r["lon"]-lon0)/max(lon1-lon0,0.001)*640:.2f}" cy="{310-(r["lat"]-lat0)/max(lat1-lat0,0.001)*270:.2f}" r="3" fill="#237d91"><title>{html.escape(r["display_name"])} · {r["grid_coverage_pct"]}%</title></circle>' for r in rows)

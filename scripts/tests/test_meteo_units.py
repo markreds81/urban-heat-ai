@@ -67,33 +67,33 @@ class MigrationAndImportTests(unittest.TestCase):
                 with psycopg.connect(dbname=database, **options) as conn:
                     conn.execute('CREATE EXTENSION postgis')
                     for filename in ['20-meteo.sql', '30-meteo-context.sql']:
-                        conn.execute((root / 'database/init' / filename).read_text())
+                        conn.execute(legacy_staging_sql((root / 'backend/tests/fixtures/legacy_sql' / filename).read_text()))
                     # Legacy IDs and observations must survive migration and backfill unchanged.
-                    conn.execute("INSERT INTO uhai.meteo_variable (code) VALUES ('B12101'), ('B10004')")
-                    conn.execute("INSERT INTO uhai.meteo_variable (code,name,unit) VALUES ('local', 'Legacy local', 'custom-unit')")
-                    station_id = conn.execute("""INSERT INTO uhai.meteo_station (source,network,display_name,geom)
+                    conn.execute("INSERT INTO staging.sir_variable (code) VALUES ('B12101'), ('B10004')")
+                    conn.execute("INSERT INTO staging.sir_variable (code,name,unit) VALUES ('local', 'Legacy local', 'custom-unit')")
+                    station_id = conn.execute("""INSERT INTO staging.sir_station (source,network,display_name,geom)
                         VALUES ('test','test','Historical',ST_SetSRID(ST_MakePoint(11,43),4326)) RETURNING pkid""").fetchone()[0]
-                    variable_id = conn.execute("SELECT pkid FROM uhai.meteo_variable WHERE code='B12101'").fetchone()[0]
-                    conn.execute("""INSERT INTO uhai.meteo_observation
-                        (fk_meteo_station,fk_meteo_variable,observed_at,value)
+                    variable_id = conn.execute("SELECT pkid FROM staging.sir_variable WHERE code='B12101'").fetchone()[0]
+                    conn.execute("""INSERT INTO staging.sir_observation
+                        (fk_sir_station,fk_sir_variable,observed_at,value)
                         VALUES (%s,%s,'2026-01-01T00:00:00Z',305.35)""", (station_id,variable_id))
-                    before = conn.execute('SELECT * FROM uhai.meteo_observation ORDER BY pkid').fetchall()
-                    ids = conn.execute('SELECT pkid,code FROM uhai.meteo_variable ORDER BY pkid').fetchall()
-                    conn.execute((root / 'database/init/40-meteo-units.sql').read_text())
-                    self.assertEqual(conn.execute("""SELECT u.code FROM uhai.meteo_variable v
-                        JOIN uhai.meteo_unit u ON u.pkid=v.fk_meteo_unit WHERE v.code='local'""").fetchone()[0], 'custom-unit')
+                    before = conn.execute('SELECT * FROM staging.sir_observation ORDER BY pkid').fetchall()
+                    ids = conn.execute('SELECT pkid,code FROM staging.sir_variable ORDER BY pkid').fetchall()
+                    conn.execute(legacy_staging_sql((root / 'backend/tests/fixtures/legacy_sql/40-meteo-units.sql').read_text()))
+                    self.assertEqual(conn.execute("""SELECT u.code FROM staging.sir_variable v
+                        JOIN staging.sir_unit u ON u.pkid=v.fk_sir_unit WHERE v.code='local'""").fetchone()[0], 'custom-unit')
                     # Unknown legacy variables block automatic backfill, without partial updates.
                     with self.assertRaisesRegex(ValueError, 'unsupported WMO descriptor'):
                         sync_existing_variables(conn, catalog)
-                    self.assertIsNone(conn.execute("SELECT fk_meteo_unit FROM uhai.meteo_variable WHERE code='B12101'").fetchone()[0])
-                    conn.execute("DELETE FROM uhai.meteo_variable WHERE code='local'")
+                    self.assertIsNone(conn.execute("SELECT fk_sir_unit FROM staging.sir_variable WHERE code='B12101'").fetchone()[0])
+                    conn.execute("DELETE FROM staging.sir_variable WHERE code='local'")
                     result = sync_existing_variables(conn, catalog)
                     self.assertEqual(result['variables_updated'], 2)
                     self.assertEqual(result['units_inserted'], 2)
                     self.assertEqual(sync_existing_variables(conn,catalog)['variables_updated'], 0)
-                    self.assertEqual(conn.execute('SELECT * FROM uhai.meteo_observation ORDER BY pkid').fetchall(), before)
-                    self.assertEqual(conn.execute('SELECT pkid,code FROM uhai.meteo_variable ORDER BY pkid').fetchall(), ids[:2])
-                    self.assertEqual(conn.execute('SELECT code,wmo_fxy FROM uhai.meteo_variable ORDER BY code').fetchall(),
+                    self.assertEqual(conn.execute('SELECT * FROM staging.sir_observation ORDER BY pkid').fetchall(), before)
+                    self.assertEqual(conn.execute('SELECT pkid,code FROM staging.sir_variable ORDER BY pkid').fetchall(), ids[:2])
+                    self.assertEqual(conn.execute('SELECT code,wmo_fxy FROM staging.sir_variable ORDER BY code').fetchall(),
                                      [('B10004','010004'),('B12101','012101')])
                     with tempfile.TemporaryDirectory() as tmp:
                         path=Path(tmp)/'sample.jsonl'
@@ -104,10 +104,10 @@ class MigrationAndImportTests(unittest.TestCase):
                         self.assertEqual(result['observations_inserted'],3)
                         self.assertEqual(result['variables_inserted'],1)
                         self.assertEqual(result['units_inserted'],1)
-                        values=conn.execute("""SELECT v.code,o.value,u.code FROM uhai.meteo_observation o
-                            JOIN uhai.meteo_variable v ON v.pkid=o.fk_meteo_variable
-                            JOIN uhai.meteo_unit u ON u.pkid=v.fk_meteo_unit
-                            JOIN uhai.meteo_station s ON s.pkid=o.fk_meteo_station
+                        values=conn.execute("""SELECT v.code,o.value,u.code FROM staging.sir_observation o
+                            JOIN staging.sir_variable v ON v.pkid=o.fk_sir_variable
+                            JOIN staging.sir_unit u ON u.pkid=v.fk_sir_unit
+                            JOIN staging.sir_station s ON s.pkid=o.fk_sir_station
                             WHERE s.network='uhai-import-test' ORDER BY v.code""").fetchall()
                         self.assertEqual(values,[('B10004',101325,'Pa'),('B12101',305.35,'K'),('B13003',55,'%')])
                         result=import_file(conn,path,catalog)
@@ -115,13 +115,18 @@ class MigrationAndImportTests(unittest.TestCase):
                         self.assertEqual(result['units_inserted'],0)
                         self.assertEqual(result['variables_inserted'],0)
                         # Reject incompatible unit associations rather than relabeling historic values.
-                        conn.execute("""UPDATE uhai.meteo_variable SET fk_meteo_unit=
-                            (SELECT pkid FROM uhai.meteo_unit WHERE code='Pa') WHERE code='B12101'""")
+                        conn.execute("""UPDATE staging.sir_variable SET fk_sir_unit=
+                            (SELECT pkid FROM staging.sir_unit WHERE code='Pa') WHERE code='B12101'""")
                         with self.assertRaisesRegex(ValueError,'conflicts with WMO'):
                             import_file(conn,path,catalog)
-                        self.assertEqual(conn.execute('SELECT count(*) FROM uhai.meteo_observation').fetchone()[0],4)
+                        self.assertEqual(conn.execute('SELECT count(*) FROM staging.sir_observation').fetchone()[0],4)
             finally:
                 admin.execute(sql.SQL('DROP DATABASE {}').format(sql.Identifier(database)))
+
+def legacy_staging_sql(text):
+    """Historical fixture migration, scoped to a disposable SIR staging schema."""
+    text = text.replace('CREATE SCHEMA uhai', 'CREATE SCHEMA staging')
+    return text.replace('uhai.', 'staging.').replace('meteo_', 'sir_')
 
 
 if __name__ == '__main__':

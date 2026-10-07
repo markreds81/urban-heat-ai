@@ -121,7 +121,7 @@ async def list_variables(conn: AsyncConnection) -> VariablesOut:
 def _station_properties(row: dict) -> StationProperties:
     return StationProperties(
         pkid=row['pkid'], source=row['source'], network=row['network'],
-        external_id=row['external_id'], display_name=row['display_name'], elevation_m=row['elevation_m'],
+        external_id=row['external_id'], display_name=row['display_name'], elevation=row['elevation'],
     )
 
 
@@ -142,7 +142,7 @@ async def list_stations(
         predicates.append('geom && ST_MakeEnvelope(%s, %s, %s, %s, 4326)')
         params.extend([min_lon, min_lat, max_lon, max_lat])
     query = f'''
-        SELECT pkid, source, network, external_id, display_name, elevation_m, ST_AsGeoJSON(geom) AS geom_json
+        SELECT pkid, source, network, external_id, display_name, elevation, ST_AsGeoJSON(geom) AS geom_json
         FROM uhai.meteo_station
         WHERE {' AND '.join(predicates)}
         ORDER BY pkid
@@ -166,7 +166,7 @@ async def list_stations(
 async def get_station(conn: AsyncConnection, pkid: int) -> GeoJSONFeature:
     async with conn.cursor() as cur:
         await cur.execute('''
-            SELECT pkid, source, network, external_id, display_name, elevation_m, ST_AsGeoJSON(geom) AS geom_json
+            SELECT pkid, source, network, external_id, display_name, elevation, ST_AsGeoJSON(geom) AS geom_json
             FROM uhai.meteo_station WHERE pkid = %s
         ''', (pkid,))
         row = await cur.fetchone()

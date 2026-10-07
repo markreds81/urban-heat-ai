@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Import MeteoHub v0.1 JSON Lines into UHAI; one atomic transaction per file."""
+"""Import MeteoHub v0.1 JSON Lines into staging.sir_*; one atomic transaction per file."""
 from __future__ import annotations
 
 import argparse
@@ -100,7 +100,7 @@ def import_file(conn, path: Path, catalog=None):
     records = missing = observations = 0
     with conn.transaction():
         # Serialize imports, including absent station identities, without schema-wide uniqueness guesses.
-        conn.execute('LOCK TABLE uhai.meteo_unit, uhai.meteo_station, uhai.meteo_variable, uhai.meteo_observation IN SHARE ROW EXCLUSIVE MODE')
+        conn.execute('LOCK TABLE staging.sir_unit, staging.sir_station, staging.sir_variable, staging.sir_observation IN SHARE ROW EXCLUSIVE MODE')
         conn.execute('''CREATE TEMP TABLE meteo_import_stage (
             station_key int4, code text, observed_at timestamptz, value float8,
             level_type int4, level_value float8, level_type2 int4, level_value2 float8,
@@ -134,8 +134,8 @@ def import_file(conn, path: Path, catalog=None):
         station_count = 0
         for station, key in stations.items():
             network, ident, name, elevation, lon, lat = station
-            rows = conn.execute('''SELECT pkid, display_name, elevation_m, ST_X(geom), ST_Y(geom)
-                FROM uhai.meteo_station WHERE source='meteohub' AND network=%s
+            rows = conn.execute('''SELECT pkid, display_name, elevation, ST_X(geom), ST_Y(geom)
+                FROM staging.sir_station WHERE source='meteohub' AND network=%s
                 AND external_id IS NOT DISTINCT FROM %s
                 AND (%s::text IS NOT NULL OR (ST_X(geom)=%s AND ST_Y(geom)=%s))''',
                 (network, ident, ident, lon, lat)).fetchall()
@@ -146,8 +146,8 @@ def import_file(conn, path: Path, catalog=None):
                 if (old_name, old_elevation, old_lon, old_lat) != (name, elevation, lon, lat):
                     raise ValueError(f'existing station metadata differs: {network}/{name}')
             else:
-                pkid = conn.execute('''INSERT INTO uhai.meteo_station
-                    (source,network,external_id,display_name,elevation_m,geom)
+                pkid = conn.execute('''INSERT INTO staging.sir_station
+                    (source,network,external_id,display_name,elevation,geom)
                     VALUES ('meteohub',%s,%s,%s,%s,ST_SetSRID(ST_MakePoint(%s,%s),4326)) RETURNING pkid''',
                     station).fetchone()[0]
                 station_count += 1
@@ -155,25 +155,25 @@ def import_file(conn, path: Path, catalog=None):
         codes = [row[0] for row in conn.execute('SELECT DISTINCT code FROM meteo_import_stage')]
         catalog_counts = ensure_variables(conn, codes, catalog)
         conn.execute('''CREATE TEMP TABLE meteo_import_values ON COMMIT DROP AS
-            SELECT DISTINCT m.pkid AS fk_meteo_station, v.pkid AS fk_meteo_variable,
+            SELECT DISTINCT m.pkid AS fk_sir_station, v.pkid AS fk_sir_variable,
                 s.observed_at,s.value,s.level_type,s.level_value,s.level_type2,s.level_value2,s.timerange,s.reliable
             FROM meteo_import_stage s JOIN meteo_import_station_map m ON m.local_key=s.station_key
-            JOIN uhai.meteo_variable v ON v.code=s.code''')
-        key_columns = 'fk_meteo_station,fk_meteo_variable,observed_at,level_type,level_value,level_type2,level_value2,timerange'
+            JOIN staging.sir_variable v ON v.code=s.code''')
+        key_columns = 'fk_sir_station,fk_sir_variable,observed_at,level_type,level_value,level_type2,level_value2,timerange'
         conflict = conn.execute(f'''SELECT 1 FROM meteo_import_values GROUP BY {key_columns}
             HAVING count(*) > 1 LIMIT 1''').fetchone()
         if conflict:
             raise ValueError('conflicting values for the same observation inside the file')
         condition = ' AND '.join(
-            f'o.{c} = s.{c}' if c in ('fk_meteo_station', 'fk_meteo_variable', 'observed_at')
+            f'o.{c} = s.{c}' if c in ('fk_sir_station', 'fk_sir_variable', 'observed_at')
             else f'o.{c} IS NOT DISTINCT FROM s.{c}' for c in key_columns.split(','))
-        conflict = conn.execute(f'''SELECT 1 FROM meteo_import_values s JOIN uhai.meteo_observation o
+        conflict = conn.execute(f'''SELECT 1 FROM meteo_import_values s JOIN staging.sir_observation o
             ON {condition} WHERE o.value IS DISTINCT FROM s.value
             OR o.reliable IS DISTINCT FROM s.reliable LIMIT 1''').fetchone()
         if conflict:
             raise ValueError('file conflicts with stored observations; no data overwritten')
-        inserted = conn.execute('''INSERT INTO uhai.meteo_observation
-            (fk_meteo_station,fk_meteo_variable,observed_at,value,level_type,level_value,
+        inserted = conn.execute('''INSERT INTO staging.sir_observation
+            (fk_sir_station,fk_sir_variable,observed_at,value,level_type,level_value,
              level_type2,level_value2,timerange,reliable)
             SELECT * FROM meteo_import_values ON CONFLICT DO NOTHING''').rowcount
     return dict(file=str(path.resolve()), sha256=digest.hexdigest(), records=records,

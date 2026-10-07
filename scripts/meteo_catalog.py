@@ -99,31 +99,31 @@ def ensure_variables(conn, codes: list[str], catalog: Catalog) -> dict[str, int]
     descriptors = [catalog.require(code) for code in sorted(set(codes))]
     for descriptor in descriptors:
         unit = descriptor.unit
-        existing = conn.execute('''SELECT v.pkid, v.name, v.fk_meteo_unit, u.code
-            FROM uhai.meteo_variable v LEFT JOIN uhai.meteo_unit u ON u.pkid=v.fk_meteo_unit
+        existing = conn.execute('''SELECT v.pkid, v.name, v.fk_sir_unit, u.code
+            FROM staging.sir_variable v LEFT JOIN staging.sir_unit u ON u.pkid=v.fk_sir_unit
             WHERE v.code=%s''', (descriptor.code,)).fetchone()
         if existing and existing[2] is not None and existing[3] != unit.code:
             raise ValueError(f'{descriptor.code}: existing unit {existing[3]!r} conflicts with WMO {unit.code!r}; no conversion performed')
-        row = conn.execute('SELECT pkid, wmo_uri FROM uhai.meteo_unit WHERE code=%s', (unit.code,)).fetchone()
+        row = conn.execute('SELECT pkid, wmo_uri FROM staging.sir_unit WHERE code=%s', (unit.code,)).fetchone()
         if row:
             unit_id, uri = row
             if uri is not None and uri != unit.wmo_uri:
                 raise ValueError(f'{unit.code}: existing WMO unit URI conflicts with catalog')
             if uri is None:
-                conn.execute('UPDATE uhai.meteo_unit SET name=%s,wmo_uri=%s WHERE pkid=%s',
+                conn.execute('UPDATE staging.sir_unit SET name=%s,wmo_uri=%s WHERE pkid=%s',
                              (unit.name, unit.wmo_uri, unit_id))
         else:
-            unit_id = conn.execute('''INSERT INTO uhai.meteo_unit (code,name,wmo_uri)
+            unit_id = conn.execute('''INSERT INTO staging.sir_unit (code,name,wmo_uri)
                 VALUES (%s,%s,%s) RETURNING pkid''', (unit.code, unit.name, unit.wmo_uri)).fetchone()[0]
             counts['units_inserted'] += 1
         if existing:
             pkid, name, previous_unit_id, _ = existing
             if previous_unit_id is None or name is None:
-                conn.execute('''UPDATE uhai.meteo_variable SET name=COALESCE(name,%s),fk_meteo_unit=%s
+                conn.execute('''UPDATE staging.sir_variable SET name=COALESCE(name,%s),fk_sir_unit=%s
                     WHERE pkid=%s''', (descriptor.name, unit_id, pkid))
                 counts['variables_updated'] += 1
         else:
-            conn.execute('''INSERT INTO uhai.meteo_variable (code,name,fk_meteo_unit)
+            conn.execute('''INSERT INTO staging.sir_variable (code,name,fk_sir_unit)
                 VALUES (%s,%s,%s)''', (descriptor.code, descriptor.name, unit_id))
             counts['variables_inserted'] += 1
     return counts
@@ -132,8 +132,8 @@ def ensure_variables(conn, codes: list[str], catalog: Catalog) -> dict[str, int]
 def sync_existing_variables(conn, catalog: Catalog) -> dict:
     """Backfill existing metadata only, without reading or modifying observations."""
     with conn.transaction():
-        conn.execute('LOCK TABLE uhai.meteo_unit, uhai.meteo_variable IN SHARE ROW EXCLUSIVE MODE')
-        codes = [row[0] for row in conn.execute('SELECT code FROM uhai.meteo_variable')]
+        conn.execute('LOCK TABLE staging.sir_unit, staging.sir_variable IN SHARE ROW EXCLUSIVE MODE')
+        codes = [row[0] for row in conn.execute('SELECT code FROM staging.sir_variable')]
         counts = ensure_variables(conn, codes, catalog)
     return dict(action='sync_existing_variables', catalog_sha256=catalog.sha256,
                 catalog_retrieved_on=catalog.retrieved_on, **counts)

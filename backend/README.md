@@ -112,7 +112,7 @@ All under `/api/v1/meteo`, except health checks:
 backend's queries select is present (`information_schema.columns`), e.g.
 `meteo_variable.wmo_fxy` or `meteo_observation.level_type2` — both added by
 migrations after the base schema. A database missing a later migration
-(such as `40-meteo-units.sql`) now reports `503` instead of a misleading
+(in the legacy test schema) now reports `503` instead of a misleading
 `200` followed by `500`s from every endpoint that needs the missing column.
 This is metadata-only (system catalogs), never a data read, and never
 applies a migration.
@@ -131,7 +131,7 @@ top-level member: `pagination` on `/stations`, `meta` on
 
 A measurement's full context is five fields:
 `level_type, level_value, level_type2, level_value2, timerange` (see
-`database/init/30-meteo-context.sql`). Any may legitimately be absent in the
+`database/init/20-sir-staging.sql`). Any may legitimately be absent in the
 data. Query parameters therefore have **three** distinct states, not two:
 
 - **absent from the query string** → no predicate on that field (matches
@@ -380,19 +380,12 @@ computation, no AI/model code, no schema migration at API startup, no
 production CORS/deployment configuration (`UHAI_API_CORS_ORIGINS` is for
 local development only).
 
-## Station display name upgrade
+## Station display name
 
-The station column and API field are now `display_name`; observation layer
-properties use `station_display_name`. Variable and unit names are unchanged.
-Deploy backend and frontend together after upgrading an existing database:
-
-```bash
-docker compose exec -T db psql -U uhai -d uhai -v ON_ERROR_STOP=1 < database/init/50-station-display-name.sql
-```
-
-This transaction renames the column without changing IDs, values or references.
-It can be rerun and also works with the updated fresh-install schema.
-Do not delete the database volume. Existing API clients must adopt the new fields.
+The station column and API field use `display_name`; observation layer
+properties use `station_display_name`. The current initialization already
+creates this field; no rename migration is needed. Previous migration SQL
+is retained only as regression-test fixtures, outside database/init.
 
 ## Municipal boundary display API
 

@@ -2,9 +2,8 @@ name: uhai-dev
 
 services:
   db:
-    image: postgis/postgis:18-3.6
-    # The upstream image supports amd64; Docker Desktop emulates it on Apple Silicon.
-    platform: linux/amd64
+    image: imresamu/postgis:18-3.6-bookworm
+    # Multi-architecture image: native ARM64 on Apple Silicon.
     environment:
       POSTGRES_DB: uhai
       POSTGRES_USER: uhai
@@ -15,9 +14,8 @@ services:
     volumes:
       - postgis_data:/var/lib/postgresql
       - ./database/init/10-extensions.sql:/docker-entrypoint-initdb.d/10-extensions.sql:ro
-      - ./database/init/20-meteo.sql:/docker-entrypoint-initdb.d/20-meteo.sql:ro
-      - ./database/init/30-meteo-context.sql:/docker-entrypoint-initdb.d/30-meteo-context.sql:ro
-      - ./database/init/40-meteo-units.sql:/docker-entrypoint-initdb.d/40-meteo-units.sql:ro
+      - ./database/init/20-sir-staging.sql:/docker-entrypoint-initdb.d/20-sir-staging.sql:ro
+      - ./database/init/30-operational-meteo.sql:/docker-entrypoint-initdb.d/30-operational-meteo.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U uhai -d uhai"]
       interval: 5s

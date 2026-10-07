@@ -76,7 +76,27 @@ anything, and keep it up to date when the project's rules change.
 - Prefer clarity over cleverness: this repository is also a teaching artefact
   for an academic internship.
 
-## Current state (keep updated)
+## Database decision — 2026-10-07 (supersedes older model descriptions)
+
+- Fresh native ARM64 PostgreSQL 18/PostGIS with `imresamu/postgis:18-3.6-bookworm`.
+- `staging.sir_station`, `sir_variable`, `sir_observation`, `sir_unit` preserve
+  the original SIR values, units and complete contexts; scripts now target staging.
+- `uhai` has only `meteo_station` and `meteo_observation` for operational meteo.
+  Observations contain temperature and humidity, one row per station/time.
+- Operational temperature is always Celsius; normalize explicitly declared
+  source units at import. Relative humidity is stored as percent.
+- The old database volume was explicitly deleted. SIR was subsequently imported
+  into staging on user request: 405 stations, 7 variables, 7 units, 735,411 observations.
+  Source ident is NULL in every record, so all sir_station.external_id values are NULL.
+  Operational tables remain empty. Do not promote data or import additional sources
+  until the user explicitly requests it.
+- Existing meteo API/frontend integration still needs adaptation to this schema;
+  do not claim that the old layer works against the new database.
+- Compose mounts only 10-extensions, 20-sir-staging and 30-operational-meteo SQL.
+  Legacy SQL is isolated in backend/tests/fixtures/legacy_sql for regression
+  tests only; database/init contains no obsolete migrations.
+
+## Previous application state (before the database transition)
 
 - Sprint 1 delivered: OpenStreetMap map, right sidebar, single polygonal AOI
   (draw / select / delete) and an AOI inspector with geodesic area.
@@ -139,7 +159,7 @@ anything, and keep it up to date when the project's rules change.
   simplification/reprojection, name search, Arezzo shortcut and shared map selection.
 - No satellite data, no AI model, no AOI persistence.
 
-## Meteorological unit conventions
+## SIR staging unit conventions (operational values use Celsius)
 
 - Resolve measurement units from WMO Codes Registry, BUFR Edition 4 Table B;
   never infer units from observed values.
@@ -151,3 +171,26 @@ anything, and keep it up to date when the project's rules change.
   BUFR binary scale/reference transforms or display-unit conversions on import.
 - Unsupported descriptors or conflicting existing units must fail explicitly;
   never silently relabel historical measurements.
+
+## Measurement field naming
+
+- `temperature`: operational air temperature, always in degrees Celsius.
+- `humidity`: relative humidity, always in percent (0–100).
+- `elevation`: station elevation, always in metres, in both staging and uhai.
+
+Do not append unit suffixes to these field names. State their units in SQL
+column comments, API descriptions and documentation. Original SIR observations
+in staging retain their original catalog units; conversion to Celsius belongs
+to the subsequent operational import, not to staging ingestion.
+
+## Observation timestamps
+
+- `observed_at`: the instant when the station observed the event.
+- `registered_at`: the instant when the system to which the station belongs
+  registered that event. This is **not** the UHAI ingestion timestamp.
+
+Both fields use `timestamptz`. `registered_at` is nullable and has no default.
+Copy it only when explicitly supplied by the source, preserving the instant
+and normalizing its presentation to UTC. If unavailable, leave it NULL: do
+not substitute the current time, the observation time or a file timestamp.
+It does not change the station/observed_at uniqueness key.

@@ -1,106 +1,101 @@
 # Development database
 
-From the repository root, with Docker Desktop (or Docker Engine and Compose) running:
+The development service uses `imresamu/postgis:18-3.6-bookworm`, with native
+ARM64 support on Apple Silicon and AMD64 on Intel. Compose does not force an
+architecture. PostgreSQL 18 stores data in the named volume
+`uhai-dev_postgis_data`, mounted at `/var/lib/postgresql`.
 
 ```bash
-docker compose up -d --wait
+docker compose up -d --wait db
 docker compose exec db psql -U uhai -d uhai
 ```
 
-Connection: `localhost:5432`, database/user `uhai`, password `uhai_dev_only`.
-These credentials are for local development only. Optionally set
-`UHAI_DB_PORT` and `UHAI_DB_PASSWORD` in your shell before starting Compose.
-The database port is bound to loopback only.
+Local connection: localhost:5432, database/user `uhai`, development password
+`uhai_dev_only` (overridable with UHAI_DB_PASSWORD). The port is loopback-only.
+`docker compose down` keeps data; deleting the volume permanently removes all
+contents, including externally imported layers such as `uhai.comu_geom`.
 
-The service uses PostgreSQL 18 and PostGIS 3.6. The upstream image is amd64;
-Docker Desktop emulates this platform on Apple Silicon.
-See the [upstream image documentation](https://github.com/postgis/docker-postgis).
+## Fresh initialization
 
-Data lives in the named volume `uhai-dev_postgis_data`, mounted at
-`/var/lib/postgresql` (the PostgreSQL 18 layout). `docker compose down`
-keeps the volume. `docker compose down --volumes` permanently deletes it.
+Compose mounts only these SQL files, in order:
 
-Initialization runs only on an empty data volume. Changing credentials or SQL
-files does not update an existing database: apply subsequent schema changes
-explicitly with `psql` or migrations, without deleting the data volume.
-The initialization file enables PostGIS and sets the database time zone to UTC.
+1. `init/10-extensions.sql`: PostGIS and UTC database time zone.
+2. `init/20-sir-staging.sql`: original SIR/MeteoHub staging model.
+3. `init/30-operational-meteo.sql`: operational two-table model.
 
-## Meteorological schema
+Every application table starts empty, including the unit and variable catalogs.
+Initialization does not import files or promote staging data. This directory
+contains only the three current initialization scripts. Legacy SQL needed by
+regression tests is isolated under `backend/tests/fixtures/legacy_sql`; never
+apply those fixtures to the current database.
 
-Application tables live exclusively in the `uhai` schema:
+## Staging model
 
-- `meteo_station`: provenance, network, external identifier, name, elevation
-  in metres and WGS84 point geometry (EPSG:4326, longitude/latitude).
-- `meteo_unit`: unique unit code, name and optional WMO unit URI.
-- `meteo_variable`: unique MeteoHub descriptor code, generated WMO FXY, name
-  and `fk_meteo_unit` reference.
-- `meteo_observation`: station/variable references, timestamp, value, original
-  vertical level and optional reliability flag.
+- `staging.sir_station`: source, network, external ID, display name, elevation,
+  and geometry in EPSG:4326.
+- `staging.sir_unit`: original unit code, name, WMO URI.
+- `staging.sir_variable`: BUFR code, WMO FXY and `fk_sir_unit`.
+- `staging.sir_observation`: `fk_sir_station`, `fk_sir_variable`, UTC timestamp,
+  original value, both level pairs, time range and reliability.
 
-The schema follows the agreement in the chat "Progetto Urban Heat AI": `pkid`
-primary keys, `int4` for stations/variables and `int8` for observations,
-`fk_<table>` foreign keys and explicit `<table>_seq` sequences used by
-`DEFAULT nextval(...)`. Sequences are owned by their respective columns.
-Applications can reserve a key with `SELECT nextval('uhai.meteo_station_seq')`
-or omit `pkid` and use `INSERT ... RETURNING pkid`. Sequence gaps are normal.
+SIR staging preserves the original WMO units (including Kelvin). The existing
+MeteoHub importer and temperature audit now use these tables. Import remains
+an explicit command; neither database startup nor this reset runs it.
 
-Spatial, source/network and time-series indexes support retrieval. A unique
-observation index includes station, variable, timestamp and vertical level,
-with `NULLS NOT DISTINCT` to prevent duplicates even when levels are absent.
-PostGIS extension objects remain in their upstream default schemas; no UHAI
-application tables are created in `public`. No sample observations are seeded.
+## Operational model
 
-For an existing database initialized before meteorological tables were added,
-apply this script once (it deliberately fails if the schema already exists):
+- `uhai.meteo_station`: source/network/external ID identity, `display_name`,
+  elevation and geometry in EPSG:4326.
+- `uhai.meteo_observation`: `fk_meteo_station`, `observed_at`, `temperature`
+  and `humidity`. One row per station and UTC instant. Either value may be
+  NULL, but at least one must be present. Humidity is relative humidity, 0–100%.
 
-```bash
-docker compose exec -T db psql -U uhai -d uhai -v ON_ERROR_STOP=1 < database/init/20-meteo.sql
-```
+All operational temperatures are Celsius. A future source-specific importer
+must explicitly normalize declared units (Kelvin minus 273.15) before writing.
+No automatic promotion/conversion from SIR staging is installed. Incompatible
+measurement levels or time aggregations must not be silently merged.
 
+PKs are `pkid`, int4 for stations/catalogs and int8 for observations. Every
+application table owns an explicit `<table>_seq`; FKs follow `fk_<table>`.
+There are no application tables in public.
 
-## MeteoHub import
+## Application transition
 
-`init/30-meteo-context.sql` adds the second level pair and full time range to
-observations and their uniqueness index. Apply it once to existing databases.
-See [the importer guide](../scripts/README.md) for commands and semantics.
+The current meteo API still expects the previous variable-based operational
+schema and needs adaptation before it can serve the new model. Its readiness
+check therefore reports unavailable against this fresh database. The optional
+municipal layer also requires reimporting `uhai.comu_geom`. No backend/frontend
+services were started by the reset.
 
-## Upgrade an existing database to normalized WMO units
+## Field names and units
 
-After `20-meteo.sql` and `30-meteo-context.sql` have been applied, run once:
-
-```bash
-docker compose exec -T db psql -U uhai -d uhai -v ON_ERROR_STOP=1 < database/init/40-meteo-units.sql
-.venv/bin/python scripts/import_meteohub.py --sync-catalog
-```
-
-The SQL transaction adds `meteo_unit` and its explicit int4 sequence, adds the
-foreign key, and derives `wmo_fxy` as a stored generated column (`B12101` →
-`012101`). It preserves every non-null legacy `unit` string in the unit table
-and links variables before dropping the redundant old column. Variable PKIDs,
-observation references and observation values are untouched. The foreign key
-remains nullable for unresolved legacy metadata; new imports always require a
-verified unit. Non-B codes have NULL FXY rather than an invented identifier.
-
-The second command fills metadata from the reviewed catalog for existing
-variables only. SQL migration and catalog synchronization are separate
-transactions. If synchronization fails, the structural migration remains applied
-and data is preserved; fix the catalog/conflict and rerun only synchronization.
-Do not rerun the SQL migration or recreate/delete the data volume.
-
-On a fresh volume Compose runs `40-meteo-units.sql` after earlier scripts.
-No variables or units are preloaded: the importer creates only those needed.
-See [WMO catalog documentation](../scripts/catalogs/README.md).
-
-## Station display name upgrade
-
-The station column and API field are now `display_name`; observation layer
-properties use `station_display_name`. Variable and unit names are unchanged.
-Deploy backend and frontend together after upgrading an existing database:
+Use `temperature` (degrees Celsius), `humidity` (relative humidity, percent)
+and `elevation` (metres). Unit suffixes are not part of these field names.
+Fresh initialization already uses the agreed names. For a database created
+before this naming change, apply the separate migration (not an init script):
 
 ```bash
-docker compose exec -T db psql -U uhai -d uhai -v ON_ERROR_STOP=1 < database/init/50-station-display-name.sql
+docker compose exec -T db psql -U uhai -d uhai -v ON_ERROR_STOP=1 < database/migrations/20261007-measurement-field-names.sql
 ```
 
-This transaction renames the column without changing IDs, values or references.
-It can be rerun and also works with the updated fresh-install schema.
-Do not delete the database volume. Existing API clients must adopt the new fields.
+This changes column names and comments only; no values are converted or imported.
+
+## Observation timestamps
+
+- `observed_at`: the instant when the station observed the event.
+- `registered_at`: the instant when the system to which the station belongs
+  registered that event. This is **not** the UHAI ingestion timestamp.
+
+Both fields use `timestamptz`. `registered_at` is nullable and has no default.
+Copy it only when explicitly supplied by the source, preserving the instant
+and normalizing its presentation to UTC. If unavailable, leave it NULL: do
+not substitute the current time, the observation time or a file timestamp.
+It does not change the station/observed_at uniqueness key.
+
+For a database initialized before this field was added:
+
+```bash
+docker compose exec -T db psql -U uhai -d uhai -v ON_ERROR_STOP=1 < database/migrations/20261007-observation-registered-at.sql
+```
+
+The migration adds the nullable field without filling historical timestamps.

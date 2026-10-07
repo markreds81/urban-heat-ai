@@ -1,3 +1,9 @@
+> **Database transition (2026-10-07):** fresh PostgreSQL 18/PostGIS on native
+> ARM64, SIR data imported into `staging` (405 stations, 735,411 observations),
+> and the new two-table Celsius model in `uhai`, still empty. The meteo API still needs adaptation to
+> this model; the feature descriptions below describe the preceding application
+> version. See [database setup](database/README.md) before starting the API.
+
 # Urban Heat AI (UHAI)
 
 **UHAI** (*Urban Heat AI*) is an experimental project about the identification
@@ -401,3 +407,26 @@ the imported table. Dates/licensing of the imported shapefile are not recorded
 by this feature; the layer reflects the supplied dataset, not a claim of current
 administrative coverage. Missing boundary data produce a retryable layer error
 without preventing use of weather observations.
+
+## Measurement field naming
+
+- `temperature`: operational air temperature, always in degrees Celsius.
+- `humidity`: relative humidity, always in percent (0–100).
+- `elevation`: station elevation, always in metres, in both staging and uhai.
+
+Do not append unit suffixes to these field names. State their units in SQL
+column comments, API descriptions and documentation. Original SIR observations
+in staging retain their original catalog units; conversion to Celsius belongs
+to the subsequent operational import, not to staging ingestion.
+
+## Observation timestamps
+
+- `observed_at`: the instant when the station observed the event.
+- `registered_at`: the instant when the system to which the station belongs
+  registered that event. This is **not** the UHAI ingestion timestamp.
+
+Both fields use `timestamptz`. `registered_at` is nullable and has no default.
+Copy it only when explicitly supplied by the source, preserving the instant
+and normalizing its presentation to UTC. If unavailable, leave it NULL: do
+not substitute the current time, the observation time or a file timestamp.
+It does not change the station/observed_at uniqueness key.

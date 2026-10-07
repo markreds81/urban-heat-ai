@@ -1,3 +1,10 @@
+> Database model update (2026-10-07): the MeteoHub importer and the SIR audit
+> now address `staging.sir_station`, `sir_variable`, `sir_observation` and
+> `sir_unit`, using `fk_sir_*` references. Original values remain unchanged.
+> They do not populate the new operational Celsius tables in `uhai`.
+> Run imports only when explicitly requested; initialization loads no data.
+> Legacy migration fixtures are isolated in backend/tests/fixtures/legacy_sql.
+
 # MeteoHub JSON Lines importer
 
 Python 3.11+; the single dependency is Psycopg 3. From the repository root:
@@ -74,7 +81,8 @@ be recovered by rerunning the file safely.
 
 ## Complete metadata for existing observations
 
-After applying `40-meteo-units.sql` once:
+After explicitly importing data into the current staging schema, catalog
+metadata for existing variables can be synchronized with:
 
 ```bash
 .venv/bin/python scripts/import_meteohub.py --sync-catalog
@@ -146,3 +154,18 @@ The interpretation of level 103 and timerange 254 follows the linked DB-All.e
 documentation. Unit K follows the project's reviewed WMO catalog. Provider-side
 sensor processing, quality metadata, urban/rural classification and the rural
 reference still require investigation. Generated datasets must not be committed.
+
+## Import receipts
+
+`data/meteohub-import-receipts.jsonl` records executions, not a queue of source
+files. The same file/hash may appear repeatedly: read `observations_inserted`
+and `duplicates_skipped` to distinguish an initial import from an idempotent
+rerun. Older entries refer to the database before its reset. The 2026-10-07
+entry explicitly records the `staging` destination and the `sir_*` tables.
+Do not deduplicate this execution history merely because filenames match.
+
+In the SIR extract imported on 2026-10-07, all 735,411 records have ident=NULL.
+The 405 stations therefore have external_id=NULL; the importer identifies them
+using network and coordinates and checks the remaining metadata for conflicts.
+Do not invent an external identifier or confuse this fallback with a verified
+provider station code. Staging temperatures remain in their original Kelvin units.
