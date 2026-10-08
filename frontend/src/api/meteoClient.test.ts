@@ -4,19 +4,10 @@ import {
   fetchAvailability, fetchAvailabilityBuckets, fetchInstantAvailability, fetchLayerObservations,
   fetchStationObservations, fetchVariables,
 } from './meteoClient'
-import type { ObservationContext } from '../types/meteo'
 
 afterEach(() => {
   vi.unstubAllGlobals()
 })
-
-const CONTEXT: ObservationContext = {
-  level_type: 103,
-  level_value: 2000,
-  level_type2: null,
-  level_value2: null,
-  timerange: [254, 0, 0],
-}
 
 describe('fetchVariables: network and HTTP failure handling', () => {
   it('reports a network error distinctly, without throwing', async () => {
@@ -40,13 +31,13 @@ describe('fetchVariables: network and HTTP failure handling', () => {
   it('surfaces this backend\'s plain-string error detail (NotFoundError/ValidationError)', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn().mockResolvedValue(new Response(JSON.stringify({ detail: "unknown variable code 'B99999'" }), { status: 422 })),
+      vi.fn().mockResolvedValue(new Response(JSON.stringify({ detail: "unknown variable code 'pressure'" }), { status: 422 })),
     )
     const result = await fetchVariables()
     expect(result.ok).toBe(false)
     if (!result.ok && result.error.kind === 'http') {
       expect(result.error.status).toBe(422)
-      expect(result.error.detail).toBe("unknown variable code 'B99999'")
+      expect(result.error.detail).toBe("unknown variable code 'pressure'")
     } else {
       throw new Error('expected an http error')
     }
@@ -127,7 +118,7 @@ describe('fetchVariables: body read/decode failures on an otherwise-successful r
 
 describe('fetchVariables: success', () => {
   it('passes through the parsed response unchanged (value/unit preservation)', async () => {
-    const body = { variables: [{ pkid: 1, code: 'B12101', wmo_fxy: '012101', name: 'Temperature/air temperature', unit: { pkid: 1, code: 'K', name: 'kelvin', wmo_uri: null } }] }
+    const body = { variables: [{ code: 'temperature', name: 'Air temperature', unit: '°C' }, { code: 'humidity', name: 'Relative humidity', unit: '%' }] }
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(body), { status: 200 })))
     const result = await fetchVariables()
     expect(result).toEqual({ ok: true, data: body })
@@ -135,23 +126,21 @@ describe('fetchVariables: success', () => {
 })
 
 describe('fetchLayerObservations: request construction', () => {
-  it('builds the query string with URLSearchParams, including every context field explicitly', async () => {
+  it('builds the query string with URLSearchParams, without any legacy BUFR context parameter', async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       new Response(JSON.stringify({ type: 'FeatureCollection', features: [], meta: {} }), { status: 200 }),
     )
     vi.stubGlobal('fetch', fetchMock)
 
-    await fetchLayerObservations({ variableCode: 'B12101', at: '2026-08-07T23:55:00Z', maxAgeSeconds: 3600, context: CONTEXT })
+    await fetchLayerObservations({ variableCode: 'temperature', at: '2026-08-07T23:55:00Z', maxAgeSeconds: 3600 })
 
     expect(fetchMock).toHaveBeenCalledTimes(1)
     const [requestedUrl] = fetchMock.mock.calls[0] as [URL, unknown]
     const params = new URL(requestedUrl).searchParams
-    expect(params.get('variable')).toBe('B12101')
+    expect([...params.keys()].sort()).toEqual(['at', 'max_age_seconds', 'variable'])
+    expect(params.get('variable')).toBe('temperature')
     expect(params.get('at')).toBe('2026-08-07T23:55:00Z')
     expect(params.get('max_age_seconds')).toBe('3600')
-    expect(params.get('level_type')).toBe('103')
-    expect(params.get('level_type2')).toBe('null')
-    expect(params.get('timerange')).toBe('254,0,0')
   })
 
   it('omits bbox entirely when no scope is given, and sends it joined by commas when given', async () => {
@@ -160,11 +149,11 @@ describe('fetchLayerObservations: request construction', () => {
     )
     vi.stubGlobal('fetch', fetchMock)
 
-    await fetchLayerObservations({ variableCode: 'B12101', at: '2026-08-07T23:55:00Z', maxAgeSeconds: 3600, context: CONTEXT })
+    await fetchLayerObservations({ variableCode: 'temperature', at: '2026-08-07T23:55:00Z', maxAgeSeconds: 3600 })
     expect(new URL(fetchMock.mock.calls[0]![0] as URL).searchParams.has('bbox')).toBe(false)
 
     await fetchLayerObservations({
-      variableCode: 'B12101', at: '2026-08-07T23:55:00Z', maxAgeSeconds: 3600, context: CONTEXT,
+      variableCode: 'temperature', at: '2026-08-07T23:55:00Z', maxAgeSeconds: 3600,
       scope: { bbox: [11, 43, 12, 44] },
     })
     expect(new URL(fetchMock.mock.calls[1]![0] as URL).searchParams.get('bbox')).toBe('11,43,12,44')
@@ -174,27 +163,27 @@ describe('fetchLayerObservations: request construction', () => {
 describe('fetchAvailability: request construction', () => {
   it('sends bbox only when a scope is given', async () => {
     const fetchMock = vi.fn().mockResolvedValue(
-      new Response(JSON.stringify({ variable: {}, filters: {}, contexts: [] }), { status: 200 }),
+      new Response(JSON.stringify({ variable: {}, filters: {}, count: 0, first_observed_at: null, last_observed_at: null }), { status: 200 }),
     )
     vi.stubGlobal('fetch', fetchMock)
 
-    await fetchAvailability('B12101', { scope: { bbox: [11, 43, 12, 44] } })
+    await fetchAvailability('humidity', { scope: { bbox: [11, 43, 12, 44] } })
     const params = new URL(fetchMock.mock.calls[0]![0] as URL).searchParams
-    expect(params.get('variable')).toBe('B12101')
+    expect(params.get('variable')).toBe('humidity')
     expect(params.get('bbox')).toBe('11,43,12,44')
   })
 })
 
 describe('fetchAvailabilityBuckets: request construction', () => {
-  it('builds granularity/range/context/scope query params', async () => {
+  it('builds granularity/range/scope query params', async () => {
     const fetchMock = vi.fn().mockResolvedValue(
-      new Response(JSON.stringify({ variable: {}, context: {}, granularity: 'day', start: '', end: '', scope: {}, buckets: [] }), { status: 200 }),
+      new Response(JSON.stringify({ variable: {}, granularity: 'day', start: '', end: '', scope: {}, buckets: [] }), { status: 200 }),
     )
     vi.stubGlobal('fetch', fetchMock)
 
     await fetchAvailabilityBuckets({
-      variableCode: 'B12101', granularity: 'day', start: '2026-08-01T00:00:00Z', end: '2026-08-08T00:00:00Z',
-      context: CONTEXT, scope: { bbox: [11, 43, 12, 44] },
+      variableCode: 'temperature', granularity: 'day', start: '2026-08-01T00:00:00Z', end: '2026-08-08T00:00:00Z',
+      scope: { bbox: [11, 43, 12, 44] },
     })
 
     const params = new URL(fetchMock.mock.calls[0]![0] as URL).searchParams
@@ -202,19 +191,20 @@ describe('fetchAvailabilityBuckets: request construction', () => {
     expect(params.get('start')).toBe('2026-08-01T00:00:00Z')
     expect(params.get('end')).toBe('2026-08-08T00:00:00Z')
     expect(params.get('bbox')).toBe('11,43,12,44')
-    expect(params.get('level_value')).toBe('2000')
+    expect(params.get('variable')).toBe('temperature')
+    expect(params.has('level_value')).toBe(false)
   })
 })
 
 describe('fetchInstantAvailability: request construction', () => {
-  it('builds at/max_age_seconds/context query params', async () => {
+  it('builds at/max_age_seconds query params', async () => {
     const fetchMock = vi.fn().mockResolvedValue(
-      new Response(JSON.stringify({ variable: {}, at: '', max_age_seconds: 0, context: {}, scope: {}, exact_station_count: 0, window_station_count: 0 }), { status: 200 }),
+      new Response(JSON.stringify({ variable: {}, at: '', max_age_seconds: 0, scope: {}, exact_station_count: 0, window_station_count: 0 }), { status: 200 }),
     )
     vi.stubGlobal('fetch', fetchMock)
 
     await fetchInstantAvailability({
-      variableCode: 'B12101', at: '2026-08-07T23:55:00Z', maxAgeSeconds: 900, context: CONTEXT,
+      variableCode: 'humidity', at: '2026-08-07T23:55:00Z', maxAgeSeconds: 900,
     })
 
     const params = new URL(fetchMock.mock.calls[0]![0] as URL).searchParams
@@ -225,20 +215,21 @@ describe('fetchInstantAvailability: request construction', () => {
 })
 
 describe('fetchStationObservations: request construction', () => {
-  it('builds start/end/context/pagination query params', async () => {
+  it('builds variable/start/end/pagination query params', async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       new Response(JSON.stringify({ station: {}, variable: {}, start: '', end: '', pagination: {}, observations: [] }), { status: 200 }),
     )
     vi.stubGlobal('fetch', fetchMock)
 
     await fetchStationObservations(7, {
-      variableCode: 'B12101', start: '2026-08-01T00:00:00Z', end: '2026-08-02T00:00:00Z',
-      context: CONTEXT, limit: 500, offset: 0,
+      variableCode: 'temperature', start: '2026-08-01T00:00:00Z', end: '2026-08-02T00:00:00Z',
+      limit: 500, offset: 0,
     })
 
     const [requestedUrl] = fetchMock.mock.calls[0] as [URL, unknown]
     expect(new URL(requestedUrl).pathname).toBe('/api/v1/meteo/stations/7/observations')
     const params = new URL(requestedUrl).searchParams
+    expect([...params.keys()].sort()).toEqual(['end', 'limit', 'offset', 'start', 'variable'])
     expect(params.get('start')).toBe('2026-08-01T00:00:00Z')
     expect(params.get('end')).toBe('2026-08-02T00:00:00Z')
     expect(params.get('limit')).toBe('500')

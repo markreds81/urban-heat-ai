@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   describeApiError, fetchAvailabilityBuckets, fetchInstantAvailability, type GeoScope,
 } from '../api/meteoClient'
-import type { InstantAvailabilityOut, ObservationContext, TimeBucketOut } from '../types/meteo'
+import type { InstantAvailabilityOut, TimeBucketOut } from '../types/meteo'
 import { createLatestRequestGuard } from '../utils/latestRequest'
 import {
   datetimeLocalToUtcIso, shiftUtcMonth, utcDayEndIso, utcDayStartIso, utcIsoToDatetimeLocal,
@@ -48,8 +48,8 @@ function scopeParam(scope: EffectiveScope): GeoScope | undefined {
  * database (see backend/README.md, "Temporal availability"), never by
  * downloading observations to count client-side.
  *
- * This reacts to the *in-preparation* selection (`atInput`,
- * `maxAgeSecondsInput`, `context`, `scope`), not the applied layer - it is
+ * This reacts to the *in-preparation* selection (`variableCode`, `atInput`,
+ * `maxAgeSecondsInput`, `scope`), not the applied layer - it is
  * meant to help pick a good instant/tolerance *before* loading, and must
  * keep working (and reflect AOI redraws/deletions immediately) independent
  * of whether the layer has ever been loaded. Selecting an hour only moves
@@ -58,7 +58,6 @@ function scopeParam(scope: EffectiveScope): GeoScope | undefined {
  */
 export function useAvailabilityCalendar(params: {
   variableCode: string | null
-  context: ObservationContext | null
   /** `datetime-local` input value (see utils/utcTime.ts). */
   atInput: string
   maxAgeSecondsInput: string
@@ -67,12 +66,11 @@ export function useAvailabilityCalendar(params: {
 }): AvailabilityCalendarController {
   const { variableCode, atInput, maxAgeSecondsInput, onSelectAt } = params
 
-  // `context`/`scope` are new object literals every render even when their
-  // *content* is unchanged (see meteoReducer.ts's `resolveScope` and
-  // `selectedContextOf`) - memoizing on their JSON gives every callback
-  // below a reference that only actually changes when the content does.
-  const contextKey = params.context ? JSON.stringify(params.context) : null
-  const context = useMemo(() => params.context, [contextKey])
+  // `scope` is a new object literal every render even when its *content* is
+  // unchanged (see meteoReducer.ts's `resolveScope`) - memoizing on its JSON
+  // gives every callback below a reference that only actually changes when
+  // the content does. Every request below is keyed by `variableCode` and
+  // guarded, so a response for a previously selected variable is ignored.
   const scopeKey = JSON.stringify(params.scope)
   const scope = useMemo(() => params.scope, [scopeKey])
   // `'aoi-missing'` means "Area of interest" is the selected mode but there
@@ -126,7 +124,7 @@ export function useAvailabilityCalendar(params: {
 
   const [daily, dispatchDaily] = useFetchState<TimeBucketOut[]>([])
   const dailyGuard = useRef(createLatestRequestGuard()).current
-  const dailyReady = variableCode !== null && context !== null && scopeUsable
+  const dailyReady = variableCode !== null && scopeUsable
 
   const loadDaily = useCallback(() => {
     // Always bump the guard, whether or not a request actually follows -
@@ -135,7 +133,7 @@ export function useAvailabilityCalendar(params: {
     // fetched under the old scope can never repopulate the UI (see
     // `scopeUsable` above and its call sites in this file).
     const token = dailyGuard.start()
-    if (!variableCode || !context || !scopeUsable) {
+    if (!variableCode || !scopeUsable) {
       return undefined
     }
     const controller = new AbortController()
@@ -144,7 +142,7 @@ export function useAvailabilityCalendar(params: {
       {
         variableCode, granularity: 'day',
         start: utcMonthStartIso(visibleMonth), end: utcMonthEndIso(visibleMonth),
-        context, scope: scopeParam(scope),
+        scope: scopeParam(scope),
       },
       { signal: controller.signal },
     ).then((result) => {
@@ -158,7 +156,7 @@ export function useAvailabilityCalendar(params: {
       }
     })
     return controller
-  }, [variableCode, context, visibleMonth, scope, scopeUsable, dailyGuard, dispatchDaily])
+  }, [variableCode, visibleMonth, scope, scopeUsable, dailyGuard, dispatchDaily])
 
   useEffect(() => {
     const controller = loadDaily()
@@ -169,11 +167,11 @@ export function useAvailabilityCalendar(params: {
 
   const [hourly, dispatchHourly] = useFetchState<TimeBucketOut[]>([])
   const hourlyGuard = useRef(createLatestRequestGuard()).current
-  const hourlyReady = variableCode !== null && context !== null && selectedDay !== null && scopeUsable
+  const hourlyReady = variableCode !== null && selectedDay !== null && scopeUsable
 
   const loadHourly = useCallback(() => {
     const token = hourlyGuard.start()
-    if (!variableCode || !context || !selectedDay || !scopeUsable) {
+    if (!variableCode || !selectedDay || !scopeUsable) {
       return undefined
     }
     const controller = new AbortController()
@@ -182,7 +180,7 @@ export function useAvailabilityCalendar(params: {
       {
         variableCode, granularity: 'hour',
         start: utcDayStartIso(selectedDay), end: utcDayEndIso(selectedDay),
-        context, scope: scopeParam(scope),
+        scope: scopeParam(scope),
       },
       { signal: controller.signal },
     ).then((result) => {
@@ -196,7 +194,7 @@ export function useAvailabilityCalendar(params: {
       }
     })
     return controller
-  }, [variableCode, context, selectedDay, scope, scopeUsable, hourlyGuard, dispatchHourly])
+  }, [variableCode, selectedDay, scope, scopeUsable, hourlyGuard, dispatchHourly])
 
   useEffect(() => {
     const controller = loadHourly()
@@ -211,17 +209,17 @@ export function useAvailabilityCalendar(params: {
   const atIso = datetimeLocalToUtcIso(atInput)
   const maxAgeSeconds = Number(maxAgeSecondsInput)
   const hasValidMaxAge = maxAgeSecondsInput.trim() !== '' && Number.isFinite(maxAgeSeconds) && maxAgeSeconds >= 0
-  const instantReady = variableCode !== null && context !== null && atIso !== null && hasValidMaxAge && scopeUsable
+  const instantReady = variableCode !== null && atIso !== null && hasValidMaxAge && scopeUsable
 
   const loadInstant = useCallback(() => {
     const token = instantGuard.start()
-    if (!variableCode || !context || atIso === null || !hasValidMaxAge || !scopeUsable) {
+    if (!variableCode || atIso === null || !hasValidMaxAge || !scopeUsable) {
       return undefined
     }
     const controller = new AbortController()
     dispatchInstant({ type: 'loading' })
     void fetchInstantAvailability(
-      { variableCode, at: atIso, maxAgeSeconds, context, scope: scopeParam(scope) },
+      { variableCode, at: atIso, maxAgeSeconds, scope: scopeParam(scope) },
       { signal: controller.signal },
     ).then((result) => {
       if (!instantGuard.isCurrent(token)) {
@@ -234,7 +232,7 @@ export function useAvailabilityCalendar(params: {
       }
     })
     return controller
-  }, [variableCode, context, atIso, maxAgeSeconds, hasValidMaxAge, scope, scopeUsable, instantGuard, dispatchInstant])
+  }, [variableCode, atIso, maxAgeSeconds, hasValidMaxAge, scope, scopeUsable, instantGuard, dispatchInstant])
 
   useEffect(() => {
     const controller = loadInstant()

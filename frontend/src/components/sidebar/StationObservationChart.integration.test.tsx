@@ -7,10 +7,8 @@ import { StationObservationChart } from './StationObservationChart'
 
 afterEach(cleanup)
 
-const CONTEXT = { level_type: 103, level_value: 2000, level_type2: null, level_value2: null, timerange: [254, 0, 0] as [number, number, number] }
-
 function observation(pkid: number, observedAt: string, value: number): ObservationOut {
-  return { pkid, observed_at: observedAt, value, reliable: null, context: CONTEXT }
+  return { pkid, observed_at: observedAt, registered_at: null, value }
 }
 
 // Matches the component's own private layout constants.
@@ -26,14 +24,29 @@ function expectedX(iso: string, rangeStart: string, rangeEnd: string): number {
   return PADDING_LEFT + ((at - min) / (max - min)) * PLOT_WIDTH
 }
 
+describe('StationObservationChart: values are plotted as returned, never converted', () => {
+  it('labels the value axis and tooltips with the API unit and the original Celsius value', () => {
+    const loadedRange = { start: '2026-08-01T00:00:00Z', end: '2026-08-02T00:00:00Z' }
+    const { container } = render(
+      <StationObservationChart
+        observations={[observation(1, '2026-08-01T06:00:00Z', 32.2), observation(2, '2026-08-01T07:00:00Z', 30)]}
+        unit="°C"
+        loadedRange={loadedRange}
+      />,
+    )
+    expect(container.textContent).toContain('32.2')
+    expect(container.textContent).toContain('30 °C')
+    expect(container.querySelector('title')!.textContent).toContain('32.2 °C')
+  })
+})
+
 describe('StationObservationChart: X-axis domain is the requested/loaded range, not the observations\' own span', () => {
   it('positions a single observation proportionally within the full loaded range, not centred', () => {
     const loadedRange = { start: '2026-08-01T00:00:00Z', end: '2026-08-02T00:00:00Z' }
     const { container } = render(
       <StationObservationChart
         observations={[observation(1, '2026-08-01T06:00:00Z', 300)]}
-        variableCode="TESTVAR"
-        unitCode={null}
+        unit="°C"
         loadedRange={loadedRange}
       />,
     )
@@ -49,7 +62,7 @@ describe('StationObservationChart: X-axis domain is the requested/loaded range, 
       observation(3, '2026-08-01T12:10:00Z', 302),
     ]
     const { container } = render(
-      <StationObservationChart observations={clustered} variableCode="TESTVAR" unitCode={null} loadedRange={loadedRange} />,
+      <StationObservationChart observations={clustered} unit="°C" loadedRange={loadedRange} />,
     )
     const circles = [...container.querySelectorAll('circle')]
     expect(circles).toHaveLength(3)
@@ -74,8 +87,7 @@ describe('StationObservationChart: X-axis domain is the requested/loaded range, 
     const { container } = render(
       <StationObservationChart
         observations={[observation(1, '2026-08-01T12:00:00Z', 300)]}
-        variableCode="TESTVAR"
-        unitCode={null}
+        unit="°C"
         loadedRange={loadedRange}
       />,
     )

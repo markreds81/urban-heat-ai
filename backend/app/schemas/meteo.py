@@ -1,6 +1,10 @@
-"""Response models for the meteo read API. Values keep their original WMO
-units exactly as imported (see scripts/catalogs/README.md); this layer never
-converts or relabels them.
+"""Response models for the meteo read API, over the operational model
+``uhai.meteo_source -> meteo_network -> meteo_station -> meteo_observation``
+(see database/init/01-schema.sql).
+
+Values are returned exactly as stored: ``temperature`` is air temperature in
+degrees Celsius and ``humidity`` is relative humidity in percent, both
+already normalized at import. This layer never converts or relabels them.
 """
 from __future__ import annotations
 
@@ -12,112 +16,94 @@ from pydantic import BaseModel, Field
 from .common import GeoJSONFeatureCollection, PaginationMeta
 
 
-class UnitOut(BaseModel):
-    pkid: int
+class VariableOut(BaseModel):
+    """One entry of the small static catalog of operational quantities
+    (``temperature``, ``humidity``) - not a database table."""
     code: str
     name: str
-    wmo_uri: Optional[str] = None
-
-
-class VariableOut(BaseModel):
-    pkid: int
-    code: str
-    wmo_fxy: Optional[str] = None
-    name: Optional[str] = None
-    unit: Optional[UnitOut] = None
+    unit: str = Field(description="Unit symbol: '°C' for temperature, '%' for relative humidity")
 
 
 class VariablesOut(BaseModel):
     variables: list[VariableOut]
 
 
+class SourceRef(BaseModel):
+    """Data provider (``uhai.meteo_source``)."""
+    pkid: int
+    code: str
+    display_name: str
+
+
+class NetworkRef(BaseModel):
+    """Station network (``uhai.meteo_network``); ``code`` is unique only
+    within its source."""
+    pkid: int
+    code: str
+    display_name: str
+
+
 class StationProperties(BaseModel):
     pkid: int
-    source: str
-    network: str
-    code: Optional[str] = None
+    code: str = Field(description='Station identifier, unique within its network (not globally)')
     display_name: str
-    elevation: Optional[float] = Field(None, description="Station elevation in metres")
+    elevation: Optional[float] = Field(None, description='Station elevation in metres; null when unknown')
+    source: SourceRef
+    network: NetworkRef
 
 
 class StationFeatureCollection(GeoJSONFeatureCollection[StationProperties]):
     pagination: PaginationMeta
 
 
-class ObservationContext(BaseModel):
-    """Full MeteoHub measurement context: both vertical level pairs and the
-    3-element ``timerange`` indicator. See database/init/01-schema.sql.
-    Any field, and any individual element of ``timerange``, may legitimately
-    be ``null`` in the data (e.g. ``[254, null, 0]``); that is different from
-    a filter *omitting* the field, or from the whole ``timerange`` column
-    being SQL NULL (see app/filters.py).
-    """
-    level_type: Optional[int] = None
-    level_value: Optional[float] = None
-    level_type2: Optional[int] = None
-    level_value2: Optional[float] = None
-    timerange: Optional[tuple[Optional[int], Optional[int], Optional[int]]] = None
-
-
-class VariableRef(BaseModel):
-    pkid: int
-    code: str
-    name: Optional[str] = None
-    unit_code: Optional[str] = None
-    unit_name: Optional[str] = None
-
-
 class StationRef(BaseModel):
     pkid: int
+    code: str
     display_name: str
-    source: str
-    network: str
+    source: SourceRef
+    network: NetworkRef
 
 
 class ObservationOut(BaseModel):
     pkid: int
     observed_at: datetime
-    value: float
-    reliable: Optional[bool] = None
-    context: ObservationContext
+    registered_at: Optional[datetime] = Field(
+        None, description='When the source system registered the observation; null when not supplied. '
+                          'Never the UHAI ingestion time.')
+    value: float = Field(description="Value of the requested variable, in the variable's unit")
 
 
 class ObservationSeriesOut(BaseModel):
     station: StationRef
-    variable: VariableRef
+    variable: VariableOut
     start: datetime
     end: datetime
     pagination: PaginationMeta
     observations: list[ObservationOut]
 
 
-class AvailabilityContextOut(BaseModel):
-    context: ObservationContext
-    count: int
-    first_observed_at: datetime
-    last_observed_at: datetime
-
-
-class AvailabilityFilters(BaseModel):
-    station: Optional[int] = None
-    network: Optional[str] = None
-    bbox: Optional[tuple[float, float, float, float]] = None
-
-
-class AvailabilityOut(BaseModel):
-    variable: VariableRef
-    filters: AvailabilityFilters
-    contexts: list[AvailabilityContextOut]
-
-
 class AvailabilityScope(BaseModel):
     """Geographic/station scope actually applied to a request - echoed back
     so a client can never mistake a stale scope selection for the one that
-    produced these particular numbers (same reasoning as `LayerQueryMeta`
-    echoing the resolved context/at/max_age_seconds below)."""
+    produced these particular numbers. ``source``/``network`` are codes."""
     network: Optional[str] = None
     source: Optional[str] = None
     bbox: Optional[tuple[float, float, float, float]] = None
+
+
+class AvailabilityFilters(AvailabilityScope):
+    station: Optional[int] = None
+
+
+class AvailabilityOut(BaseModel):
+    """Overall extent of the requested variable: only observations whose
+    value for that variable is not NULL are counted. ``first_observed_at``/
+    ``last_observed_at`` are null when ``count`` is 0."""
+    variable: VariableOut
+    filters: AvailabilityFilters
+    count: int
+    first_observed_at: Optional[datetime] = None
+    last_observed_at: Optional[datetime] = None
 
 
 class TimeBucketOut(BaseModel):
@@ -134,8 +120,7 @@ class TimeBucketOut(BaseModel):
 
 
 class AvailabilityBucketsOut(BaseModel):
-    variable: VariableRef
-    context: ObservationContext
+    variable: VariableOut
     granularity: Literal['day', 'hour']
     start: datetime
     end: datetime
@@ -145,16 +130,14 @@ class AvailabilityBucketsOut(BaseModel):
 
 class InstantAvailabilityOut(BaseModel):
     """Companion to `LayerQueryMeta`/`/layers/observations`: the same
-    `at`/`max_age_seconds`/context/scope, but reporting *how many distinct
-    stations* would be selected, without fetching every feature. See
-    backend/README.md, "Instant availability summary" for the exact/window
-    distinction: `window_station_count` always includes every station
-    counted by `exact_station_count` (a match at exactly `at` is also inside
+    `at`/`max_age_seconds`/variable/scope, but reporting *how many distinct
+    stations* would be selected, without fetching every feature.
+    `window_station_count` always includes every station counted by
+    `exact_station_count` (a match at exactly `at` is also inside
     `[at - max_age_seconds, at]`)."""
-    variable: VariableRef
+    variable: VariableOut
     at: datetime
     max_age_seconds: float
-    context: ObservationContext
     scope: AvailabilityScope
     exact_station_count: int
     window_station_count: int
@@ -162,26 +145,26 @@ class InstantAvailabilityOut(BaseModel):
 
 class LayerFeatureProperties(BaseModel):
     station_pkid: int
+    station_code: str
     station_display_name: str
-    source: str
-    network: str
+    station_elevation: Optional[float] = Field(None, description='Station elevation in metres; null when unknown')
+    source: SourceRef
+    network: NetworkRef
     observation_pkid: int
     variable_code: str
-    variable_name: Optional[str] = None
+    variable_name: str
     value: float
-    unit_code: Optional[str] = None
-    unit_name: Optional[str] = None
+    unit: str
     observed_at: datetime
+    registered_at: Optional[datetime] = None
     age_seconds: float
-    reliable: Optional[bool] = None
-    context: ObservationContext
 
 
 class LayerQueryMeta(BaseModel):
-    variable: VariableRef
+    variable: VariableOut
     at: datetime
     max_age_seconds: float
-    context: ObservationContext
+    scope: AvailabilityScope
 
 
 class LayerFeatureCollection(GeoJSONFeatureCollection[LayerFeatureProperties]):

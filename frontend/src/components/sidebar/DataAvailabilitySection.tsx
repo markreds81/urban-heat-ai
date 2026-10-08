@@ -74,7 +74,7 @@ function MonthCalendar({ controller, scope }: DataAvailabilitySectionProps) {
       {dailyStatus === 'error' && <p className="status status--error">{dailyError}</p>}
       {dailyStatus === 'idle' && (
         <p className="hint">
-          {scope.kind === 'aoi-missing' ? AOI_MISSING_MESSAGE : 'Select a variable and context to see data availability.'}
+          {scope.kind === 'aoi-missing' ? AOI_MISSING_MESSAGE : 'Select a variable to see data availability.'}
         </p>
       )}
 
@@ -126,7 +126,7 @@ function HourGrid({ controller, scope }: DataAvailabilitySectionProps) {
       {hourlyStatus === 'error' && <p className="status status--error">{hourlyError}</p>}
       {hourlyStatus === 'idle' && (
         <p className="hint">
-          {scope.kind === 'aoi-missing' ? AOI_MISSING_MESSAGE : 'Select a variable and context to see data availability.'}
+          {scope.kind === 'aoi-missing' ? AOI_MISSING_MESSAGE : 'Select a variable to see data availability.'}
         </p>
       )}
       {hourlyStatus === 'loaded' && (
@@ -179,7 +179,7 @@ function InstantSummary({ controller, scope }: DataAvailabilitySectionProps) {
       <p className="hint">
         {scope.kind === 'aoi-missing'
           ? AOI_MISSING_MESSAGE
-          : 'Select a variable and context, and set a reference instant and tolerance, to compare exact vs. within-tolerance stations.'}
+          : 'Select a variable, and set a reference instant and tolerance, to compare exact vs. within-tolerance stations.'}
       </p>
     )
   }

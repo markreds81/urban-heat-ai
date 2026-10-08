@@ -1,79 +1,69 @@
 /**
  * Mirrors backend/app/schemas/meteo.py and schemas/common.py exactly.
  * These are observed station measurements: not LST, not a UHI indicator,
- * not AI output. Values stay in their original WMO unit (see
- * backend/README.md, "Units, values and reliability").
+ * not AI output. Values arrive already in their operational unit -
+ * temperature in °C, relative humidity in % - and are never converted here
+ * (see backend/README.md, "Units and values").
  */
 
-export interface UnitOut {
-  pkid: number
+/** One entry of the backend's static catalog of operational variables
+ * (currently `temperature` and `humidity`). */
+export interface VariableOut {
   code: string
   name: string
-  wmo_uri: string | null
-}
-
-export interface VariableOut {
-  pkid: number
-  code: string
-  wmo_fxy: string | null
-  name: string | null
-  unit: UnitOut | null
+  /** Unit symbol as returned by the backend: `°C` or `%`. */
+  unit: string
 }
 
 export interface VariablesOut {
   variables: VariableOut[]
 }
 
-/**
- * Full MeteoHub measurement context (both vertical level pairs and the
- * 3-element `timerange` indicator). Any field, and any individual element
- * of `timerange`, may legitimately be `null` — that is data, not a missing
- * value to hide. See database/init/30-meteo-context.sql and
- * backend/README.md, "Measurement context".
- */
-export interface ObservationContext {
-  level_type: number | null
-  level_value: number | null
-  level_type2: number | null
-  level_value2: number | null
-  timerange: [number | null, number | null, number | null] | null
-}
-
-export interface VariableRef {
+/** Data provider (`uhai.meteo_source`). */
+export interface SourceRef {
   pkid: number
   code: string
-  name: string | null
-  unit_code: string | null
-  unit_name: string | null
+  display_name: string
 }
 
-export interface AvailabilityContextOut {
-  context: ObservationContext
-  count: number
-  first_observed_at: string
-  last_observed_at: string
+/** Station network (`uhai.meteo_network`); `code` is unique only within its source. */
+export interface NetworkRef {
+  pkid: number
+  code: string
+  display_name: string
 }
 
-export interface AvailabilityFilters {
-  station: number | null
-  network: string | null
-  /** [minLon, minLat, maxLon, maxLat] in EPSG:4326, or `null` for no geographic scope. */
-  bbox: [number, number, number, number] | null
-}
-
-export interface AvailabilityOut {
-  variable: VariableRef
-  filters: AvailabilityFilters
-  contexts: AvailabilityContextOut[]
+export interface StationRef {
+  pkid: number
+  /** Unique within the station's network, not globally. */
+  code: string
+  display_name: string
+  source: SourceRef
+  network: NetworkRef
 }
 
 /** Station/geographic scope actually applied to a request - echoed back so
  * a client never attributes one request's numbers to a different,
- * currently-selected-but-not-yet-applied scope. */
+ * currently-selected-but-not-yet-applied scope. `network`/`source` are codes. */
 export interface AvailabilityScope {
   network: string | null
   source: string | null
+  /** [minLon, minLat, maxLon, maxLat] in EPSG:4326, or `null` for no geographic scope. */
   bbox: [number, number, number, number] | null
+}
+
+export interface AvailabilityFilters extends AvailabilityScope {
+  station: number | null
+}
+
+/** Overall extent of one variable: only observations where that variable's
+ * value is present are counted. The timestamps are `null` when `count` is 0. */
+export interface AvailabilityOut {
+  variable: VariableOut
+  filters: AvailabilityFilters
+  count: number
+  first_observed_at: string | null
+  last_observed_at: string | null
 }
 
 /**
@@ -92,8 +82,7 @@ export interface TimeBucketOut {
 }
 
 export interface AvailabilityBucketsOut {
-  variable: VariableRef
-  context: ObservationContext
+  variable: VariableOut
   granularity: 'day' | 'hour'
   start: string
   end: string
@@ -103,35 +92,29 @@ export interface AvailabilityBucketsOut {
 
 /**
  * Companion to `LayerQueryMeta`: how many distinct stations would be
- * selected by the same `at`/`max_age_seconds`/context/scope the layer
+ * selected by the same `at`/`max_age_seconds`/variable/scope the layer
  * would use, without fetching every feature. `window_station_count` always
  * includes every station counted by `exact_station_count` (a match at
  * exactly `at` is also inside `[at - max_age_seconds, at]`) - see
  * backend/README.md, "Temporal availability: buckets and instant summary".
  */
 export interface InstantAvailabilityOut {
-  variable: VariableRef
+  variable: VariableOut
   at: string
   max_age_seconds: number
-  context: ObservationContext
   scope: AvailabilityScope
   exact_station_count: number
   window_station_count: number
 }
 
-export interface StationRef {
-  pkid: number
-  display_name: string
-  source: string
-  network: string
-}
-
 export interface ObservationOut {
   pkid: number
   observed_at: string
+  /** When the source system registered the observation; `null` when not
+   * supplied by the source. Never the UHAI ingestion time. */
+  registered_at: string | null
+  /** Value of the requested variable, in that variable's unit; never null. */
   value: number
-  reliable: boolean | null
-  context: ObservationContext
 }
 
 export interface PaginationMeta {
@@ -143,7 +126,7 @@ export interface PaginationMeta {
 
 export interface ObservationSeriesOut {
   station: StationRef
-  variable: VariableRef
+  variable: VariableOut
   start: string
   end: string
   pagination: PaginationMeta
@@ -158,19 +141,20 @@ export interface GeoJSONPoint4326 {
 
 export interface LayerFeatureProperties {
   station_pkid: number
+  station_code: string
   station_display_name: string
-  source: string
-  network: string
+  /** Metres; `null` when unknown. */
+  station_elevation: number | null
+  source: SourceRef
+  network: NetworkRef
   observation_pkid: number
   variable_code: string
-  variable_name: string | null
+  variable_name: string
   value: number
-  unit_code: string | null
-  unit_name: string | null
+  unit: string
   observed_at: string
+  registered_at: string | null
   age_seconds: number
-  reliable: boolean | null
-  context: ObservationContext
 }
 
 export interface LayerFeature {
@@ -180,10 +164,10 @@ export interface LayerFeature {
 }
 
 export interface LayerQueryMeta {
-  variable: VariableRef
+  variable: VariableOut
   at: string
   max_age_seconds: number
-  context: ObservationContext
+  scope: AvailabilityScope
 }
 
 export interface LayerFeatureCollection {

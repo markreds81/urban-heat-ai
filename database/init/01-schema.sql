@@ -127,7 +127,7 @@ COMMENT ON COLUMN uhai.meteo_observation.observed_at IS 'Time the station observ
 COMMENT ON COLUMN uhai.meteo_observation.registered_at IS 'Time the source system registered the event, supplied by that source. NULL when unavailable; never the UHAI ingestion time';
 COMMENT ON COLUMN uhai.meteo_station.code IS 'Station identifier within its network; distinct from the human-readable display_name';
 
-CREATE TABLE staging.airqino (
+CREATE TABLE staging.meteo_airqino (
     station varchar,
     bucket_start_timestamp varchar,
     timezone varchar,
@@ -137,10 +137,10 @@ CREATE TABLE staging.airqino (
     longitude varchar,
     loaded int4 NOT NULL DEFAULT 0
 );
-COMMENT ON COLUMN staging.airqino.loaded IS 'Successful processing count; import selects only zero. Invalid rows remain zero.';
+COMMENT ON COLUMN staging.meteo_airqino.loaded IS 'Successful processing count; import selects only zero. Invalid rows remain zero.';
 
 -- Install the function only. This file never invokes it.
--- Source table spelling is intentional: the manually loaded table is staging.airqino.
+-- Source table: the manually loaded raw table is staging.meteo_airqino.
 -- Raw measurements are preserved; only loaded is updated after successful processing.
 CREATE OR REPLACE FUNCTION staging.import_airqino(
     p_temperature_unit text,
@@ -202,7 +202,7 @@ BEGIN
     duplicates_skipped := 0;
 
     -- Stable source snapshot and serialized operational writes for idempotence.
-    LOCK TABLE staging.airqino IN SHARE ROW EXCLUSIVE MODE;
+    LOCK TABLE staging.meteo_airqino IN SHARE ROW EXCLUSIVE MODE;
     LOCK TABLE uhai.meteo_source, uhai.meteo_network, uhai.meteo_station,
         uhai.meteo_observation IN SHARE ROW EXCLUSIVE MODE;
     INSERT INTO uhai.meteo_source(code,display_name) VALUES ('CNR','CNR')
@@ -214,7 +214,7 @@ BEGIN
         WHERE fk_meteo_source=provider_pkid AND code='AQ';
     FOR raw IN
         SELECT ctid AS row_id, station, bucket_start_timestamp, timezone, extt, rh, latitude, longitude
-        FROM staging.airqino WHERE loaded = 0 ORDER BY ctid
+        FROM staging.meteo_airqino WHERE loaded = 0 ORDER BY ctid
     LOOP
         rows_read := rows_read + 1;
         previous_stations := stations_inserted;
@@ -313,7 +313,7 @@ BEGIN
                 GET DIAGNOSTICS affected = ROW_COUNT;
                 observations_inserted := observations_inserted + affected;
             END IF;
-            UPDATE staging.airqino SET loaded = loaded + 1 WHERE ctid = raw.row_id;
+            UPDATE staging.meteo_airqino SET loaded = loaded + 1 WHERE ctid = raw.row_id;
         EXCEPTION WHEN data_exception OR raise_exception THEN
             -- PL/pgSQL variables do not roll back with the per-row writes.
             stations_inserted := previous_stations;
@@ -326,7 +326,7 @@ BEGIN
 END;
 $$;
 COMMENT ON FUNCTION staging.import_airqino(text,text,boolean) IS
-    'Explicit manual AirQuino promotion from staging.airqino. Provider CNR/network AQ (AirQino); verified units and observation-time semantics required. Never invoked by initialization.';
+    'Explicit manual AirQuino promotion from staging.meteo_airqino. Provider CNR/network AQ (AirQino); verified units and observation-time semantics required. Never invoked by initialization.';
 
 -- Only instantaneous air temperature / relative humidity at 2 m are supported.
 CREATE OR REPLACE FUNCTION staging.import_sir()
@@ -357,7 +357,7 @@ BEGIN
         ON CONFLICT(code) DO NOTHING;
     SELECT pkid INTO STRICT provider_id FROM uhai.meteo_source WHERE code='MH';
     INSERT INTO uhai.meteo_network(fk_meteo_source,code,display_name)
-        VALUES(provider_id,'SIR','SIR TToscana') ON CONFLICT(fk_meteo_source,code) DO NOTHING;
+        VALUES(provider_id,'SIR','SIR Toscana') ON CONFLICT(fk_meteo_source,code) DO NOTHING;
     SELECT pkid INTO STRICT network_id FROM uhai.meteo_network
         WHERE fk_meteo_source=provider_id AND code='SIR';
     FOR raw IN

@@ -12,7 +12,9 @@ import { useGeolocation } from '../../hooks/useGeolocation'
 import { useMapSelection } from '../../hooks/useMapSelection'
 import { useMeteoLayer } from '../../hooks/useMeteoLayer'
 import { createFakeMapContext, fakeStationFeature, type FakeMapContext } from '../../testSupport/fakeMapContext'
-import type { AvailabilityOut, InstantAvailabilityOut, LayerFeatureCollection, VariablesOut } from '../../types/meteo'
+import type {
+  AvailabilityOut, InstantAvailabilityOut, LayerFeatureCollection, LayerFeatureProperties, VariablesOut,
+} from '../../types/meteo'
 import type { ApiResult, LayerQuery } from '../../api/meteoClient'
 import { Sidebar, type SidebarTabId } from './Sidebar'
 
@@ -34,57 +36,71 @@ import {
   fetchStationObservations, fetchVariables,
 } from '../../api/meteoClient'
 
-const VARIABLES: VariablesOut = {
-  variables: [
-    { pkid: 1, code: 'B12101', wmo_fxy: '012101', name: 'Temperature/air temperature', unit: { pkid: 1, code: 'K', name: 'kelvin', wmo_uri: null } },
-  ],
-}
+const TEMPERATURE = { code: 'temperature', name: 'Air temperature', unit: '°C' }
+const HUMIDITY = { code: 'humidity', name: 'Relative humidity', unit: '%' }
+const VARIABLE_BY_CODE: Record<string, typeof TEMPERATURE> = { temperature: TEMPERATURE, humidity: HUMIDITY }
 
-const CONTEXT = { level_type: 103, level_value: 2000, level_type2: null, level_value2: null, timerange: [254, 0, 0] as [number, number, number] }
+const VARIABLES: VariablesOut = { variables: [TEMPERATURE, HUMIDITY] }
+
+const SOURCE = { pkid: 6, code: 'MH', display_name: 'MeteoHub' }
+const NETWORK = { pkid: 6, code: 'SIR', display_name: 'SIR Toscana' }
 
 const AVAILABILITY: AvailabilityOut = {
-  variable: { pkid: 1, code: 'B12101', name: 'Temperature/air temperature', unit_code: 'K', unit_name: 'kelvin' },
-  filters: { station: null, network: null, bbox: null },
-  contexts: [{ context: CONTEXT, count: 10, first_observed_at: '2026-08-01T00:00:00Z', last_observed_at: '2026-08-07T23:55:00Z' }],
+  variable: TEMPERATURE,
+  filters: { station: null, network: null, source: null, bbox: null },
+  count: 10,
+  first_observed_at: '2026-08-01T00:00:00Z',
+  last_observed_at: '2026-08-07T23:55:00Z',
+}
+
+function availabilityFor(code: string, lastObservedAt = '2026-08-07T23:55:00Z', count = 10): AvailabilityOut {
+  return { ...AVAILABILITY, variable: VARIABLE_BY_CODE[code]!, count, last_observed_at: lastObservedAt }
 }
 
 // Echoes the actual request back into `meta`, like the real backend does -
-// a canned max_age_seconds/at/context regardless of what was asked for
+// a canned max_age_seconds/at/variable regardless of what was asked for
 // would make hasUnappliedChanges compare against the wrong baseline.
 function layerCollection(features: LayerFeatureCollection['features'], query: LayerQuery): LayerFeatureCollection {
   return {
     type: 'FeatureCollection',
     features,
     meta: {
-      variable: AVAILABILITY.variable,
+      variable: VARIABLE_BY_CODE[query.variableCode]!,
       at: query.at,
       max_age_seconds: query.maxAgeSeconds,
-      context: query.context,
+      scope: { network: null, source: null, bbox: query.scope?.bbox ?? null },
     },
   }
 }
 
-function stationFeature(pkid: number, name: string, value: number) {
+function stationFeature(pkid: number, name: string, value: number, overrides: Partial<LayerFeatureProperties> = {}) {
   return {
     type: 'Feature' as const,
     geometry: { type: 'Point' as const, coordinates: [11 + pkid, 43] as [number, number] },
     properties: {
       station_pkid: pkid,
+      station_code: `SIR-${pkid}`,
       station_display_name: name,
-      source: 'meteohub',
-      network: 'sir-toscana',
+      station_elevation: null,
+      source: SOURCE,
+      network: NETWORK,
       observation_pkid: pkid * 100,
-      variable_code: 'B12101',
-      variable_name: 'Temperature/air temperature',
+      variable_code: 'temperature',
+      variable_name: 'Air temperature',
       value,
-      unit_code: 'K',
-      unit_name: 'kelvin',
+      unit: '°C',
       observed_at: '2026-08-07T23:55:00Z',
+      registered_at: null,
       age_seconds: 0,
-      reliable: null,
-      context: CONTEXT,
+      ...overrides,
     },
   }
+}
+
+const STATION_REF = { pkid: 1, code: 'SIR-1', display_name: 'Station A', source: SOURCE, network: NETWORK }
+
+function observation(pkid: number, observedAt: string, value: number) {
+  return { pkid, observed_at: observedAt, registered_at: null, value }
 }
 
 function Harness({ fake }: { fake: FakeMapContext }) {
@@ -128,8 +144,8 @@ function renderHarness() {
 
 async function waitForReadyToLoad() {
   await waitFor(() => expect(screen.getByLabelText('Max age tolerance')).toBeInTheDocument())
-  // canLoadLayer also requires a tolerance; the variable/context auto-select
-  // from the single-context fixture above, but the tolerance never does.
+  // The tolerance defaults to '15 min'; switching to 'exact' gives the tests
+  // below a known value that differs from the default.
   fireEvent.change(screen.getByLabelText('Max age tolerance'), { target: { value: 'exact' } })
   await waitFor(() => expect(screen.getByRole('button', { name: /load layer/i })).toBeEnabled())
 }
@@ -198,7 +214,7 @@ function armBuckets({ day, hour }: { day?: RawBucket[]; hour?: RawBucket[] }) {
   vi.mocked(fetchAvailabilityBuckets).mockImplementation(async (query) => ({
     ok: true,
     data: {
-      variable: AVAILABILITY.variable, context: query.context, granularity: query.granularity,
+      variable: VARIABLE_BY_CODE[query.variableCode]!, granularity: query.granularity,
       start: query.start, end: query.end,
       scope: { network: null, source: null, bbox: query.scope?.bbox ?? null },
       buckets: query.granularity === 'day' ? (day ?? []) : (hour ?? []),
@@ -208,7 +224,7 @@ function armBuckets({ day, hour }: { day?: RawBucket[]; hour?: RawBucket[] }) {
 
 async function loadStationA(fake: FakeMapContext) {
   await waitForReadyToLoad()
-  mockLayerResponse([stationFeature(1, 'Station A', 300)])
+  mockLayerResponse([stationFeature(1, 'Station A', 30)])
   fireEvent.click(screen.getByRole('button', { name: /load layer/i }))
   await waitFor(() => expect(screen.getByText(/1 station shown/i)).toBeInTheDocument())
   selectStationByClick(fake, 1)
@@ -217,7 +233,7 @@ async function loadStationA(fake: FakeMapContext) {
 
 beforeEach(() => {
   vi.mocked(fetchVariables).mockResolvedValue({ ok: true, data: VARIABLES })
-  vi.mocked(fetchAvailability).mockResolvedValue({ ok: true, data: AVAILABILITY })
+  vi.mocked(fetchAvailability).mockImplementation(async (code) => ({ ok: true, data: availabilityFor(code) }))
   mockLayerResponse([])
   // Default "no data" responses for the Data availability section - tests
   // that exercise the calendar/hour grid/instant summary specifically
@@ -225,7 +241,7 @@ beforeEach(() => {
   vi.mocked(fetchAvailabilityBuckets).mockImplementation(async (query) => ({
     ok: true,
     data: {
-      variable: AVAILABILITY.variable, context: query.context, granularity: query.granularity,
+      variable: VARIABLE_BY_CODE[query.variableCode]!, granularity: query.granularity,
       start: query.start, end: query.end,
       scope: { network: null, source: null, bbox: query.scope?.bbox ?? null },
       buckets: [],
@@ -234,7 +250,7 @@ beforeEach(() => {
   vi.mocked(fetchInstantAvailability).mockImplementation(async (query) => ({
     ok: true,
     data: {
-      variable: AVAILABILITY.variable, at: query.at, max_age_seconds: query.maxAgeSeconds, context: query.context,
+      variable: VARIABLE_BY_CODE[query.variableCode]!, at: query.at, max_age_seconds: query.maxAgeSeconds,
       scope: { network: null, source: null, bbox: query.scope?.bbox ?? null },
       exact_station_count: 0, window_station_count: 0,
     },
@@ -295,7 +311,7 @@ describe('station selection: close then reselect the same station reopens Detail
   it('reopens the same station on a second click after Close', async () => {
     const fake = renderHarness()
     await waitForReadyToLoad()
-    mockLayerResponse([stationFeature(7, 'Firenze', 300)])
+    mockLayerResponse([stationFeature(7, 'Firenze', 30)])
     fireEvent.click(screen.getByRole('button', { name: /load layer/i }))
     await waitFor(() => expect(screen.getByText(/1 station shown/i)).toBeInTheDocument())
 
@@ -342,7 +358,7 @@ describe('multiple elements under the same click', () => {
   it('shows a chooser and lets the user pick which one to inspect', async () => {
     const fake = renderHarness()
     await waitForReadyToLoad()
-    mockLayerResponse([stationFeature(7, 'Firenze', 300)])
+    mockLayerResponse([stationFeature(7, 'Firenze', 30)])
     fireEvent.click(screen.getByRole('button', { name: /load layer/i }))
     await waitFor(() => expect(screen.getByText(/1 station shown/i)).toBeInTheDocument())
 
@@ -366,10 +382,10 @@ describe('legend after a failed refresh', () => {
   it('keeps describing the previously loaded layer, with an error and a stale notice', async () => {
     renderHarness()
     await waitForReadyToLoad()
-    mockLayerResponse([stationFeature(1, 'Station A', 300), stationFeature(2, 'Station B', 310)])
+    mockLayerResponse([stationFeature(1, 'Station A', 30), stationFeature(2, 'Station B', 31)])
     fireEvent.click(screen.getByRole('button', { name: /load layer/i }))
     await waitFor(() => expect(screen.getByText(/2 stations shown/i)).toBeInTheDocument())
-    expect(screen.getByText(/Displayed: Temperature\/air temperature/)).toBeInTheDocument()
+    expect(screen.getByText(/Displayed: Air temperature/)).toBeInTheDocument()
 
     vi.mocked(fetchLayerObservations).mockResolvedValue({
       ok: false,
@@ -381,7 +397,7 @@ describe('legend after a failed refresh', () => {
     expect(screen.getByText(/still shows the previous selection/i)).toBeInTheDocument()
     // The legend keeps describing what actually loaded (2 stations' range),
     // not an empty/blank state from the failed attempt.
-    expect(screen.getByText(/Displayed: Temperature\/air temperature/)).toBeInTheDocument()
+    expect(screen.getByText(/Displayed: Air temperature/)).toBeInTheDocument()
   })
 })
 
@@ -398,6 +414,16 @@ describe('"Changes not applied" indicator', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /refresh layer/i }))
     await waitFor(() => expect(screen.queryByText('Changes not applied')).not.toBeInTheDocument())
+  })
+})
+
+describe('default tolerance', () => {
+  it('proposes the 15 min preset and allows loading without touching it', async () => {
+    renderHarness()
+    await waitFor(() => expect(screen.getByLabelText('Max age tolerance')).toBeInTheDocument())
+    expect((screen.getByLabelText('Max age tolerance') as HTMLSelectElement).value).toBe('15m')
+    expect(screen.queryByLabelText('Custom tolerance (seconds)')).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('button', { name: /load layer/i })).toBeEnabled())
   })
 })
 
@@ -464,7 +490,7 @@ describe('current selection during an in-flight refresh', () => {
 
     fireEvent.click(screen.getByRole('tab', { name: 'Explore' }))
     await waitForReadyToLoad()
-    mockLayerResponse([stationFeature(1, 'Station A', 300)])
+    mockLayerResponse([stationFeature(1, 'Station A', 30)])
     fireEvent.click(screen.getByRole('button', { name: /load layer/i }))
     await waitFor(() => expect(screen.getByText(/1 station shown/i)).toBeInTheDocument())
 
@@ -483,7 +509,7 @@ describe('current selection during an in-flight refresh', () => {
 
     // The response does not include station 1 at all.
     await act(async () => {
-      pending.resolveWith([stationFeature(2, 'Station B', 310)])
+      pending.resolveWith([stationFeature(2, 'Station B', 31)])
     })
     await waitFor(() => expect(screen.getByText(/1 station shown/i)).toBeInTheDocument())
     expect(screen.getByRole('heading', { name: 'Area of Interest detail' })).toBeInTheDocument()
@@ -492,7 +518,7 @@ describe('current selection during an in-flight refresh', () => {
   it('keeps a newly selected station if it is present in the response', async () => {
     const fake = renderHarness()
     await waitForReadyToLoad()
-    mockLayerResponse([stationFeature(1, 'Station A', 300)])
+    mockLayerResponse([stationFeature(1, 'Station A', 30)])
     fireEvent.click(screen.getByRole('button', { name: /load layer/i }))
     await waitFor(() => expect(screen.getByText(/1 station shown/i)).toBeInTheDocument())
 
@@ -511,7 +537,7 @@ describe('current selection during an in-flight refresh', () => {
     // (the selection captured when the request started) would wrongly
     // clear B, which *is* in this response.
     await act(async () => {
-      pending.resolveWith([stationFeature(2, 'Station B', 310)])
+      pending.resolveWith([stationFeature(2, 'Station B', 31)])
     })
     await waitFor(() => expect(screen.getByText(/1 station shown/i)).toBeInTheDocument())
     expect(screen.getByText(/Station B/)).toBeInTheDocument()
@@ -520,7 +546,7 @@ describe('current selection during an in-flight refresh', () => {
   it('closes the detail when the currently selected station is not in the response', async () => {
     const fake = renderHarness()
     await waitForReadyToLoad()
-    mockLayerResponse([stationFeature(1, 'Station A', 300)])
+    mockLayerResponse([stationFeature(1, 'Station A', 30)])
     fireEvent.click(screen.getByRole('button', { name: /load layer/i }))
     await waitFor(() => expect(screen.getByText(/1 station shown/i)).toBeInTheDocument())
 
@@ -535,7 +561,7 @@ describe('current selection during an in-flight refresh', () => {
     // Selection is left untouched while waiting; the response simply no
     // longer includes station A.
     await act(async () => {
-      pending.resolveWith([stationFeature(2, 'Station B', 310)])
+      pending.resolveWith([stationFeature(2, 'Station B', 31)])
     })
     await waitFor(() => expect(screen.getByText('Nothing selected')).toBeInTheDocument())
   })
@@ -543,7 +569,7 @@ describe('current selection during an in-flight refresh', () => {
   it('does not reopen a detail the user closed manually while the request was in flight', async () => {
     const fake = renderHarness()
     await waitForReadyToLoad()
-    mockLayerResponse([stationFeature(1, 'Station A', 300)])
+    mockLayerResponse([stationFeature(1, 'Station A', 30)])
     fireEvent.click(screen.getByRole('button', { name: /load layer/i }))
     await waitFor(() => expect(screen.getByText(/1 station shown/i)).toBeInTheDocument())
 
@@ -561,7 +587,7 @@ describe('current selection during an in-flight refresh', () => {
     // Station A is still present in the response - the fix must not use
     // its presence as a reason to reopen a detail the user closed.
     await act(async () => {
-      pending.resolveWith([stationFeature(1, 'Station A', 300)])
+      pending.resolveWith([stationFeature(1, 'Station A', 30)])
     })
     await waitFor(() => expect(screen.getByText(/1 station shown/i)).toBeInTheDocument())
     expect(screen.getByText('Nothing selected')).toBeInTheDocument()
@@ -640,10 +666,10 @@ describe('Data availability: independence from the applied layer', () => {
   it('updates the calendar/instant summary for an in-preparation variable change without touching the applied legend', async () => {
     renderHarness()
     await waitForReadyToLoad()
-    mockLayerResponse([stationFeature(1, 'Station A', 300)])
+    mockLayerResponse([stationFeature(1, 'Station A', 30)])
     fireEvent.click(screen.getByRole('button', { name: /load layer/i }))
     await waitFor(() => expect(screen.getByText(/1 station shown/i)).toBeInTheDocument())
-    expect(screen.getByText(/Displayed: Temperature\/air temperature/)).toBeInTheDocument()
+    expect(screen.getByText(/Displayed: Air temperature/)).toBeInTheDocument()
 
     vi.mocked(fetchInstantAvailability).mockClear()
     fireEvent.change(screen.getByLabelText('Reference instant (UTC)'), { target: { value: '2026-08-02T09:30' } })
@@ -653,7 +679,7 @@ describe('Data availability: independence from the applied layer', () => {
     // ...but the already-applied layer/legend must be completely unaffected
     // by an in-preparation change that was never loaded.
     expect(screen.getByText(/1 station shown/i)).toBeInTheDocument()
-    expect(screen.getByText(/Displayed: Temperature\/air temperature/)).toBeInTheDocument()
+    expect(screen.getByText(/Displayed: Air temperature/)).toBeInTheDocument()
     expect(screen.getByText('Changes not applied')).toBeInTheDocument()
   })
 })
@@ -673,7 +699,7 @@ describe('Data availability: instant summary correctness', () => {
               ok: true,
               data: {
                 variable: AVAILABILITY.variable, at: query.at, max_age_seconds: query.maxAgeSeconds,
-                context: query.context, scope: { network: null, source: null, bbox: null },
+                scope: { network: null, source: null, bbox: null },
                 exact_station_count: n, window_station_count: n,
               },
             }),
@@ -733,7 +759,7 @@ describe('Geographic scope', () => {
     drawAoi(fake)
     fireEvent.click(screen.getByRole('tab', { name: 'Explore' }))
     await waitForReadyToLoad()
-    mockLayerResponse([stationFeature(1, 'Station A', 300)])
+    mockLayerResponse([stationFeature(1, 'Station A', 30)])
     fireEvent.click(screen.getByRole('button', { name: /load layer/i }))
     await waitFor(() => expect(screen.getByText(/1 station shown/i)).toBeInTheDocument())
     const appliedScope = () => screen.getByText('Displayed geographic scope').closest('.property')!.querySelector('.property__value')!.textContent
@@ -752,7 +778,7 @@ describe('Geographic scope', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Explore' }))
     await waitForReadyToLoad()
     fireEvent.click(screen.getByRole('radio', { name: /area of interest/i }))
-    mockLayerResponse([stationFeature(1, 'Station A', 300)])
+    mockLayerResponse([stationFeature(1, 'Station A', 30)])
     fireEvent.click(screen.getByRole('button', { name: /load layer/i }))
     await waitFor(() => expect(screen.getByText(/1 station shown/i)).toBeInTheDocument())
     expect(screen.queryByText('Changes not applied')).not.toBeInTheDocument()
@@ -778,12 +804,12 @@ describe('Station observation history (Details)', () => {
         return {
           ok: true,
           data: {
-            station: { pkid, display_name: 'Station A', source: 'meteohub', network: 'sir-toscana' },
+            station: { ...STATION_REF, pkid },
             variable: AVAILABILITY.variable, start: query.start, end: query.end,
             pagination: { limit: 2, offset: 0, returned: 2, has_more: true },
             observations: [
-              { pkid: 1, observed_at: '2026-08-07T00:00:00Z', value: 300, reliable: null, context: CONTEXT },
-              { pkid: 2, observed_at: '2026-08-07T01:00:00Z', value: 301, reliable: null, context: CONTEXT },
+              observation(1, '2026-08-07T00:00:00Z', 30),
+              observation(2, '2026-08-07T01:00:00Z', 31),
             ],
           },
         }
@@ -791,10 +817,10 @@ describe('Station observation history (Details)', () => {
       return {
         ok: true,
         data: {
-          station: { pkid, display_name: 'Station A', source: 'meteohub', network: 'sir-toscana' },
+          station: { ...STATION_REF, pkid },
           variable: AVAILABILITY.variable, start: query.start, end: query.end,
           pagination: { limit: 2, offset: 2, returned: 1, has_more: false },
-          observations: [{ pkid: 3, observed_at: '2026-08-07T02:00:00Z', value: 302, reliable: null, context: CONTEXT }],
+          observations: [observation(3, '2026-08-07T02:00:00Z', 32)],
         },
       }
     })
@@ -812,12 +838,10 @@ describe('Station observation history (Details)', () => {
     vi.mocked(fetchStationObservations).mockImplementation(async (pkid, query) => ({
       ok: true,
       data: {
-        station: { pkid, display_name: 'Station A', source: 'meteohub', network: 'sir-toscana' },
+        station: { ...STATION_REF, pkid },
         variable: AVAILABILITY.variable, start: query.start, end: query.end,
         pagination: { limit: 2001, offset: 0, returned: 2001, has_more: true },
-        observations: Array.from({ length: 2001 }, (_, index) => ({
-          pkid: index, observed_at: '2026-08-07T00:00:00Z', value: 300, reliable: null, context: CONTEXT,
-        })),
+        observations: Array.from({ length: 2001 }, (_, index) => observation(index, '2026-08-07T00:00:00Z', 30)),
       },
     }))
 
@@ -826,29 +850,32 @@ describe('Station observation history (Details)', () => {
     expect(screen.queryByRole('img', { name: /scatter of/i })).not.toBeInTheDocument()
   })
 
-  it('converts a B12101 Kelvin value to Celsius for display without altering the underlying data', async () => {
+  it('shows a Celsius value exactly as returned (32.2 °C), with no Kelvin conversion', async () => {
     const fake = renderHarness()
     await loadStationA(fake)
 
     vi.mocked(fetchStationObservations).mockResolvedValue({
       ok: true,
       data: {
-        station: { pkid: 1, display_name: 'Station A', source: 'meteohub', network: 'sir-toscana' },
+        station: STATION_REF,
         variable: AVAILABILITY.variable, start: '2026-08-06T00:00:00Z', end: '2026-08-07T00:00:00Z',
         pagination: { limit: 500, offset: 0, returned: 1, has_more: false },
-        observations: [{ pkid: 1, observed_at: '2026-08-06T12:00:00Z', value: 300, reliable: null, context: CONTEXT }],
+        observations: [observation(1, '2026-08-06T12:00:00Z', 32.2)],
       },
     })
 
     fireEvent.click(screen.getByRole('button', { name: /load series/i }))
     fireEvent.click(await screen.findByText('Show as a table'))
-    expect((await screen.findAllByText(/26\.85\s*°C/)).length).toBeGreaterThan(0)
+    const table = screen.getByRole('table')
+    expect(within(table).getByText('32.2 °C')).toBeInTheDocument()
+    expect(within(table).getByText('Not available')).toBeInTheDocument() // registered_at: null
+    expect(screen.queryByText(/-240\.95|305\.35/)).not.toBeInTheDocument()
   })
 
   it('resets the range/results when a different station is selected', async () => {
     const fake = renderHarness()
     await waitForReadyToLoad()
-    mockLayerResponse([stationFeature(1, 'Station A', 300), stationFeature(2, 'Station B', 310)])
+    mockLayerResponse([stationFeature(1, 'Station A', 30), stationFeature(2, 'Station B', 31)])
     fireEvent.click(screen.getByRole('button', { name: /load layer/i }))
     await waitFor(() => expect(screen.getByText(/2 stations shown/i)).toBeInTheDocument())
 
@@ -857,10 +884,10 @@ describe('Station observation history (Details)', () => {
     vi.mocked(fetchStationObservations).mockResolvedValue({
       ok: true,
       data: {
-        station: { pkid: 1, display_name: 'Station A', source: 'meteohub', network: 'sir-toscana' },
+        station: STATION_REF,
         variable: AVAILABILITY.variable, start: '2026-08-06T00:00:00Z', end: '2026-08-07T00:00:00Z',
         pagination: { limit: 500, offset: 0, returned: 1, has_more: false },
-        observations: [{ pkid: 1, observed_at: '2026-08-06T12:00:00Z', value: 300, reliable: null, context: CONTEXT }],
+        observations: [observation(1, '2026-08-06T12:00:00Z', 30)],
       },
     })
     fireEvent.click(screen.getByRole('button', { name: /load series/i }))
@@ -887,10 +914,10 @@ describe('Station observation history (Details)', () => {
     vi.mocked(fetchStationObservations).mockResolvedValue({
       ok: true,
       data: {
-        station: { pkid: 1, display_name: 'Station A', source: 'meteohub', network: 'sir-toscana' },
+        station: STATION_REF,
         variable: AVAILABILITY.variable, start: '2026-08-06T00:00:00Z', end: '2026-08-07T00:00:00Z',
         pagination: { limit: 500, offset: 0, returned: 1, has_more: false },
-        observations: [{ pkid: 1, observed_at: '2026-08-06T12:00:00Z', value: 300, reliable: null, context: CONTEXT }],
+        observations: [observation(1, '2026-08-06T12:00:00Z', 30)],
       },
     })
     fireEvent.click(screen.getByRole('button', { name: /load series/i }))
@@ -955,7 +982,7 @@ describe('Geographic scope: AOI deletion never silently falls back to the whole 
       resolveInstant({
         ok: true,
         data: {
-          variable: AVAILABILITY.variable, at: capturedAt, max_age_seconds: 0, context: CONTEXT,
+          variable: AVAILABILITY.variable, at: capturedAt, max_age_seconds: 0,
           scope: { network: null, source: null, bbox: [11, 43, 12, 44] },
           exact_station_count: 42, window_station_count: 42,
         },
@@ -1008,8 +1035,8 @@ describe('Geographic scope: AOI deletion never silently falls back to the whole 
 })
 
 
-describe('Measurement contexts when the AOI is missing', () => {
-  it.each([false, true])('clears contexts after deletion (request pending: %s) and restores them', async (pending) => {
+describe('Data extent when the AOI is missing', () => {
+  it.each([false, true])('clears the extent after deletion (request pending: %s) and restores it', async (pending) => {
     const fake = renderHarness()
     drawAoi(fake)
     fireEvent.click(screen.getByRole('tab', { name: 'Explore' }))
@@ -1025,23 +1052,20 @@ describe('Measurement contexts when the AOI is missing', () => {
     }
     fireEvent.click(screen.getByRole('radio', { name: /area of interest/i }))
     if (pending) {
-      expect(screen.getByText('Loading measurement contexts…')).toBeInTheDocument()
+      expect(screen.getByText('Loading data extent…')).toBeInTheDocument()
     } else {
-      await screen.findByRole('option', { name: /10 obs\./ })
-      fireEvent.click(screen.getByRole('button', { name: 'Show context details' }))
-      expect(screen.getByText(/Available 2026/)).toBeInTheDocument()
+      await screen.findByText(/10 observations with a value/)
     }
     vi.mocked(fetchAvailability).mockClear()
     fireEvent.click(screen.getByRole('button', { name: /delete aoi/i }))
     expect(fetchAvailability).not.toHaveBeenCalled()
-    expect(screen.queryByText('Loading measurement contexts…')).not.toBeInTheDocument()
-    expect(screen.queryByLabelText('Measurement context')).not.toBeInTheDocument()
-    expect(screen.queryByText(/Available 2026/)).not.toBeInTheDocument()
-    expect(screen.getByText(/Draw an Area of Interest or select Entire network to see measurement contexts/)).toBeInTheDocument()
+    expect(screen.queryByText('Loading data extent…')).not.toBeInTheDocument()
+    expect(screen.queryByText(/observations with a value/)).not.toBeInTheDocument()
+    expect(screen.getByText(/Draw an Area of Interest or select Entire network to see data availability/)).toBeInTheDocument()
     if (pending) {
       expect(signal?.aborted).toBe(true)
       await act(async () => resolveAvailability({ ok: true, data: AVAILABILITY }))
-      expect(screen.queryByLabelText('Measurement context')).not.toBeInTheDocument()
+      expect(screen.queryByText(/observations with a value/)).not.toBeInTheDocument()
     }
 
     if (pending) {
@@ -1050,8 +1074,121 @@ describe('Measurement contexts when the AOI is missing', () => {
       drawAoi(fake)
       fireEvent.click(screen.getByRole('tab', { name: 'Explore' }))
     }
-    await screen.findByRole('option', { name: /10 obs\./ })
+    await screen.findByText(/10 observations with a value/)
     expect(screen.getByRole('button', { name: /load layer/i })).toBeEnabled()
     expect(fetchLayerObservations).not.toHaveBeenCalled()
+  })
+})
+
+describe('Variable selection: temperature and humidity', () => {
+  it('offers the backend catalog with units, and requests the selected variable everywhere', async () => {
+    renderHarness()
+    await waitForReadyToLoad()
+
+    const select = screen.getByLabelText('Variable') as HTMLSelectElement
+    expect(within(select).getByRole('option', { name: 'Air temperature (°C)' })).toBeInTheDocument()
+    expect(within(select).getByRole('option', { name: 'Relative humidity (%)' })).toBeInTheDocument()
+    expect(select.value).toBe('temperature')
+    // With the default tolerance the layer is loadable before temperature's
+    // buckets are requested; let that request happen before clearing.
+    await waitFor(() => expect(fetchAvailabilityBuckets).toHaveBeenCalled())
+
+    vi.mocked(fetchAvailabilityBuckets).mockClear()
+    vi.mocked(fetchInstantAvailability).mockClear()
+    fireEvent.change(select, { target: { value: 'humidity' } })
+    await waitForReadyToLoad()
+    expect(vi.mocked(fetchAvailability).mock.calls.at(-1)?.[0]).toBe('humidity')
+    await waitFor(() => expect(fetchAvailabilityBuckets).toHaveBeenCalled())
+    expect(vi.mocked(fetchAvailabilityBuckets).mock.calls.every(([q]) => q.variableCode === 'humidity')).toBe(true)
+
+    mockLayerResponse([stationFeature(1, 'Station A', 45, { variable_code: 'humidity', variable_name: 'Relative humidity', unit: '%' })])
+    fireEvent.click(screen.getByRole('button', { name: /load layer/i }))
+    await waitFor(() => expect(screen.getByText(/1 station shown/i)).toBeInTheDocument())
+    expect(vi.mocked(fetchLayerObservations).mock.calls.at(-1)?.[0].variableCode).toBe('humidity')
+    expect(screen.getByText('Displayed: Relative humidity (%)')).toBeInTheDocument()
+    expect(screen.getAllByText('45 %').length).toBeGreaterThan(0)
+  })
+
+  it('ignores a late availability response for the previously selected variable', async () => {
+    renderHarness()
+    await waitForReadyToLoad()
+
+    // Humidity is requested first and hangs; switching back to temperature
+    // must not let the late humidity response replace temperature's extent.
+    let resolveHumidity!: (value: ApiResult<AvailabilityOut>) => void
+    vi.mocked(fetchAvailability).mockImplementationOnce(
+      () => new Promise((resolve) => { resolveHumidity = resolve }),
+    )
+    fireEvent.change(screen.getByLabelText('Variable'), { target: { value: 'humidity' } })
+    fireEvent.change(screen.getByLabelText('Variable'), { target: { value: 'temperature' } })
+    await screen.findByText(/10 observations with a value/)
+
+    await act(async () => resolveHumidity({ ok: true, data: availabilityFor('humidity', '2026-08-05T10:00:00Z', 99) }))
+    expect(screen.queryByText(/99 observations/)).not.toBeInTheDocument()
+    expect(screen.getByText(/10 observations with a value/)).toBeInTheDocument()
+    expect((screen.getByLabelText('Reference instant (UTC)') as HTMLInputElement).value).toBe('2026-08-07T23:55')
+  })
+
+  it('cancels a layer load still in flight for the previous variable', async () => {
+    renderHarness()
+    await waitForReadyToLoad()
+
+    let signal: AbortSignal | undefined
+    let resolveLayer!: (value: ApiResult<LayerFeatureCollection>) => void
+    let capturedQuery!: LayerQuery
+    vi.mocked(fetchLayerObservations).mockImplementationOnce((query, options) => {
+      capturedQuery = query
+      signal = options?.signal
+      return new Promise((resolve) => { resolveLayer = resolve })
+    })
+    fireEvent.click(screen.getByRole('button', { name: /load layer/i }))
+    await waitFor(() => expect(screen.getByText(/loading observations/i)).toBeInTheDocument())
+
+    fireEvent.change(screen.getByLabelText('Variable'), { target: { value: 'humidity' } })
+    expect(signal?.aborted).toBe(true)
+    expect(screen.queryByText(/loading observations/i)).not.toBeInTheDocument()
+
+    await act(async () => resolveLayer({ ok: true, data: layerCollection([stationFeature(1, 'Station A', 32.2)], capturedQuery) }))
+    expect(screen.queryByText(/1 station shown/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Displayed: Air temperature/)).not.toBeInTheDocument()
+  })
+})
+
+describe('Station detail (Details tab)', () => {
+  it('shows station, source, network, elevation, coordinates, value with unit and both timestamps', async () => {
+    const fake = renderHarness()
+    await waitForReadyToLoad()
+    mockLayerResponse([
+      stationFeature(1, 'Firenze Peretola', 32.2, {
+        station_code: 'SIR-abc', station_elevation: 38.5, registered_at: '2026-08-07T23:56:10Z',
+      }),
+    ])
+    fireEvent.click(screen.getByRole('button', { name: /load layer/i }))
+    await waitFor(() => expect(screen.getByText(/1 station shown/i)).toBeInTheDocument())
+    selectStationByClick(fake, 1)
+
+    const detail = (await screen.findByRole('heading', { name: 'Station detail' })).closest('section')!
+    const valueOf = (label: string) =>
+      within(detail).getByText(label).closest('.property')!.querySelector('.property__value')!.textContent
+    expect(valueOf('Station')).toBe('Firenze Peretola')
+    expect(valueOf('Station code')).toBe('SIR-abc')
+    expect(valueOf('Source')).toBe('MeteoHub (MH)')
+    expect(valueOf('Network')).toBe('SIR Toscana (SIR)')
+    expect(valueOf('Elevation')).toBe('38.5 m')
+    expect(valueOf('Coordinates (lon, lat, EPSG:4326)')).toBe('12.00000°, 43.00000°')
+    expect(valueOf('Variable')).toBe('Air temperature (°C)')
+    expect(valueOf('Value')).toBe('32.2 °C')
+    expect(valueOf('Observed at (UTC)')).toBe('2026-08-07 23:55:00 UTC')
+    expect(valueOf('Registered by the source at (UTC)')).toBe('2026-08-07 23:56:10 UTC')
+  })
+
+  it('reports missing elevation and registration time explicitly, never as zero', async () => {
+    const fake = renderHarness()
+    await loadStationA(fake)
+    const detail = screen.getByRole('heading', { name: 'Station detail' }).closest('section')!
+    const valueOf = (label: string) =>
+      within(detail).getByText(label).closest('.property')!.querySelector('.property__value')!.textContent
+    expect(valueOf('Elevation')).toBe('Not available')
+    expect(valueOf('Registered by the source at (UTC)')).toBe('Not available')
   })
 })

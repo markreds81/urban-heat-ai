@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { contextKey } from '../api/context'
-import type { AvailabilityOut, LayerFeatureProperties, VariableOut } from '../types/meteo'
+import type { AvailabilityOut, LayerFeature, LayerFeatureProperties, VariableOut } from '../types/meteo'
 import {
   canLoadLayer,
   hasDisplayedLayer,
@@ -12,61 +11,75 @@ import {
   pickInitialVariableCode,
   resolveScope,
   scopesMatch,
-  selectedContextOf,
   type AppliedLayerQuery,
   type EffectiveScope,
+  type MeteoState,
 } from './meteoReducer'
 
 const NETWORK_SCOPE: EffectiveScope = { kind: 'network' }
 
 const VARIABLES: VariableOut[] = [
-  { pkid: 1, code: 'B10004', wmo_fxy: '010004', name: 'Pressure', unit: { pkid: 1, code: 'Pa', name: 'pascal', wmo_uri: null } },
-  { pkid: 2, code: 'B12101', wmo_fxy: '012101', name: 'Temperature/air temperature', unit: { pkid: 2, code: 'K', name: 'kelvin', wmo_uri: null } },
+  { code: 'humidity', name: 'Relative humidity', unit: '%' },
+  { code: 'temperature', name: 'Air temperature', unit: '°C' },
 ]
 
-const CTX1 = { level_type: 103, level_value: 2000, level_type2: null, level_value2: null, timerange: [254, 0, 0] as [number, number, number] }
-const CTX2 = { level_type: 103, level_value: 10000, level_type2: null, level_value2: null, timerange: [254, 0, 0] as [number, number, number] }
-
-function availabilityWith(...contexts: (typeof CTX1)[]): AvailabilityOut {
+function availability(lastObservedAt: string | null = '2026-08-07T23:55:00Z'): AvailabilityOut {
   return {
-    variable: { pkid: 2, code: 'B12101', name: 'Temperature/air temperature', unit_code: 'K', unit_name: 'kelvin' },
-    filters: { station: null, network: null, bbox: null },
-    contexts: contexts.map((context) => ({
-      context,
-      count: 10,
-      first_observed_at: '2026-08-01T00:00:00Z',
-      last_observed_at: '2026-08-07T23:55:00Z',
-    })),
+    variable: { code: 'temperature', name: 'Air temperature', unit: '°C' },
+    filters: { station: null, network: null, source: null, bbox: null },
+    count: lastObservedAt === null ? 0 : 10,
+    first_observed_at: lastObservedAt === null ? null : '2026-08-01T00:00:00Z',
+    last_observed_at: lastObservedAt,
   }
 }
 
-function feature(stationPkid: number, overrides: Partial<LayerFeatureProperties> = {}): LayerFeatureProperties {
+function feature(stationPkid: number, overrides: Partial<LayerFeatureProperties> = {}): LayerFeature {
   return {
-    station_pkid: stationPkid,
-    station_display_name: `Station ${stationPkid}`,
-    source: 'meteohub',
-    network: 'sir-toscana',
-    observation_pkid: stationPkid * 100,
-    variable_code: 'B12101',
-    variable_name: 'Temperature/air temperature',
-    value: 300,
-    unit_code: 'K',
-    unit_name: 'kelvin',
-    observed_at: '2026-08-07T23:55:00Z',
-    age_seconds: 0,
-    reliable: null,
-    context: CTX1,
-    ...overrides,
+    type: 'Feature',
+    geometry: { type: 'Point', coordinates: [11, 43] },
+    properties: {
+      station_pkid: stationPkid,
+      station_code: `S${stationPkid}`,
+      station_display_name: `Station ${stationPkid}`,
+      station_elevation: null,
+      source: { pkid: 1, code: 'MH', display_name: 'MeteoHub' },
+      network: { pkid: 1, code: 'SIR', display_name: 'SIR Toscana' },
+      observation_pkid: stationPkid * 100,
+      variable_code: 'temperature',
+      variable_name: 'Air temperature',
+      value: 32.2,
+      unit: '°C',
+      observed_at: '2026-08-07T23:55:00Z',
+      registered_at: null,
+      age_seconds: 0,
+      ...overrides,
+    },
   }
+}
+
+const APPLIED: AppliedLayerQuery = {
+  variableCode: 'temperature',
+  variableName: 'Air temperature',
+  unit: '°C',
+  at: '2026-08-07T23:55:00Z',
+  maxAgeSeconds: 3600,
+  scope: { kind: 'network' },
+}
+
+/** Variable selected, availability loaded, tolerance set: ready to load. */
+function readyState(): MeteoState {
+  let state = meteoReducer(initialMeteoState, { type: 'selectVariable', code: 'temperature' })
+  state = meteoReducer(state, { type: 'availabilityLoaded', availability: availability() })
+  return meteoReducer(state, { type: 'setMaxAgeSeconds', value: '3600' })
 }
 
 describe('pickInitialVariableCode', () => {
-  it('prefers B12101 when present', () => {
-    expect(pickInitialVariableCode(VARIABLES)).toBe('B12101')
+  it('prefers air temperature when present', () => {
+    expect(pickInitialVariableCode(VARIABLES)).toBe('temperature')
   })
 
   it('falls back to the first available variable otherwise', () => {
-    expect(pickInitialVariableCode([VARIABLES[0]!])).toBe('B10004')
+    expect(pickInitialVariableCode([VARIABLES[0]!])).toBe('humidity')
   })
 
   it('is null for an empty list', () => {
@@ -74,67 +87,48 @@ describe('pickInitialVariableCode', () => {
   })
 })
 
-describe('meteoReducer: variable and context selection', () => {
+describe('meteoReducer: variable selection and suggested instant', () => {
   it('auto-selects the preferred variable once variables load', () => {
     const state = meteoReducer(initialMeteoState, { type: 'variablesLoaded', variables: VARIABLES })
-    expect(state.selectedVariableCode).toBe('B12101')
+    expect(state.selectedVariableCode).toBe('temperature')
   })
 
-  it('auto-selects a single available context', () => {
-    const state = meteoReducer(initialMeteoState, {
-      type: 'availabilityLoaded',
-      availability: availabilityWith(CTX1),
-    })
-    expect(state.selectedContextKey).toBe(contextKey(CTX1))
-  })
-
-  it('requires an explicit choice when several contexts are available', () => {
-    const state = meteoReducer(initialMeteoState, {
-      type: 'availabilityLoaded',
-      availability: availabilityWith(CTX1, CTX2),
-    })
-    expect(state.selectedContextKey).toBeNull()
-  })
-
-  it('initializes the reference instant from the auto-selected context, but does not mark it manual', () => {
-    const state = meteoReducer(initialMeteoState, {
-      type: 'availabilityLoaded',
-      availability: availabilityWith(CTX1),
-    })
+  it('initializes the reference instant from the latest observation, but does not mark it manual', () => {
+    const state = meteoReducer(initialMeteoState, { type: 'availabilityLoaded', availability: availability() })
     expect(state.atInput).toBe('2026-08-07T23:55')
     expect(state.atManuallySet).toBe(false)
+  })
+
+  it('leaves the instant empty when the variable has no data at all', () => {
+    const state = meteoReducer(initialMeteoState, { type: 'availabilityLoaded', availability: availability(null) })
+    expect(state.atInput).toBe('')
   })
 
   it('never overwrites a manually chosen instant with a new availability load', () => {
     const manual = meteoReducer(initialMeteoState, { type: 'setAt', value: '2026-08-02T10:00' })
     expect(manual.atManuallySet).toBe(true)
-    const afterReload = meteoReducer(manual, {
-      type: 'availabilityLoaded',
-      availability: availabilityWith(CTX1),
-    })
+    const afterReload = meteoReducer(manual, { type: 'availabilityLoaded', availability: availability() })
     expect(afterReload.atInput).toBe('2026-08-02T10:00')
   })
 
-  it('does not overwrite a manual instant when the user later picks a context', () => {
-    const manual = meteoReducer(initialMeteoState, { type: 'setAt', value: '2026-08-02T10:00' })
-    const withAvailability = meteoReducer(manual, {
-      type: 'availabilityLoaded',
-      availability: availabilityWith(CTX1, CTX2),
-    })
-    const afterPick = meteoReducer(withAvailability, { type: 'selectContext', key: contextKey(CTX2) })
-    expect(afterPick.atInput).toBe('2026-08-02T10:00')
-    expect(afterPick.selectedContextKey).toBe(contextKey(CTX2))
-  })
-
-  it('resets context/instant selection when the variable changes', () => {
-    const withContext = meteoReducer(initialMeteoState, {
-      type: 'availabilityLoaded',
-      availability: availabilityWith(CTX1),
-    })
-    const afterSwitch = meteoReducer(withContext, { type: 'selectVariable', code: 'B10004' })
-    expect(afterSwitch.selectedContextKey).toBeNull()
+  it('resets availability and the suggested instant when the variable changes', () => {
+    const afterSwitch = meteoReducer(readyState(), { type: 'selectVariable', code: 'humidity' })
+    expect(afterSwitch.selectedVariableCode).toBe('humidity')
+    expect(afterSwitch.availability).toBeNull()
     expect(afterSwitch.atInput).toBe('')
     expect(afterSwitch.atManuallySet).toBe(false)
+  })
+
+  it('stops reporting a layer load in flight once the variable changes (its response is discarded)', () => {
+    let state = meteoReducer(readyState(), { type: 'layerLoaded', features: [feature(1)], appliedQuery: APPLIED })
+    state = meteoReducer(state, { type: 'layerLoading' })
+    state = meteoReducer(state, { type: 'selectVariable', code: 'humidity' })
+    expect(state.layerStatus).toBe('loaded')
+    expect(state.appliedQuery).toEqual(APPLIED)
+
+    let first = meteoReducer(readyState(), { type: 'layerLoading' })
+    first = meteoReducer(first, { type: 'selectVariable', code: 'humidity' })
+    expect(first.layerStatus).toBe('idle')
   })
 })
 
@@ -153,28 +147,13 @@ describe('isStationLoaded', () => {
 })
 
 describe('meteoReducer: layer load', () => {
-  const appliedQuery: AppliedLayerQuery = {
-    variableCode: 'B12101',
-    variableName: 'Temperature/air temperature',
-    unitCode: 'K',
-    unitName: 'kelvin',
-    context: CTX1,
-    at: '2026-08-07T23:55:00Z',
-    maxAgeSeconds: 3600,
-    scope: { kind: 'network' },
-  }
-
   it('marks the layer stale on a failed reload but keeps the previous features', () => {
-    const loaded = meteoReducer(initialMeteoState, {
-      type: 'layerLoaded',
-      features: [feature(1)],
-      appliedQuery,
-    })
+    const loaded = meteoReducer(initialMeteoState, { type: 'layerLoaded', features: [feature(1)], appliedQuery: APPLIED })
     const failed = meteoReducer(loaded, { type: 'layerFailed', message: 'boom' })
     expect(failed.isStale).toBe(true)
     expect(failed.layerStatus).toBe('error')
     expect(failed.loadedFeatures).toEqual([feature(1)])
-    expect(failed.appliedQuery).toEqual(appliedQuery)
+    expect(failed.appliedQuery).toEqual(APPLIED)
   })
 
   it('is not stale when the very first load fails (nothing to fall back to)', () => {
@@ -185,23 +164,17 @@ describe('meteoReducer: layer load', () => {
 })
 
 describe('selectors', () => {
-  it('selectedContextOf resolves the chosen context object', () => {
-    const state = meteoReducer(initialMeteoState, {
-      type: 'availabilityLoaded',
-      availability: availabilityWith(CTX1),
-    })
-    expect(selectedContextOf(state)).toEqual(CTX1)
-  })
-
-  it('canLoadLayer requires a variable, a context and a valid instant/tolerance', () => {
+  it('canLoadLayer requires a variable and a valid instant/tolerance', () => {
     expect(canLoadLayer(initialMeteoState, NETWORK_SCOPE)).toBe(false)
 
-    let state = meteoReducer(initialMeteoState, { type: 'selectVariable', code: 'B12101' })
-    state = meteoReducer(state, { type: 'availabilityLoaded', availability: availabilityWith(CTX1) })
-    expect(canLoadLayer(state, NETWORK_SCOPE)).toBe(false) // no max_age_seconds yet
-
-    state = meteoReducer(state, { type: 'setMaxAgeSeconds', value: '3600' })
+    let state = meteoReducer(initialMeteoState, { type: 'selectVariable', code: 'temperature' })
+    state = meteoReducer(state, { type: 'availabilityLoaded', availability: availability() })
+    expect(state.maxAgeInputMode).toBe('15m') // default tolerance
+    expect(state.maxAgeSecondsInput).toBe('900')
     expect(canLoadLayer(state, NETWORK_SCOPE)).toBe(true)
+
+    const empty = meteoReducer(state, { type: 'setMaxAgeSeconds', value: '' })
+    expect(canLoadLayer(empty, NETWORK_SCOPE)).toBe(false)
 
     const negative = meteoReducer(state, { type: 'setMaxAgeSeconds', value: '-1' })
     expect(canLoadLayer(negative, NETWORK_SCOPE)).toBe(false)
@@ -211,9 +184,7 @@ describe('selectors', () => {
   })
 
   it('canLoadLayer is blocked while the scope is "aoi" but no AOI is currently drawn', () => {
-    let state = meteoReducer(initialMeteoState, { type: 'selectVariable', code: 'B12101' })
-    state = meteoReducer(state, { type: 'availabilityLoaded', availability: availabilityWith(CTX1) })
-    state = meteoReducer(state, { type: 'setMaxAgeSeconds', value: '3600' })
+    const state = readyState()
     expect(canLoadLayer(state, NETWORK_SCOPE)).toBe(true)
     expect(canLoadLayer(state, { kind: 'aoi-missing' })).toBe(false)
     expect(canLoadLayer(state, { kind: 'aoi', bbox: [11, 43, 12, 44] })).toBe(true)
@@ -259,98 +230,53 @@ describe('scopesMatch', () => {
 })
 
 describe('hasDisplayedLayer: legend/summary visibility survives a failed refresh', () => {
-  const appliedQueryForA: AppliedLayerQuery = {
-    variableCode: 'B12101',
-    variableName: 'Temperature/air temperature',
-    unitCode: 'K',
-    unitName: 'kelvin',
-    context: CTX1,
-    at: '2026-08-07T23:55:00Z',
-    maxAgeSeconds: 3600,
-    scope: { kind: 'network' },
-  }
-
   it('is false before anything has ever loaded successfully', () => {
     expect(hasDisplayedLayer(initialMeteoState)).toBe(false)
   })
 
   it(
-    'keeps describing variable A - not the newly selected B - after switching ' +
+    'keeps describing temperature - not the newly selected humidity - after switching ' +
       'the selector and failing a refresh: the legend must never silently ' +
       'relabel itself with an unrelated variable/unit/range',
     () => {
-      // 1. Variable A loads successfully: this is what ends up on the map.
       let state = meteoReducer(initialMeteoState, {
         type: 'layerLoaded',
-        features: [feature(1, { variable_code: 'B12101', value: 300 }), feature(2, { variable_code: 'B12101', value: 310 })],
-        appliedQuery: appliedQueryForA,
+        features: [feature(1, { value: 30 }), feature(2, { value: 32.2 })],
+        appliedQuery: APPLIED,
       })
       expect(hasDisplayedLayer(state)).toBe(true)
-      expect(state.appliedQuery?.variableCode).toBe('B12101')
 
-      // 2. The user picks a different variable (B) in the selector. This is
-      // only an in-preparation change; A's applied layer must not move.
-      state = meteoReducer(state, { type: 'selectVariable', code: 'B10004' })
-      expect(state.selectedVariableCode).toBe('B10004')
-      expect(hasDisplayedLayer(state)).toBe(true)
-      expect(state.appliedQuery).toEqual(appliedQueryForA)
+      state = meteoReducer(state, { type: 'selectVariable', code: 'humidity' })
+      expect(state.selectedVariableCode).toBe('humidity')
+      expect(state.appliedQuery).toEqual(APPLIED)
       expect(state.loadedFeatures).toHaveLength(2)
 
-      // 3. Refreshing (now for B) fails.
       state = meteoReducer(state, { type: 'layerLoading' })
       state = meteoReducer(state, { type: 'layerFailed', message: 'Backend unavailable: network error' })
 
-      // The map/legend must still describe A: variable, unit and the
-      // loaded values (and therefore the colour range) are untouched, the
-      // failure is reported, and it is flagged as describing a stale
-      // (pre-failure) selection so the UI can say so - all at once.
       expect(hasDisplayedLayer(state)).toBe(true)
-      expect(state.appliedQuery).toEqual(appliedQueryForA)
-      expect(state.appliedQuery?.unitCode).toBe('K')
-      expect(state.loadedFeatures.map((f) => f.value)).toEqual([300, 310])
+      expect(state.appliedQuery).toEqual(APPLIED)
+      expect(state.appliedQuery?.unit).toBe('°C')
+      expect(state.loadedFeatures.map((f) => f.properties.value)).toEqual([30, 32.2])
       expect(state.layerStatus).toBe('error')
       expect(state.layerError).toBe('Backend unavailable: network error')
       expect(state.isStale).toBe(true)
-
-      // Retrying is still possible: nothing about this state disables it
-      // (canLoadLayer depends only on the in-preparation selection, not on
-      // layerStatus/isStale).
-      expect(state.layerStatus).not.toBe('loading')
     },
   )
 
-  it('is unaffected by which variable/context is merely selected, only by what was ever applied', () => {
-    let state = meteoReducer(initialMeteoState, { type: 'selectVariable', code: 'B12101' })
-    state = meteoReducer(state, { type: 'availabilityLoaded', availability: availabilityWith(CTX1) })
-    expect(hasDisplayedLayer(state)).toBe(false) // selection ready, but nothing ever loaded yet
+  it('is unaffected by which variable is merely selected, only by what was ever applied', () => {
+    expect(hasDisplayedLayer(readyState())).toBe(false)
   })
 })
 
 describe('hasUnappliedChanges', () => {
-  const appliedQuery: AppliedLayerQuery = {
-    variableCode: 'B12101',
-    variableName: 'Temperature/air temperature',
-    unitCode: 'K',
-    unitName: 'kelvin',
-    context: CTX1,
-    at: '2026-08-07T23:55:00Z',
-    maxAgeSeconds: 3600,
-    scope: { kind: 'network' },
-  }
-
-  function loadedState() {
-    let state = meteoReducer(initialMeteoState, { type: 'selectVariable', code: 'B12101' })
-    state = meteoReducer(state, { type: 'availabilityLoaded', availability: availabilityWith(CTX1) })
-    state = meteoReducer(state, { type: 'setAt', value: '2026-08-07T23:55' })
-    state = meteoReducer(state, { type: 'setMaxAgeSeconds', value: '3600' })
+  function loadedState(appliedQuery: AppliedLayerQuery = APPLIED) {
+    const state = meteoReducer(readyState(), { type: 'setAt', value: '2026-08-07T23:55' })
     return meteoReducer(state, { type: 'layerLoaded', features: [feature(1)], appliedQuery })
   }
 
   it('is false before anything has ever been applied, even with a complete selection', () => {
-    let state = meteoReducer(initialMeteoState, { type: 'selectVariable', code: 'B12101' })
-    state = meteoReducer(state, { type: 'availabilityLoaded', availability: availabilityWith(CTX1) })
-    state = meteoReducer(state, { type: 'setMaxAgeSeconds', value: '3600' })
-    expect(hasUnappliedChanges(state, NETWORK_SCOPE)).toBe(false)
+    expect(hasUnappliedChanges(readyState(), NETWORK_SCOPE)).toBe(false)
   })
 
   it('is false right after a successful load that matches the current selection', () => {
@@ -358,7 +284,7 @@ describe('hasUnappliedChanges', () => {
   })
 
   it('becomes true after switching the variable away from what is applied', () => {
-    const state = meteoReducer(loadedState(), { type: 'selectVariable', code: 'B10004' })
+    const state = meteoReducer(loadedState(), { type: 'selectVariable', code: 'humidity' })
     expect(hasUnappliedChanges(state, NETWORK_SCOPE)).toBe(true)
   })
 
@@ -378,31 +304,19 @@ describe('hasUnappliedChanges', () => {
     const reapplied = meteoReducer(changed, {
       type: 'layerLoaded',
       features: [feature(1)],
-      appliedQuery: { ...appliedQuery, maxAgeSeconds: 60 },
+      appliedQuery: { ...APPLIED, maxAgeSeconds: 60 },
     })
     expect(hasUnappliedChanges(reapplied, NETWORK_SCOPE)).toBe(false)
   })
 
   it('becomes true when the AOI is redrawn (bounding box changes) while scoped to it', () => {
-    const aoiApplied = { ...appliedQuery, scope: { kind: 'aoi' as const, bbox: [11, 43, 12, 44] as [number, number, number, number] } }
-    let state = meteoReducer(initialMeteoState, { type: 'selectVariable', code: 'B12101' })
-    state = meteoReducer(state, { type: 'availabilityLoaded', availability: availabilityWith(CTX1) })
-    state = meteoReducer(state, { type: 'setAt', value: '2026-08-07T23:55' })
-    state = meteoReducer(state, { type: 'setMaxAgeSeconds', value: '3600' })
-    state = meteoReducer(state, { type: 'layerLoaded', features: [feature(1)], appliedQuery: aoiApplied })
-
+    const state = loadedState({ ...APPLIED, scope: { kind: 'aoi', bbox: [11, 43, 12, 44] } })
     expect(hasUnappliedChanges(state, { kind: 'aoi', bbox: [11, 43, 12, 44] })).toBe(false)
     expect(hasUnappliedChanges(state, { kind: 'aoi', bbox: [11, 43, 12, 45] })).toBe(true)
   })
 
   it('becomes true when the AOI is deleted while scoped to it', () => {
-    const aoiApplied = { ...appliedQuery, scope: { kind: 'aoi' as const, bbox: [11, 43, 12, 44] as [number, number, number, number] } }
-    let state = meteoReducer(initialMeteoState, { type: 'selectVariable', code: 'B12101' })
-    state = meteoReducer(state, { type: 'availabilityLoaded', availability: availabilityWith(CTX1) })
-    state = meteoReducer(state, { type: 'setAt', value: '2026-08-07T23:55' })
-    state = meteoReducer(state, { type: 'setMaxAgeSeconds', value: '3600' })
-    state = meteoReducer(state, { type: 'layerLoaded', features: [feature(1)], appliedQuery: aoiApplied })
-
+    const state = loadedState({ ...APPLIED, scope: { kind: 'aoi', bbox: [11, 43, 12, 44] } })
     expect(hasUnappliedChanges(state, { kind: 'aoi-missing' })).toBe(true)
   })
 

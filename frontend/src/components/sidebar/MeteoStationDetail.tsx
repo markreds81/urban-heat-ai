@@ -1,14 +1,15 @@
 import { X } from 'lucide-react'
 
-import { contextKey, formatContextLabel } from '../../api/context'
-import type { LayerFeatureProperties } from '../../types/meteo'
-import { displayValueFor, formatDisplayValue } from '../../utils/unitDisplay'
+import type { LayerFeature } from '../../types/meteo'
+import { formatLonLat } from '../../utils/format'
+import { NOT_AVAILABLE, formatDisplayValue, formatMeasurement } from '../../utils/unitDisplay'
 import { formatDurationSeconds, formatUtc } from '../../utils/utcTime'
 import { SidebarSection } from './SidebarSection'
 import { StationObservationSection } from './StationObservationSection'
 
 interface MeteoStationDetailProps {
-  station: LayerFeatureProperties
+  /** The inspected station's feature from the applied layer load. */
+  station: LayerFeature
   onClose: () => void
 }
 
@@ -21,26 +22,22 @@ function Property({ label, value }: { label: string; value: string }) {
   )
 }
 
-function formatReliability(reliable: boolean | null): string {
-  if (reliable === true) {
-    return 'Reliable'
-  }
-  if (reliable === false) {
-    return 'Not reliable'
-  }
-  return 'Unknown'
-}
-
 /**
  * Detail of the station selected by clicking a point on the observations
  * layer, in the Details tab. Purely presentational: which station (if any)
  * to show, and closing/reopening it, are decided by the caller (see
  * hooks/useMapSelection.ts) - this never reads selection state itself, so
  * it never shows a stale observation for a station no longer loaded.
- * Name/value/unit/timestamp come first, as the most identifying facts.
+ *
+ * Every value comes straight from the applied layer response: the
+ * measurement is shown in the unit the backend reported (no conversion),
+ * and an absent attribute is reported as such, never filled in. All
+ * timestamps are shown in UTC, and labelled so.
  */
 export function MeteoStationDetail({ station, onClose }: MeteoStationDetailProps) {
-  const displayed = displayValueFor(station.variable_code, station.value, station.unit_code)
+  const properties = station.properties
+  const elevation =
+    properties.station_elevation === null ? NOT_AVAILABLE : `${formatDisplayValue(properties.station_elevation, 1)} m`
 
   return (
     <SidebarSection title="Station detail">
@@ -51,18 +48,24 @@ export function MeteoStationDetail({ station, onClose }: MeteoStationDetailProps
         </button>
       </div>
       <dl className="property-list">
-        <Property label="Station" value={`${station.station_display_name} (#${station.station_pkid})`} />
-        <Property label="Value" value={`${formatDisplayValue(displayed.value)} ${displayed.unitSymbol}`} />
-        <Property label="Observed at (UTC)" value={formatUtc(station.observed_at)} />
-        <Property label="Source / network" value={`${station.source} / ${station.network}`} />
-        <Property label="Variable" value={`${station.variable_name ?? station.variable_code} (${station.variable_code})`} />
-        <Property label="Age at requested instant" value={formatDurationSeconds(station.age_seconds)} />
-        <Property label="Context" value={formatContextLabel(station.context)} />
-        <Property label="Reliability" value={formatReliability(station.reliable)} />
+        <Property label="Station" value={properties.station_display_name} />
+        <Property label="Station code" value={properties.station_code} />
+        <Property label="Source" value={`${properties.source.display_name} (${properties.source.code})`} />
+        <Property label="Network" value={`${properties.network.display_name} (${properties.network.code})`} />
+        <Property label="Elevation" value={elevation} />
+        <Property label="Coordinates (lon, lat, EPSG:4326)" value={formatLonLat(station.geometry.coordinates)} />
+        <Property label="Variable" value={`${properties.variable_name} (${properties.unit})`} />
+        <Property label="Value" value={formatMeasurement(properties.value, properties.unit)} />
+        <Property label="Observed at (UTC)" value={formatUtc(properties.observed_at)} />
+        <Property
+          label="Registered by the source at (UTC)"
+          value={properties.registered_at === null ? NOT_AVAILABLE : formatUtc(properties.registered_at)}
+        />
+        <Property label="Age at requested instant" value={formatDurationSeconds(properties.age_seconds)} />
       </dl>
       <StationObservationSection
-        key={`${station.station_pkid}-${station.variable_code}-${contextKey(station.context)}`}
-        station={station}
+        key={`${properties.station_pkid}-${properties.variable_code}`}
+        station={properties}
       />
     </SidebarSection>
   )

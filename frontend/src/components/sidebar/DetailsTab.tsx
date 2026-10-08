@@ -26,7 +26,7 @@ export function DetailsTab({ mapSelection, meteo, aoi, municipalities }: Details
     return (
       <SelectionChooser
         candidates={mapSelection.candidates}
-        stationName={(pkid) => meteo.state.loadedFeatures.find((f) => f.station_pkid === pkid)?.station_display_name ?? null}
+        stationName={(pkid) => meteo.state.loadedFeatures.find((f) => f.properties.station_pkid === pkid)?.properties.station_display_name ?? null}
         onChoose={mapSelection.select}
         onDismiss={mapSelection.dismissCandidates}
       />

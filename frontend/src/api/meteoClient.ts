@@ -17,10 +17,9 @@
  * The base URL is configurable via `VITE_UHAI_API_BASE_URL` (see
  * frontend/.env.example) so no component hardcodes it.
  */
-import { appendContextParams } from './context'
 import type {
   AvailabilityBucketsOut, AvailabilityOut, InstantAvailabilityOut, LayerFeatureCollection,
-  ObservationContext, ObservationSeriesOut, VariablesOut,
+  ObservationSeriesOut, VariablesOut,
 } from '../types/meteo'
 
 /** [minLon, minLat, maxLon, maxLat] in EPSG:4326 - see backend/app/geo.py. */
@@ -186,6 +185,7 @@ export interface GeoScope {
   bbox?: BoundingBox
 }
 
+/** `variableCode` is a code from `/variables` (e.g. `temperature`). */
 export function fetchAvailability(
   variableCode: string,
   options: RequestOptions & { scope?: GeoScope } = {},
@@ -200,7 +200,6 @@ export interface LayerQuery {
   /** UTC ISO 8601 timestamp, e.g. from utils/utcTime.ts. */
   at: string
   maxAgeSeconds: number
-  context: ObservationContext
   scope?: GeoScope
 }
 
@@ -212,7 +211,6 @@ export function fetchLayerObservations(
   params.set('variable', query.variableCode)
   params.set('at', query.at)
   params.set('max_age_seconds', String(query.maxAgeSeconds))
-  appendContextParams(params, query.context)
   appendBboxParam(params, query.scope?.bbox)
   return request<LayerFeatureCollection>('/api/v1/meteo/layers/observations', params, options)
 }
@@ -223,7 +221,6 @@ export interface AvailabilityBucketsQuery {
   /** UTC ISO 8601 timestamps: half-open `[start, end)`. */
   start: string
   end: string
-  context: ObservationContext
   scope?: GeoScope
 }
 
@@ -236,7 +233,6 @@ export function fetchAvailabilityBuckets(
   params.set('granularity', query.granularity)
   params.set('start', query.start)
   params.set('end', query.end)
-  appendContextParams(params, query.context)
   appendBboxParam(params, query.scope?.bbox)
   return request<AvailabilityBucketsOut>('/api/v1/meteo/availability/buckets', params, options)
 }
@@ -246,7 +242,6 @@ export interface InstantAvailabilityQuery {
   /** UTC ISO 8601 timestamp. */
   at: string
   maxAgeSeconds: number
-  context: ObservationContext
   scope?: GeoScope
 }
 
@@ -258,7 +253,6 @@ export function fetchInstantAvailability(
   params.set('variable', query.variableCode)
   params.set('at', query.at)
   params.set('max_age_seconds', String(query.maxAgeSeconds))
-  appendContextParams(params, query.context)
   appendBboxParam(params, query.scope?.bbox)
   return request<InstantAvailabilityOut>('/api/v1/meteo/availability/instant', params, options)
 }
@@ -268,7 +262,6 @@ export interface StationObservationsQuery {
   /** UTC ISO 8601 timestamps: half-open `[start, end)`. */
   start: string
   end: string
-  context: ObservationContext
   limit?: number
   offset?: number
 }
@@ -282,7 +275,6 @@ export function fetchStationObservations(
   params.set('variable', query.variableCode)
   params.set('start', query.start)
   params.set('end', query.end)
-  appendContextParams(params, query.context)
   if (query.limit !== undefined) {
     params.set('limit', String(query.limit))
   }

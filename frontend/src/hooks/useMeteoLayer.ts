@@ -4,7 +4,7 @@ import { describeApiError, fetchAvailability, fetchLayerObservations, fetchVaria
 import type { MapContext } from '../map/createMap'
 import { applyMeteoFeatures, setMeteoSelectionStyle } from '../map/meteoLayer'
 import type { BoundingBox4326 } from '../types/aoi'
-import type { LayerFeatureProperties, VariableOut } from '../types/meteo'
+import type { LayerFeature } from '../types/meteo'
 import type { MaxAgePresetKey } from '../utils/maxAgePresets'
 import { colorForValue, computeValueRange, type ValueRange } from '../utils/valueScale'
 import { createLatestRequestGuard } from '../utils/latestRequest'
@@ -18,7 +18,6 @@ import {
   isStationLoaded,
   meteoReducer,
   resolveScope,
-  selectedContextOf,
 } from './meteoReducer'
 
 export interface MeteoLayerController {
@@ -29,12 +28,12 @@ export interface MeteoLayerController {
    * `state.scopeMode` alone to know whether "Area of interest" is actually
    * selectable/usable this render. */
   effectiveScope: EffectiveScope
-  selectedStation: LayerFeatureProperties | null
+  /** The selected station's feature from the applied load (EPSG:4326). */
+  selectedStation: LayerFeature | null
   valueRange: ValueRange | null
   canLoadLayer: boolean
   hasUnappliedChanges: boolean
   selectVariable: (code: string) => void
-  selectContext: (key: string) => void
   setAt: (value: string) => void
   setMaxAgeSeconds: (value: string) => void
   selectMaxAgePreset: (key: MaxAgePresetKey) => void
@@ -115,8 +114,8 @@ export function useMeteoLayer(
       // Always bump the guard, whether or not a request actually follows -
       // this invalidates any earlier in-flight request the instant scope
       // becomes unusable (e.g. the AOI was just deleted), so a late
-      // response fetched under the old scope can never repopulate the
-      // context list (same rule and reasoning as
+      // response fetched under the old scope or for a previously selected
+      // variable can never repopulate the availability (same rule as
       // hooks/useAvailabilityCalendar.ts's `scopeUsable`).
       const token = availabilityGuard.start()
       if (scope.kind === 'aoi-missing') {
@@ -161,13 +160,18 @@ export function useMeteoLayer(
     }
   }, [state.selectedVariableCode, effectiveScope, loadAvailability])
 
-  const selectVariable = useCallback((code: string) => {
-    dispatch({ type: 'selectVariable', code })
-  }, [])
-
-  const selectContext = useCallback((key: string) => {
-    dispatch({ type: 'selectContext', key })
-  }, [])
+  const selectVariable = useCallback(
+    (code: string) => {
+      // A layer response still in flight for the previous variable must not
+      // land after the switch: cancel it and invalidate its token. The map
+      // keeps the last applied layer, flagged as "Changes not applied".
+      layerAbortRef.current?.abort()
+      layerAbortRef.current = null
+      layerGuard.start()
+      dispatch({ type: 'selectVariable', code })
+    },
+    [layerGuard],
+  )
 
   const setAt = useCallback((value: string) => {
     dispatch({ type: 'setAt', value })
@@ -199,11 +203,11 @@ export function useMeteoLayer(
       return null
     }
     const pkid = mapSelection.selected.pkid
-    return state.loadedFeatures.find((feature) => feature.station_pkid === pkid) ?? null
+    return state.loadedFeatures.find((feature) => feature.properties.station_pkid === pkid) ?? null
   }, [mapSelection.selected, state.loadedFeatures])
 
   const valueRange = useMemo(
-    () => computeValueRange(state.loadedFeatures.map((feature) => feature.value)),
+    () => computeValueRange(state.loadedFeatures.map((feature) => feature.properties.value)),
     [state.loadedFeatures],
   )
 
@@ -223,14 +227,12 @@ export function useMeteoLayer(
     if (!context || !canLoadLayer(state, scope) || state.selectedVariableCode === null || scope.kind === 'aoi-missing') {
       return
     }
-    const selContext = selectedContextOf(state)
     const atIso = datetimeLocalToUtcIso(state.atInput)
-    if (!selContext || atIso === null) {
+    if (atIso === null) {
       return
     }
     const maxAgeSeconds = Number(state.maxAgeSecondsInput)
     const variableCode = state.selectedVariableCode
-    const variable: VariableOut | undefined = state.variables.find((item) => item.code === variableCode)
 
     layerAbortRef.current?.abort()
     const controller = new AbortController()
@@ -239,8 +241,7 @@ export function useMeteoLayer(
     dispatch({ type: 'layerLoading' })
 
     void fetchLayerObservations(
-      { variableCode, at: atIso, maxAgeSeconds, context: selContext,
-        scope: scope.kind === 'aoi' ? { bbox: scope.bbox } : undefined },
+      { variableCode, at: atIso, maxAgeSeconds, scope: scope.kind === 'aoi' ? { bbox: scope.bbox } : undefined },
       { signal: controller.signal },
     ).then((result) => {
       if (!layerGuard.isCurrent(token)) {
@@ -254,9 +255,7 @@ export function useMeteoLayer(
         return
       }
       const collection = result.data
-      const loadedProperties = collection.features.map((feature) => feature.properties)
-      const values = loadedProperties.map((properties) => properties.value)
-      const range = computeValueRange(values)
+      const range = computeValueRange(collection.features.map((feature) => feature.properties.value))
       applyMeteoFeatures(context.meteoSource, collection, (value) => colorForValue(value, range))
 
       // Read the *current* selection (via the ref, not the `mapSelection`
@@ -272,20 +271,20 @@ export function useMeteoLayer(
       const currentSelection = mapSelectionRef.current
       if (
         currentSelection.selected?.kind === 'station' &&
-        !isStationLoaded(loadedProperties, currentSelection.selected.pkid)
+        !isStationLoaded(collection.features, currentSelection.selected.pkid)
       ) {
         currentSelection.select(null)
       }
 
       dispatch({
         type: 'layerLoaded',
-        features: loadedProperties,
+        features: collection.features,
         appliedQuery: {
-          variableCode,
-          variableName: variable?.name ?? collection.meta.variable.name,
-          unitCode: variable?.unit?.code ?? collection.meta.variable.unit_code,
-          unitName: variable?.unit?.name ?? collection.meta.variable.unit_name,
-          context: collection.meta.context,
+          // Described from the response's own meta, i.e. what the backend
+          // actually applied - never from the current selector state.
+          variableCode: collection.meta.variable.code,
+          variableName: collection.meta.variable.name,
+          unit: collection.meta.variable.unit,
           at: collection.meta.at,
           maxAgeSeconds: collection.meta.max_age_seconds,
           scope,
@@ -310,7 +309,6 @@ export function useMeteoLayer(
     canLoadLayer: canLoadLayer(state, effectiveScope),
     hasUnappliedChanges: hasUnappliedChanges(state, effectiveScope),
     selectVariable,
-    selectContext,
     setAt,
     setMaxAgeSeconds,
     selectMaxAgePreset,

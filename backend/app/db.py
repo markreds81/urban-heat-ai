@@ -12,24 +12,24 @@ from .config import Settings
 logger = logging.getLogger('uhai.db')
 
 _REQUIRED_TABLES = (
+    'uhai.meteo_source',
+    'uhai.meteo_network',
     'uhai.meteo_station',
-    'uhai.meteo_variable',
-    'uhai.meteo_unit',
     'uhai.meteo_observation',
 )
 
-# Columns the backend's queries actually select. This is deliberately a
-# metadata-only check (information_schema.columns), never a data read, and it
-# is not exhaustive of every column in the schema - only the ones this API
-# depends on, so a database missing e.g. `wmo_fxy` (a column added by
-# legacy variable-schema migrations) is caught here as "not ready" instead of
-# every query against it failing with a 500.
+# Columns the backend's queries actually select or filter on. This is
+# deliberately a metadata-only check (information_schema.columns), never a
+# data read, and it is not exhaustive of every column in the schema - only
+# the ones this API depends on, so a database still on an older model (e.g.
+# station `source`/`network` text columns instead of the network foreign
+# key, or observations without `temperature`/`humidity`) is caught here as
+# "not ready" instead of every query against it failing with a 500.
 _REQUIRED_COLUMNS: dict[str, tuple[str, ...]] = {
-    'meteo_station': ('pkid', 'source', 'network', 'code', 'display_name', 'elevation', 'geom'),
-    'meteo_variable': ('pkid', 'code', 'name', 'fk_meteo_unit', 'wmo_fxy'),
-    'meteo_unit': ('pkid', 'code', 'name', 'wmo_uri'),
-    'meteo_observation': ('pkid', 'fk_meteo_station', 'fk_meteo_variable', 'observed_at', 'value',
-                           'level_type', 'level_value', 'level_type2', 'level_value2', 'timerange', 'reliable'),
+    'meteo_source': ('pkid', 'code', 'display_name'),
+    'meteo_network': ('pkid', 'fk_meteo_source', 'code', 'display_name'),
+    'meteo_station': ('pkid', 'fk_meteo_network', 'code', 'display_name', 'elevation', 'geom'),
+    'meteo_observation': ('pkid', 'fk_meteo_station', 'observed_at', 'registered_at', 'temperature', 'humidity'),
 }
 
 

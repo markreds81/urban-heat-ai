@@ -90,8 +90,8 @@ It does not change the station/observed_at uniqueness key.
 
 `init/01-schema.sql` defines `staging.import_airqino` (spelling as requested).
 Installing its definition does not invoke it. The manually loaded raw table is
-**staging.airqino**, not staging.airquino; it must exist before invoking the
-function. Initialization now includes its raw columns and `loaded int4 NOT NULL
+**staging.meteo_airqino** (not staging.airqino or staging.airquino); it must exist
+before invoking the function. Initialization now includes its raw columns and `loaded int4 NOT NULL
 DEFAULT 0`, without any data.
 
 The function loops over raw rows with `loaded = 0`, matches stations by source=`CNR`,
@@ -135,7 +135,7 @@ Fresh initialization seeds no application data, including catalogs.
 `staging.import_airqino` uses provider `CNR` / CNR and network `AQ` / AirQino. It looks up these
 codes (creating absent catalog entries), never hardcodes numeric PKs, and uses
 the resolved network FK for station lookup/insertion. The import has been run with confirmed Celsius, relative humidity percent and
-observation-time semantics. It reads only `staging.airqino.loaded = 0`; successful
+observation-time semantics. It reads only `staging.meteo_airqino.loaded = 0`; successful
 rows (including identical existing observations) increment `loaded`. Missing
 timezones, NaN values and other invalid/conflicting input rows remain pending.
 Unexpected database failures still abort the transaction.
@@ -148,7 +148,7 @@ separately. An automated historical import log is not yet implemented.
 
 `staging.import_sir()` is installed by `database/init/01-schema.sql`, without
 being invoked. The current database has provider `MH` / MeteoHub and network
-`SIR` / SIR TToscana; fresh initialization remains data-free. The function
+`SIR` / SIR Toscana; fresh initialization remains data-free. The function
 creates these catalog entries if missing.
 
 Only `staging.sir_observation.loaded = 0` rows are considered. Supported inputs

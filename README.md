@@ -42,10 +42,11 @@ The following additional sources are *planned* and still to be studied:
 ## Current status
 
 Sprint 1 delivered a first working prototype of the Web GIS interface. A
-local PostGIS development service holds imported MeteoHub observations,
-exposed read-only by a Python/FastAPI backend. The frontend now consumes
-that backend: a **meteorological observations layer** lets a user pick a
-variable, an exact measurement context and a UTC reference instant, load a
+local PostGIS development service holds imported station observations
+(source → network → station → observation), exposed read-only by a
+Python/FastAPI backend. The frontend now consumes that backend: a
+**meteorological observations layer** lets a user pick air temperature or
+relative humidity and a UTC reference instant, load a
 GeoJSON point layer onto the OpenLayers map, and inspect one station's
 observation on click. The sidebar is organized as two tabs, **Explore**
 (layer management) and **Details** (whatever is currently selected on the
@@ -95,43 +96,47 @@ detail types. There is still no satellite ingestion and no AI model.
 
 - In Explore's "Meteorological observations" section (expandable/
   collapsible independently of the layer's own visibility toggle): variable
-  selection (code, name, unit), measurement-context selection (with a
-  collapsible "context details" disclosure for the full field-by-field
-  breakdown - the context choice itself is never hidden this way), a UTC
-  reference instant, a maximum age tolerance (presets **Exact**, **15 min**,
+  selection between **air temperature (°C)** and **relative humidity (%)**,
+  with the selected variable's overall data extent (observation count and
+  first/last UTC instant), a UTC reference instant (initially suggested from
+  the latest observation of that variable, never overriding a manual
+  choice), a maximum age tolerance (presets **Exact**, **15 min**,
   **30 min**, **1 h**, or **Custom** for a free-form value, with the same
-  validation regardless of how it was set), and an explicit **Load/Refresh
+  validation regardless of how it was set; **15 min** by default), and an
+  explicit **Load/Refresh
   layer** action.
 - A **"Changes not applied"** notice appears the moment the controls above
   differ from what is actually loaded on the map, and disappears again once
   a load applies them - it is never possible to mistake an in-progress
   filter change for what is displayed.
-- Variables and measurement contexts are read from the backend
-  (`/api/v1/meteo/variables`, `/api/v1/meteo/availability`); nothing is
-  hardcoded or duplicated from the WMO catalog.
+- The variable list (code, name, unit) comes from the backend's small static
+  catalog (`/api/v1/meteo/variables`); the frontend does not hardcode it.
+  Every query - layer, availability, calendar, instant counts, history -
+  considers only observations where the selected variable has a value.
+  Switching variable cancels a layer load still in flight and discards late
+  responses for the previous variable.
 - A dedicated OpenLayers `VectorLayer`, reprojecting the backend's
   EPSG:4326 GeoJSON into the map view's EPSG:3857 explicitly on read.
   Reloading replaces its features without recreating the map or any other
   layer/interaction.
-- Click a station to see its detail in the **Details** tab: name, value and
-  unit, and actual UTC timestamp first, then source/network, variable, age
-  relative to the requested instant, full measurement context, and
-  reliability (`true`/`false`/unknown, kept distinct). Closing it and
+- Click a station to see its detail in the **Details** tab: name and code
+  (unique within its network), source and network (readable name and code),
+  elevation in metres, EPSG:4326 coordinates, the displayed variable with
+  value and unit, the observation instant, the instant the source system
+  registered it (when the source supplies it), and the age relative to the
+  requested instant. All times are UTC and labelled so; an absent value
+  (e.g. unknown elevation or registration time) reads "Not available",
+  never zero or an invented value. Closing it and
   clicking the very same station again reopens it immediately. The detail
   closes itself, or updates to the same station's new value, when the layer
   is reloaded and that station is no longer (or still) present.
-- Air temperature (`B12101`) is **displayed** in °C (`°C = K − 273.15`)
-  whenever the API reports its unit as `K`; this is a presentation-only
-  conversion in `frontend/src/utils/unitDisplay.ts`; the API response, the
-  application state and the map feature properties keep the original
-  Kelvin value untouched. No other variable is converted — a pressure in
-  `Pa` is still shown in `Pa` — and a variable with a missing or
-  unrecognized unit is shown as-is, never guessed at or labelled `°C`.
+- Values are shown exactly as the backend returns them - temperature
+  already in °C, relative humidity in % - with numeric formatting only
+  (`frontend/src/utils/unitDisplay.ts`). There is no unit conversion
+  anywhere in the frontend.
 - A simple linear colour scale (not a heatmap or interpolation) over the
-  currently loaded values (computed on the original Kelvin values for
-  temperature, since °C is a linear conversion and does not change a
-  value's relative position in the scale), with a legend reporting
-  variable, displayed unit and the displayed min/max.
+  currently loaded values, with a legend reporting variable, unit and the
+  loaded min/max.
 - Distinct, explicit states for backend-unavailable, HTTP failures
   (including invalid parameters), loading, and an empty result; a failed
   reload keeps the previous layer visible and says so, rather than
@@ -155,19 +160,19 @@ detail types. There is still no satellite ingestion and no AI model.
   this instant" from "anywhere within the current tolerance, including
   exact matches" - two different questions that are never merged into one
   count. All of this reacts to the in-preparation selection (variable,
-  context, instant, tolerance, scope), independently of whatever is actually
+  instant, tolerance, scope), independently of whatever is actually
   loaded on the map. See `backend/README.md`, "Temporal availability", for
-  the exact semantics and the two new endpoints behind it.
+  the exact semantics and the endpoints behind it.
 - **Observation history** (Details, for the inspected station): an explicit
   UTC "From"/"To" range and a Load action over
-  `/stations/{pkid}/observations`, using that station's own variable and
-  context (not Explore's in-preparation filters). Handles pagination without
+  `/stations/{pkid}/observations`, using the variable of the layer that
+  opened the detail (not Explore's in-preparation filters). Handles pagination without
   truncating silently - it keeps fetching pages until complete or until a
   client-side display cap is hit, in which case it says so and asks for a
   narrower range rather than showing a partial series as complete. Plotted
   as unconnected points (no line, no interpolation across gaps) in a small
-  hand-rolled SVG chart, plus the same data as a plain table; Celsius
-  conversion for `B12101` applies here too, presentation-only.
+  hand-rolled SVG chart, plus the same data as a plain table (with the
+  source registration time, when available).
 
 ### What is not implemented yet
 
@@ -179,12 +184,12 @@ exactly what was observed, never a filled-in or resampled series).
 ## Backend read API
 
 A Python + FastAPI backend under [`backend/`](backend/README.md) exposes
-read-only endpoints for meteorological stations, variables and observations
-already imported into PostGIS, including the GeoJSON point layer
+read-only endpoints over the operational meteorological tables
+(source → network → station → observation) already imported into PostGIS, including the GeoJSON point layer
 (`/api/v1/meteo/layers/observations`) the frontend's meteorological
 observations layer consumes. See [`backend/README.md`](backend/README.md)
 for setup, configuration, the full endpoint list, the GeoJSON contract, the
-measurement-context filter semantics, and example calls against real data.
+per-variable selection rules, and example calls against real data.
 It is a plain observed-data read API: no LST/UHI computation, no AI/model
 code, no write endpoints.
 
@@ -195,7 +200,7 @@ urban-heat-ai/
 ├── frontend/            # React + TypeScript + Vite Web GIS client
 │   ├── public/
 │   ├── src/
-│   │   ├── api/         # typed backend client, context (de)serialization
+│   │   ├── api/         # typed backend client
 │   │   ├── components/  # layout, map and sidebar React components
 │   │   ├── hooks/       # bridge between OpenLayers/backend state and React
 │   │   ├── map/         # OpenLayers logic (map, styles, AOI + meteo layers)
@@ -225,8 +230,9 @@ urban-heat-ai/
 Run `docker compose up -d --wait` from the repository root to initialize the
 `uhai` database with PostGIS and a persistent data volume. Docker is required.
 See [database/README.md](database/README.md) for credentials and lifecycle details.
-The `uhai` schema contains `meteo_unit`, `meteo_station`, `meteo_variable` and
-`meteo_observation`, with explicit sequences and spatial/time-series indexes.
+The `uhai` schema contains `meteo_source`, `meteo_network`, `meteo_station` and
+`meteo_observation`, with explicit sequences and spatial/time-series indexes;
+raw imported data live separately in `staging` and are never read by the API.
 
 ## Import MeteoHub observations
 
@@ -294,9 +300,7 @@ stopped; only the meteo panel reports it as unavailable.
    **Delete AOI** in the map toolbar to remove it, then draw a new one if
    needed.
 5. Back in **Explore**, in "Meteorological observations": pick a variable
-   (defaults to air temperature, `B12101`, if available), pick a measurement
-   context (skipped automatically when only one exists for that variable;
-   its full breakdown is available under "Show context details"), and
+   (air temperature in °C by default, or relative humidity in %), and
    choose a **geographic scope** ("Entire network", or "Area of interest" -
    only selectable once you have drawn one; it uses the AOI's bounding box,
    not an exact filter on the polygon).
@@ -313,8 +317,9 @@ stopped; only the meteo panel reports it as unavailable.
    button until the next load succeeds; the legend and summary below keep
    describing what is actually on the map throughout.
 8. Click a point on the map to see that station's observation in
-   **Details**: value and unit, actual UTC timestamp, age relative to the
-   requested instant, full measurement context and reliability. If the click
+   **Details**: station name and code, source and network, elevation,
+   coordinates, value and unit, observation and source-registration times
+   (UTC), and age relative to the requested instant. If the click
    also hits the AOI, a compact chooser lets you pick which one to inspect.
    Below it, set a UTC **From**/**To** range and click **Load series** to
    see that station's own observation history as a small scatter chart
@@ -336,13 +341,14 @@ stopped; only the meteo panel reports it as unavailable.
 
 ### Available now (backend read API)
 
-- Python + FastAPI read API over the PostGIS meteorological schema: stations,
-  variables, station time series, context/availability discovery and a
-  GeoJSON observations layer. See [`backend/README.md`](backend/README.md).
+- Python + FastAPI read API over the operational meteorological tables:
+  stations with source/network, a static temperature/humidity catalog,
+  station time series, temporal availability and a GeoJSON observations
+  layer. See [`backend/README.md`](backend/README.md).
 
 ### Available now (meteorological observations layer)
 
-- Frontend variable/context/instant selection backed by the API (Explore
+- Frontend variable/instant selection backed by the API (Explore
   tab, tolerance presets, "changes not applied" notice), an OpenLayers point
   layer, a station detail view (Details tab) and a value-based legend.
   See "What the meteorological observations layer implements" above.
@@ -450,7 +456,7 @@ Fresh initialization seeds no application data, including catalogs.
 `staging.import_airqino` uses provider `CNR` / CNR and network `AQ` / AirQino. It looks up these
 codes (creating absent catalog entries), never hardcodes numeric PKs, and uses
 the resolved network FK for station lookup/insertion. The import has been run with confirmed Celsius, relative humidity percent and
-observation-time semantics. It reads only `staging.airqino.loaded = 0`; successful
+observation-time semantics. It reads only `staging.meteo_airqino.loaded = 0`; successful
 rows (including identical existing observations) increment `loaded`. Missing
 timezones, NaN values and other invalid/conflicting input rows remain pending.
 Unexpected database failures still abort the transaction.
@@ -462,7 +468,7 @@ separately. An automated historical import log is not yet implemented.
 SIR operational import: `staging.import_sir()` reads only pending `loaded = 0`
 rows, promotes 2 m instantaneous temperature (K to Celsius) and relative humidity,
 and merges missing fields per station/time without overwriting conflicts.
-Provider/network are `MH` / MeteoHub and `SIR` / SIR TToscana. Internal station
+Provider/network are `MH` / MeteoHub and `SIR` / SIR Toscana. Internal station
 codes derive from coordinates, not absent external IDs. Other variables/contexts
 remain pending. The function is installed but real SIR promotion has not run.
 See `database/README.md` for identity limits and regression tests.

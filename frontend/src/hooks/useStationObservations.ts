@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { describeApiError, fetchStationObservations } from '../api/meteoClient'
-import type { ObservationContext, ObservationOut } from '../types/meteo'
+import type { ObservationOut } from '../types/meteo'
 import { createLatestRequestGuard } from '../utils/latestRequest'
 import { datetimeLocalToUtcIso, utcIsoToDatetimeLocal } from '../utils/utcTime'
 
@@ -56,11 +56,11 @@ function defaultRangeInputs(observedAtIso: string): { from: string; to: string }
  * explicit action - never automatically, and never silently replacing an
  * already-loaded series just because the inputs changed.
  *
- * Uses the *inspected* station's own variable and context (from the
- * already-loaded layer feature that opened this detail), never Explore's
+ * Uses the *inspected* station's own variable (from the already-loaded
+ * layer feature that opened this detail), never Explore's
  * in-preparation filters, which may differ and may not even be applied yet
  * (see components/sidebar/MeteoStationDetail.tsx). Callers should mount a
- * fresh instance (e.g. via a React `key` on station/variable/context) when
+ * fresh instance (e.g. via a React `key` on station/variable) when
  * the inspected station changes, rather than trying to reuse one across
  * different stations - that keeps "a response for the old station must
  * never overwrite the new one" a non-issue by construction, on top of the
@@ -70,7 +70,6 @@ function defaultRangeInputs(observedAtIso: string): { from: string; to: string }
 export function useStationObservations(
   stationPkid: number,
   variableCode: string,
-  context: ObservationContext,
   observedAtIso: string,
 ): StationObservationsController {
   const initial = defaultRangeInputs(observedAtIso)
@@ -105,7 +104,7 @@ export function useStationObservations(
       for (;;) {
         const result = await fetchStationObservations(
           stationPkid,
-          { variableCode, start: fromIso, end: toIso, context, offset },
+          { variableCode, start: fromIso, end: toIso, offset },
           { signal: controller.signal },
         )
         if (!guard.isCurrent(token)) {
@@ -137,7 +136,7 @@ export function useStationObservations(
         offset += result.data.pagination.returned
       }
     })()
-  }, [stationPkid, variableCode, context, fromIso, toIso, guard])
+  }, [stationPkid, variableCode, fromIso, toIso, guard])
 
   useEffect(() => {
     return () => {

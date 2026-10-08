@@ -16,27 +16,27 @@ function sampleCollection(): LayerFeatureCollection {
         geometry: { type: 'Point', coordinates: [11.2558, 43.7696] },
         properties: {
           station_pkid: 7,
+          station_code: 'SIR-0007',
           station_display_name: 'Firenze',
-          source: 'meteohub',
-          network: 'sir-toscana',
+          station_elevation: 50,
+          source: { pkid: 6, code: 'MH', display_name: 'MeteoHub' },
+          network: { pkid: 6, code: 'SIR', display_name: 'SIR Toscana' },
           observation_pkid: 12345,
-          variable_code: 'B12101',
-          variable_name: 'Temperature/air temperature',
-          value: 305.35,
-          unit_code: 'K',
-          unit_name: 'kelvin',
+          variable_code: 'temperature',
+          variable_name: 'Air temperature',
+          value: 32.2,
+          unit: '°C',
           observed_at: '2026-08-07T23:55:00Z',
+          registered_at: null,
           age_seconds: 0,
-          reliable: null,
-          context: { level_type: 103, level_value: 2000, level_type2: null, level_value2: null, timerange: [254, 0, 0] },
         },
       },
     ],
     meta: {
-      variable: { pkid: 2, code: 'B12101', name: 'Temperature/air temperature', unit_code: 'K', unit_name: 'kelvin' },
+      variable: { code: 'temperature', name: 'Air temperature', unit: '°C' },
       at: '2026-08-07T23:55:00Z',
       max_age_seconds: 3600,
-      context: { level_type: 103, level_value: 2000, level_type2: null, level_value2: null, timerange: [254, 0, 0] },
+      scope: { network: null, source: null, bbox: null },
     },
   }
 }
@@ -65,8 +65,9 @@ describe('applyMeteoFeatures', () => {
     applyMeteoFeatures(source, sampleCollection(), () => '#000')
 
     const properties = source.getFeatures()[0]!.getProperties()
-    expect(properties['value']).toBe(305.35)
-    expect(properties['unit_code']).toBe('K')
+    expect(properties['value']).toBe(32.2)
+    expect(properties['unit']).toBe('°C')
+    expect(properties['registered_at']).toBeNull()
   })
 
   it('uses the station pkid as a stable feature id', () => {

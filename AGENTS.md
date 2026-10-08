@@ -88,11 +88,16 @@ anything, and keep it up to date when the project's rules change.
 - The old database volume was explicitly deleted. SIR was subsequently imported
   into staging on user request: 405 stations, 7 variables, 7 units, 735,411 observations.
   Source ident is NULL in every record, so all sir_station.external_id values are NULL.
-  AirQino import populated 11 operational stations and 7,730 observations;
+  SIR operational promotion (`staging.import_sir()`) has been run: see "SIR operational
+  import" below for the verified state. AirQino import populated 11 operational stations and 7,730 observations;
   454 invalid raw rows remain pending. Do not promote data or import additional sources
   until the user explicitly requests it.
-- Existing meteo API/frontend integration still needs adaptation to this schema;
-  do not claim that the old layer works against the new database.
+- The meteo API and frontend read only the operational tables
+  (`meteo_source`/`meteo_network`/`meteo_station`/`meteo_observation`), never
+  `staging.*`. Selectable variables are a static backend catalog
+  (`temperature` °C, `humidity` %) with an explicit column whitelist; every
+  query considers only rows where the selected variable is not NULL. BUFR
+  context/`reliable` parameters were removed. See backend/README.md.
 - During schema modeling, keep one canonical, data-free initialization file:
   `database/init/01-schema.sql`, including import function definitions. Compose
   mounts only this file. Do not maintain migrations until the model stabilizes.
@@ -140,10 +145,9 @@ anything, and keep it up to date when the project's rules change.
   small hand-rolled SVG, no charting library) - no line, no gap
   interpolation, since there is no verified nominal acquisition calendar to
   tell a real gap from irregular reporting.
-- Air temperature (`B12101`) is converted Kelvin→Celsius for display only,
-  in `frontend/src/utils/unitDisplay.ts`; API responses, application state
-  and map feature properties stay in the original WMO units untouched. No
-  other variable is converted.
+- (Superseded) The former display-only Kelvin→Celsius conversion for
+  `B12101` was removed with the operational model: values arrive in °C/%
+  and are only formatted, never converted, in the frontend.
 - Sidebar reorganized into Explore (per-layer visibility + collapsible
   controls) and Details (whatever is selected on the map) tabs; AOI actions
   moved to a map-overlaid toolbar. Selection (station/AOI) is unified in
@@ -217,7 +221,7 @@ Fresh initialization seeds no application data, including catalogs.
 `staging.import_airqino` uses provider `CNR` / CNR and network `AQ` / AirQino. It looks up these
 codes (creating absent catalog entries), never hardcodes numeric PKs, and uses
 the resolved network FK for station lookup/insertion. The import has been run with confirmed Celsius, relative humidity percent and
-observation-time semantics. It reads only `staging.airqino.loaded = 0`; successful
+observation-time semantics. It reads only `staging.meteo_airqino.loaded = 0`; successful
 rows (including identical existing observations) increment `loaded`. Missing
 timezones, NaN values and other invalid/conflicting input rows remain pending.
 Unexpected database failures still abort the transaction.
@@ -229,9 +233,17 @@ separately. An automated historical import log is not yet implemented.
 SIR operational import: `staging.import_sir()` reads only pending `loaded = 0`
 rows, promotes 2 m instantaneous temperature (K to Celsius) and relative humidity,
 and merges missing fields per station/time without overwriting conflicts.
-Provider/network are `MH` / MeteoHub and `SIR` / SIR TToscana. Internal station
-codes derive from coordinates, not absent external IDs. Other variables/contexts
-remain pending. The function is installed but real SIR promotion has not run.
+Provider/network are `MH` / MeteoHub and `SIR` / SIR Toscana. Internal station codes derive from coordinates, not absent
+external IDs. Other variables/contexts remain pending.
+
+SIR promotion has been run. State verified read-only on 2026-10-08:
+- `staging.sir_observation`: 280,775 rows `loaded = 1` (all B12101 163,976 and
+  B13003 116,799) and 454,636 rows `loaded = 0` (B13011 266,473, B11001 81,310,
+  B11002 81,310, B10004 17,341, B13012 8,202), i.e. unsupported variables.
+- `uhai`: 264 SIR stations (of 405 staging stations) and 163,977 observations,
+  163,976 with temperature, 116,799 with humidity, 116,798 with both;
+  observed 2026-08-01T00:00Z–2026-08-07T23:55Z; `registered_at` is NULL everywhere.
+Do not re-run or extend the promotion unless the user explicitly requests it.
 See `database/README.md` for identity limits and regression tests.
 
 ITIS: `staging.import_itis` is installed; raw data are in `staging.meteo_itis`

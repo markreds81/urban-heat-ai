@@ -1,11 +1,11 @@
 import type { ObservationOut } from '../../types/meteo'
-import { displayValueFor, formatDisplayValue } from '../../utils/unitDisplay'
+import { formatDisplayValue } from '../../utils/unitDisplay'
 import { formatUtc } from '../../utils/utcTime'
 
 interface StationObservationChartProps {
   observations: ObservationOut[]
-  variableCode: string
-  unitCode: string | null
+  /** Unit symbol reported by the backend (`°C`, `%`); values are plotted as-is. */
+  unit: string
   /** The `[start, end)` UTC range actually requested and completed (see
    * hooks/useStationObservations.ts) - this is the chart's X-axis domain,
    * never the loaded controls' current From/To (which may since have been
@@ -51,14 +51,14 @@ function formatAxisTick(iso: string): string {
  * since this project has no verified nominal acquisition calendar to
  * tell the two apart.
  */
-export function StationObservationChart({ observations, variableCode, unitCode, loadedRange }: StationObservationChartProps) {
+export function StationObservationChart({ observations, unit, loadedRange }: StationObservationChartProps) {
   if (observations.length === 0) {
     return null
   }
 
   const displayed = observations.map((observation) => ({
     at: new Date(observation.observed_at).getTime(),
-    ...displayValueFor(variableCode, observation.value, unitCode),
+    value: observation.value,
   }))
 
   const minTime = new Date(loadedRange.start).getTime()
@@ -78,8 +78,6 @@ export function StationObservationChart({ observations, variableCode, unitCode, 
   const y = (value: number) =>
     PADDING.top + plotHeight - (maxValue === minValue ? plotHeight / 2 : ((value - minValue) / (maxValue - minValue)) * plotHeight)
 
-  const unitSymbol = displayed[0]!.unitSymbol
-
   return (
     <svg
       viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
@@ -98,7 +96,7 @@ export function StationObservationChart({ observations, variableCode, unitCode, 
         {formatDisplayValue(maxValue, 1)}
       </text>
       <text x={2} y={y(minValue)} className="station-chart__tick" dominantBaseline="auto">
-        {formatDisplayValue(minValue, 1)}{unitSymbol}
+        {formatDisplayValue(minValue, 1)} {unit}
       </text>
       <text x={PADDING.left} y={HEIGHT - 4} className="station-chart__tick" textAnchor="start">
         {formatAxisTick(loadedRange.start)}
@@ -109,7 +107,7 @@ export function StationObservationChart({ observations, variableCode, unitCode, 
       {displayed.map((point, index) => (
         <circle key={observations[index]!.pkid} cx={x(point.at)} cy={y(point.value)} r={2.2} className="station-chart__point">
           <title>
-            {formatUtc(observations[index]!.observed_at)}: {formatDisplayValue(point.value)} {point.unitSymbol}
+            {formatUtc(observations[index]!.observed_at)}: {formatDisplayValue(point.value)} {unit}
           </title>
         </circle>
       ))}

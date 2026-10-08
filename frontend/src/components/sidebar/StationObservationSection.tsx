@@ -2,7 +2,7 @@ import { RefreshCw } from 'lucide-react'
 
 import { useStationObservations } from '../../hooks/useStationObservations'
 import type { LayerFeatureProperties } from '../../types/meteo'
-import { displayValueFor, formatDisplayValue } from '../../utils/unitDisplay'
+import { NOT_AVAILABLE, formatMeasurement } from '../../utils/unitDisplay'
 import { formatUtc } from '../../utils/utcTime'
 import { StationObservationChart } from './StationObservationChart'
 
@@ -13,15 +13,16 @@ interface StationObservationSectionProps {
 /**
  * Details' "Observation history": an explicit From/To UTC range and Load
  * action over `/stations/{pkid}/observations`, for the *inspected*
- * station's own variable and context (never Explore's in-preparation
- * filters - see hooks/useStationObservations.ts). Rendered with a `key` on
- * station/variable/context by the caller, so switching to a different
- * station or a differently-scoped observation starts from a clean slate
+ * station's own variable (never Explore's in-preparation filters - see
+ * hooks/useStationObservations.ts). Only observations where that variable
+ * has a value are returned. Rendered with a `key` on station/variable by
+ * the caller, so switching to a different station or variable starts from
+ * a clean slate
  * rather than trying to reset this component's state by hand.
  */
 export function StationObservationSection({ station }: StationObservationSectionProps) {
   const controller = useStationObservations(
-    station.station_pkid, station.variable_code, station.context, station.observed_at,
+    station.station_pkid, station.variable_code, station.observed_at,
   )
 
   return (
@@ -79,8 +80,7 @@ export function StationObservationSection({ station }: StationObservationSection
             <>
               <StationObservationChart
                 observations={controller.observations}
-                variableCode={station.variable_code}
-                unitCode={station.unit_code}
+                unit={station.unit}
                 loadedRange={controller.loadedRange}
               />
               <details className="observation-history__table">
@@ -90,18 +90,17 @@ export function StationObservationSection({ station }: StationObservationSection
                     <tr>
                       <th scope="col">Observed at (UTC)</th>
                       <th scope="col">Value</th>
+                      <th scope="col">Registered by the source at (UTC)</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {controller.observations.map((observation) => {
-                      const displayed = displayValueFor(station.variable_code, observation.value, station.unit_code)
-                      return (
-                        <tr key={observation.pkid}>
-                          <td>{formatUtc(observation.observed_at)}</td>
-                          <td>{formatDisplayValue(displayed.value)} {displayed.unitSymbol}</td>
-                        </tr>
-                      )
-                    })}
+                    {controller.observations.map((observation) => (
+                      <tr key={observation.pkid}>
+                        <td>{formatUtc(observation.observed_at)}</td>
+                        <td>{formatMeasurement(observation.value, station.unit)}</td>
+                        <td>{observation.registered_at === null ? NOT_AVAILABLE : formatUtc(observation.registered_at)}</td>
+                      </tr>
+                    ))}
                   </tbody>
                 </table>
               </details>

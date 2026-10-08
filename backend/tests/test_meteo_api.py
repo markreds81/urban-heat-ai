@@ -1,5 +1,6 @@
-"""Contract tests for /api/v1/meteo/* against a disposable, synthetic
-database (see tests/helpers.py). Never run against real meteorological data.
+"""Contract tests for /api/v1/meteo/* against a disposable database built from
+database/init/01-schema.sql with synthetic rows (see tests/helpers.py).
+Never run against real meteorological data.
 """
 import os
 import unittest
@@ -26,184 +27,232 @@ class MeteoApiTests(unittest.TestCase):
 
     # -- variables -----------------------------------------------------
 
-    def test_variables_lists_code_fxy_name_and_unit(self):
+    def test_variables_is_the_static_operational_catalog(self):
         body = self.client.get('/api/v1/meteo/variables').json()
-        by_code = {v['code']: v for v in body['variables']}
-        self.assertEqual(by_code['B12101']['wmo_fxy'], '012101')
-        self.assertEqual(by_code['B12101']['unit']['code'], 'K')
-        self.assertEqual(by_code['B10004']['unit']['code'], 'Pa')
+        self.assertEqual(body['variables'], [
+            {'code': 'temperature', 'name': 'Air temperature', 'unit': '°C'},
+            {'code': 'humidity', 'name': 'Relative humidity', 'unit': '%'},
+        ])
 
     # -- stations --------------------------------------------------------
 
+    def _stations(self, **params):
+        return self.client.get('/api/v1/meteo/stations', params=params)
+
     def test_stations_is_a_geojson_feature_collection_in_4326(self):
-        body = self.client.get('/api/v1/meteo/stations').json()
+        body = self._stations().json()
         self.assertEqual(body['type'], 'FeatureCollection')
         self.assertEqual(len(body['features']), 3)
-        alpha = next(f for f in body['features'] if f['properties']['code'] == 'A')
+        alpha = next(f for f in body['features'] if f['properties']['pkid'] == self.db.ids['station_a'])
         self.assertEqual(alpha['type'], 'Feature')
-        self.assertEqual(alpha['geometry']['type'], 'Point')
-        self.assertEqual(alpha['geometry']['coordinates'], [11.0, 43.0])
+        self.assertEqual(alpha['geometry'], {'type': 'Point', 'coordinates': [11.0, 43.0]})
 
-    def test_stations_filters_by_network_and_source(self):
-        body = self.client.get('/api/v1/meteo/stations', params={'network': 'alpha'}).json()
-        self.assertEqual({f['properties']['code'] for f in body['features']}, {'A', 'B'})
-        body = self.client.get('/api/v1/meteo/stations', params={'source': 'test', 'network': 'beta'}).json()
-        self.assertEqual({f['properties']['code'] for f in body['features']}, {'C'})
+    def test_station_source_and_network_are_resolved_through_foreign_keys(self):
+        alpha = self.client.get(f"/api/v1/meteo/stations/{self.db.ids['station_a']}").json()['properties']
+        self.assertEqual(alpha, {
+            'pkid': self.db.ids['station_a'], 'code': 'S1', 'display_name': 'Station Alpha', 'elevation': 120.5,
+            'source': {'pkid': self.db.ids['source_a'], 'code': 'SRCA', 'display_name': 'Source A'},
+            'network': {'pkid': self.db.ids['network_alpha'], 'code': 'ALPHA', 'display_name': 'Network Alpha'},
+        })
+        gamma = self.client.get(f"/api/v1/meteo/stations/{self.db.ids['station_c']}").json()['properties']
+        self.assertEqual(gamma['source']['code'], 'SRCB')
+        self.assertEqual(gamma['network']['code'], 'BETA')
+
+    def test_same_station_code_in_different_networks_are_distinct_stations(self):
+        features = self._stations().json()['features']
+        s1 = sorted((f['properties']['network']['code'], f['properties']['display_name'])
+                    for f in features if f['properties']['code'] == 'S1')
+        self.assertEqual(s1, [('ALPHA', 'Station Alpha'), ('BETA', 'Station Gamma')])
+
+    def test_missing_elevation_is_null_not_zero(self):
+        beta = self.client.get(f"/api/v1/meteo/stations/{self.db.ids['station_b']}").json()['properties']
+        self.assertIsNone(beta['elevation'])
+
+    def test_stations_filters_by_network_and_source_codes(self):
+        names = lambda body: {f['properties']['display_name'] for f in body['features']}  # noqa: E731
+        self.assertEqual(names(self._stations(network='ALPHA').json()), {'Station Alpha', 'Station Beta'})
+        self.assertEqual(names(self._stations(source='SRCB').json()), {'Station Gamma'})
+        self.assertEqual(names(self._stations(source='SRCA', network='BETA').json()), set())
 
     def test_stations_filters_by_bbox_and_rejects_invalid_bbox(self):
-        body = self.client.get('/api/v1/meteo/stations', params={'bbox': '11.5,43.5,12.5,44.5'}).json()
-        self.assertEqual({f['properties']['code'] for f in body['features']}, {'C'})
-        response = self.client.get('/api/v1/meteo/stations', params={'bbox': '12,44,11,43'})
-        self.assertEqual(response.status_code, 422)
+        body = self._stations(bbox='11.5,43.5,12.5,44.5').json()
+        self.assertEqual({f['properties']['display_name'] for f in body['features']}, {'Station Gamma'})
+        self.assertEqual(self._stations(bbox='12,44,11,43').status_code, 422)
 
     def test_stations_pagination_is_deterministic_and_never_truncates_silently(self):
-        first = self.client.get('/api/v1/meteo/stations', params={'limit': 1, 'offset': 0}).json()
+        first = self._stations(limit=1, offset=0).json()
         self.assertEqual(first['pagination'], {'limit': 1, 'offset': 0, 'returned': 1, 'has_more': True})
-        rest = self.client.get('/api/v1/meteo/stations', params={'limit': 2, 'offset': 1}).json()
+        rest = self._stations(limit=2, offset=1).json()
         self.assertEqual(rest['pagination'], {'limit': 2, 'offset': 1, 'returned': 2, 'has_more': False})
+        all_pkids = [f['properties']['pkid'] for f in self._stations().json()['features']]
+        paged = [f['properties']['pkid'] for f in first['features'] + rest['features']]
+        self.assertEqual(paged, all_pkids)
+        self.assertEqual(all_pkids, sorted(all_pkids))
 
-    def test_get_station_by_pkid_and_404(self):
-        station_a = self.db.ids['station_a']
-        response = self.client.get(f'/api/v1/meteo/stations/{station_a}')
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()['properties']['display_name'], 'Station Alpha')
-        response = self.client.get('/api/v1/meteo/stations/999999')
-        self.assertEqual(response.status_code, 404)
+    def test_stations_limit_above_maximum_is_rejected(self):
+        self.assertEqual(self._stations(limit=10**9).status_code, 422)
+
+    def test_get_station_404(self):
+        self.assertEqual(self.client.get('/api/v1/meteo/stations/999999').status_code, 404)
 
     # -- station observations --------------------------------------------
 
-    def _observations(self, **params):
-        station_a = self.db.ids['station_a']
-        defaults = dict(variable='B12101', start='2026-08-01T00:00:00+00:00', end='2026-08-01T00:10:00+00:00')
-        return self.client.get(f'/api/v1/meteo/stations/{station_a}/observations', params={**defaults, **params})
+    def _observations(self, station='station_a', **params):
+        defaults = dict(variable='temperature', start='2026-08-01T00:00:00+00:00', end='2026-08-01T00:12:00+00:00')
+        return self.client.get(f'/api/v1/meteo/stations/{self.db.ids[station]}/observations',
+                               params={**defaults, **params})
 
-    def test_observations_interval_is_half_open_and_ordered(self):
+    def test_observations_return_celsius_temperature_without_conversion(self):
         body = self._observations().json()
-        values = [(o['observed_at'], o['value']) for o in body['observations']]
-        self.assertEqual(values, [
-            ('2026-08-01T00:00:00Z', 300.0),
-            ('2026-08-01T00:05:00Z', 300.5),
-            ('2026-08-01T00:09:00Z', 310.0),
+        self.assertEqual(body['variable'], {'code': 'temperature', 'name': 'Air temperature', 'unit': '°C'})
+        self.assertEqual([(o['observed_at'], o['value']) for o in body['observations']], [
+            ('2026-08-01T00:00:00Z', 30.0),
+            ('2026-08-01T00:05:00Z', 31.5),
+            ('2026-08-01T00:10:00Z', 32.2),
         ])
-        self.assertEqual(body['variable']['unit_code'], 'K')
 
-    def test_observations_context_filter_separates_measurement_heights(self):
-        ctx1_only = self._observations(level_value=2000).json()['observations']
-        self.assertEqual(len(ctx1_only), 2)
-        self.assertTrue(all(o['context']['level_value'] == 2000 for o in ctx1_only))
+    def test_observations_only_include_rows_where_the_variable_is_present(self):
+        temperature = self._observations().json()['observations']
+        humidity = self._observations(variable='humidity').json()['observations']
+        # 00:11 has humidity only, 00:05 temperature only.
+        self.assertNotIn('2026-08-01T00:11:00Z', [o['observed_at'] for o in temperature])
+        self.assertEqual([(o['observed_at'], o['value']) for o in humidity], [
+            ('2026-08-01T00:00:00Z', 40.0),
+            ('2026-08-01T00:10:00Z', 45.0),
+            ('2026-08-01T00:11:00Z', 50.0),
+        ])
+        self.assertTrue(all(o['value'] is not None for o in temperature + humidity))
 
-    def test_observations_explicit_null_filter_differs_from_omitted(self):
-        # No fixture row has a NULL level_value: omitting the filter matches
-        # everything, an explicit 'null' filter must match nothing.
-        omitted = self._observations().json()['observations']
-        explicit_null = self._observations(level_value='null').json()['observations']
-        self.assertEqual(len(omitted), 3)
-        self.assertEqual(explicit_null, [])
+    def test_observations_registered_at_is_preserved_or_null(self):
+        observations = self._observations().json()['observations']
+        self.assertEqual(observations[0]['registered_at'], '2026-08-01T00:01:30Z')
+        self.assertIsNone(observations[1]['registered_at'])
 
-    def test_observations_reliable_tristate(self):
-        wide = dict(end='2026-08-01T00:11:00+00:00')
-        self.assertEqual(len(self._observations(reliable='true', **wide).json()['observations']), 1)
-        self.assertEqual(len(self._observations(reliable='false', **wide).json()['observations']), 1)
-        self.assertEqual(len(self._observations(reliable='null', **wide).json()['observations']), 2)
+    def test_observations_station_carries_source_and_network(self):
+        station = self._observations(station='station_c').json()['station']
+        self.assertEqual(station['code'], 'S1')
+        self.assertEqual(station['source']['code'], 'SRCB')
+        self.assertEqual(station['network']['display_name'], 'Network Beta')
+
+    def test_observations_interval_is_half_open(self):
+        body = self._observations(end='2026-08-01T00:10:00+00:00').json()
+        self.assertEqual([o['observed_at'] for o in body['observations']],
+                         ['2026-08-01T00:00:00Z', '2026-08-01T00:05:00Z'])
 
     def test_observations_pagination(self):
-        first = self._observations(limit=1, offset=0).json()
-        self.assertEqual(first['pagination'], {'limit': 1, 'offset': 0, 'returned': 1, 'has_more': True})
-        last = self._observations(limit=1, offset=2).json()
-        self.assertEqual(last['pagination'], {'limit': 1, 'offset': 2, 'returned': 1, 'has_more': False})
+        first = self._observations(limit=2, offset=0).json()
+        self.assertEqual(first['pagination'], {'limit': 2, 'offset': 0, 'returned': 2, 'has_more': True})
+        last = self._observations(limit=2, offset=2).json()
+        self.assertEqual(last['pagination'], {'limit': 2, 'offset': 2, 'returned': 1, 'has_more': False})
+        self.assertEqual([o['observed_at'] for o in first['observations'] + last['observations']],
+                         [o['observed_at'] for o in self._observations().json()['observations']])
 
     def test_observations_invalid_input(self):
         self.assertEqual(self._observations(start='2026-08-01T00:10:00+00:00',
                                              end='2026-08-01T00:00:00+00:00').status_code, 422)
-        self.assertEqual(self._observations(variable='B99999').status_code, 422)
+        self.assertEqual(self._observations(variable='B12101').status_code, 422)
+        self.assertEqual(self._observations(variable='pressure').status_code, 422)
         response = self.client.get('/api/v1/meteo/stations/999999/observations',
-                                    params=dict(variable='B12101', start='2026-08-01T00:00:00+00:00',
+                                    params=dict(variable='temperature', start='2026-08-01T00:00:00+00:00',
                                                 end='2026-08-01T00:10:00+00:00'))
         self.assertEqual(response.status_code, 404)
 
     # -- availability ------------------------------------------------------
 
-    def test_availability_lists_distinct_contexts_with_time_range(self):
-        body = self.client.get('/api/v1/meteo/availability', params={'variable': 'B12101'}).json()
-        contexts = {c['context']['level_value']: c for c in body['contexts']}
-        self.assertEqual(contexts[2000.0]['count'], 4)
-        self.assertEqual(contexts[2000.0]['first_observed_at'], '2026-08-01T00:00:00Z')
-        self.assertEqual(contexts[2000.0]['last_observed_at'], '2026-08-01T00:10:00Z')
-        self.assertEqual(contexts[10000.0]['count'], 1)
+    def _availability(self, **params):
+        return self.client.get('/api/v1/meteo/availability', params=params).json()
 
-    def test_availability_filters_by_station_and_network(self):
-        station_b = self.db.ids['station_b']
-        body = self.client.get('/api/v1/meteo/availability',
-                                params={'variable': 'B12101', 'station': station_b}).json()
-        self.assertEqual(len(body['contexts']), 1)
-        self.assertEqual(body['contexts'][0]['count'], 1)
-        body = self.client.get('/api/v1/meteo/availability',
-                                params={'variable': 'B12101', 'network': 'beta'}).json()
-        self.assertEqual(body['contexts'], [])
+    def test_availability_counts_only_the_selected_variable(self):
+        temperature = self._availability(variable='temperature')
+        self.assertEqual(temperature['count'], 5)
+        self.assertEqual(temperature['first_observed_at'], '2026-08-01T00:00:00Z')
+        self.assertEqual(temperature['last_observed_at'], '2026-08-01T00:10:00Z')
+        humidity = self._availability(variable='humidity')
+        self.assertEqual(humidity['count'], 6)
+        self.assertEqual(humidity['last_observed_at'], '2026-08-01T00:11:00Z')
+
+    def test_availability_filters_by_station_network_source_and_bbox(self):
+        self.assertEqual(self._availability(variable='temperature', station=self.db.ids['station_b'])['count'], 1)
+        self.assertEqual(self._availability(variable='humidity', station=self.db.ids['station_b'])['count'], 2)
+        self.assertEqual(self._availability(variable='temperature', network='BETA')['count'], 1)
+        self.assertEqual(self._availability(variable='temperature', source='SRCA')['count'], 4)
+        scoped = self._availability(variable='temperature', bbox='10.9,42.9,11.1,43.1')
+        self.assertEqual(scoped['count'], 3)
+        self.assertEqual(scoped['filters']['bbox'], [10.9, 42.9, 11.1, 43.1])
+
+    def test_availability_with_no_matching_data_has_null_extent(self):
+        body = self._availability(variable='temperature', network='NOPE')
+        self.assertEqual((body['count'], body['first_observed_at'], body['last_observed_at']), (0, None, None))
 
     # -- layers/observations -----------------------------------------------
 
     def _layer(self, **params):
-        params = dict(variable='B12101', **params)
+        params = {'variable': 'temperature', 'at': '2026-08-01T00:10:00+00:00', 'max_age_seconds': 600, **params}
         return self.client.get('/api/v1/meteo/layers/observations', params=params)
 
-    def test_layer_requires_a_fully_specified_context(self):
-        response = self._layer(at='2026-08-01T00:10:00+00:00', max_age_seconds=600,
-                                level_type=103, level_type2='null', timerange='254,0,0')
-        # level_value omitted entirely -> ambiguous context.
-        self.assertEqual(response.status_code, 422)
+    def _layer_by_station(self, **params):
+        return {f['properties']['station_display_name']: f for f in self._layer(**params).json()['features']}
 
-    def test_layer_selects_latest_within_window_one_per_station(self):
-        response = self._layer(at='2026-08-01T00:10:00+00:00', max_age_seconds=600,
-                                level_type=103, level_value=2000, level_type2='null',
-                                level_value2='null', timerange='254,0,0')
-        body = response.json()
-        self.assertEqual(body['type'], 'FeatureCollection')
-        by_station = {f['properties']['station_display_name']: f['properties'] for f in body['features']}
-        self.assertEqual(set(by_station), {'Station Alpha', 'Station Beta'})
-        self.assertEqual(by_station['Station Alpha']['value'], 301.0)
-        self.assertEqual(by_station['Station Alpha']['age_seconds'], 0)
-        self.assertEqual(by_station['Station Alpha']['reliable'], False)
-        self.assertEqual(by_station['Station Beta']['value'], 295.15)
-        self.assertEqual(by_station['Station Beta']['age_seconds'], 180)
-        self.assertEqual(by_station['Station Alpha']['unit_code'], 'K')
+    def test_layer_selects_latest_present_value_one_per_station(self):
+        by_station = self._layer_by_station()
+        self.assertEqual(set(by_station), {'Station Alpha', 'Station Beta', 'Station Gamma'})
+        alpha = by_station['Station Alpha']['properties']
+        self.assertEqual((alpha['value'], alpha['unit'], alpha['age_seconds']), (32.2, '°C', 0))
+        # Beta's 00:07 row has humidity only: its temperature is the 00:03 one.
+        beta = by_station['Station Beta']['properties']
+        self.assertEqual((beta['value'], beta['observed_at'], beta['age_seconds']),
+                         (28.0, '2026-08-01T00:03:00Z', 420))
 
-    def test_layer_context_separation_ignores_other_heights(self):
-        response = self._layer(at='2026-08-01T00:10:00+00:00', max_age_seconds=600,
-                                level_type=103, level_value=10000, level_type2='null',
-                                level_value2='null', timerange='254,0,0')
-        body = response.json()
-        self.assertEqual(len(body['features']), 1)
-        self.assertEqual(body['features'][0]['properties']['station_display_name'], 'Station Alpha')
-        self.assertEqual(body['features'][0]['properties']['value'], 310.0)
+    def test_layer_humidity_does_not_use_temperature_only_rows(self):
+        by_station = self._layer_by_station(variable='humidity')
+        self.assertEqual(by_station['Station Beta']['properties']['value'], 60.0)
+        self.assertEqual(by_station['Station Beta']['properties']['unit'], '%')
+        # At 00:05 exactly, Alpha has temperature but no humidity.
+        exact = self._layer_by_station(variable='humidity', at='2026-08-01T00:05:00+00:00', max_age_seconds=0)
+        self.assertEqual(exact, {})
+        exact_temperature = self._layer_by_station(at='2026-08-01T00:05:00+00:00', max_age_seconds=0)
+        self.assertEqual(set(exact_temperature), {'Station Alpha'})
+
+    def test_layer_feature_describes_station_source_network_and_timestamps(self):
+        feature = self._layer_by_station(at='2026-08-01T00:00:00+00:00', max_age_seconds=0)['Station Alpha']
+        self.assertEqual(feature['geometry']['coordinates'], [11.0, 43.0])
+        properties = feature['properties']
+        self.assertEqual(properties['station_code'], 'S1')
+        self.assertEqual(properties['station_elevation'], 120.5)
+        self.assertEqual(properties['source'], {'pkid': self.db.ids['source_a'], 'code': 'SRCA',
+                                                'display_name': 'Source A'})
+        self.assertEqual(properties['network']['code'], 'ALPHA')
+        self.assertEqual(properties['registered_at'], '2026-08-01T00:01:30Z')
+        self.assertEqual(properties['variable_code'], 'temperature')
+        later = self._layer_by_station()['Station Alpha']['properties']
+        self.assertIsNone(later['registered_at'])
 
     def test_layer_never_selects_a_future_value(self):
-        response = self._layer(at='2026-08-01T00:04:00+00:00', max_age_seconds=100000,
-                                level_type=103, level_value=2000, level_type2='null',
-                                level_value2='null', timerange='254,0,0')
-        body = response.json()
-        alpha = next(f for f in body['features'] if f['properties']['station_display_name'] == 'Station Alpha')
-        self.assertEqual(alpha['properties']['value'], 300.0)
+        alpha = self._layer_by_station(at='2026-08-01T00:04:00+00:00', max_age_seconds=100000)['Station Alpha']
+        self.assertEqual(alpha['properties']['value'], 30.0)
+
+    def test_layer_filters_by_scope_and_echoes_it(self):
+        body = self._layer(network='ALPHA', source='SRCA').json()
+        self.assertEqual({f['properties']['station_display_name'] for f in body['features']},
+                         {'Station Alpha', 'Station Beta'})
+        self.assertEqual(body['meta']['scope'], {'network': 'ALPHA', 'source': 'SRCA', 'bbox': None})
+        self.assertEqual(body['meta']['variable']['unit'], '°C')
+        boxed = self._layer(bbox='11.5,43.5,12.5,44.5').json()
+        self.assertEqual([f['properties']['station_display_name'] for f in boxed['features']], ['Station Gamma'])
 
     def test_layer_valid_request_with_no_results_is_an_empty_collection(self):
-        response = self._layer(at='2026-08-01T01:00:00+00:00', max_age_seconds=0,
-                                level_type=103, level_value=2000, level_type2='null',
-                                level_value2='null', timerange='254,0,0')
+        response = self._layer(at='2026-08-01T01:00:00+00:00', max_age_seconds=0)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()['features'], [])
 
-    def test_layer_omits_stations_without_a_matching_observation(self):
-        response = self._layer(at='2026-08-01T00:10:00+00:00', max_age_seconds=600, network='beta',
-                                level_type=103, level_value=2000, level_type2='null',
-                                level_value2='null', timerange='254,0,0')
-        self.assertEqual(response.json()['features'], [])
+    def test_layer_rejects_legacy_or_unknown_variables(self):
+        self.assertEqual(self._layer(variable='B12101').status_code, 422)
 
     def test_layer_max_features_guard_rejects_instead_of_truncating(self):
         app = create_app(self.db.settings(max_layer_features=1))
         with TestClient(app) as client:
             response = client.get('/api/v1/meteo/layers/observations', params=dict(
-                variable='B12101', at='2026-08-01T00:10:00+00:00', max_age_seconds=600,
-                level_type=103, level_value=2000, level_type2='null', level_value2='null', timerange='254,0,0'))
+                variable='temperature', at='2026-08-01T00:10:00+00:00', max_age_seconds=600))
         self.assertEqual(response.status_code, 422)
         self.assertIn('narrow', response.json()['detail'])
 

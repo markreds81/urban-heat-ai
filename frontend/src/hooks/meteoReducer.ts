@@ -1,16 +1,15 @@
 /**
- * Pure state machine for the meteo observations panel: variable/context/time
+ * Pure state machine for the meteo observations panel: variable/time
  * selection ("in preparation"), and the layer actually loaded on the map
  * ("applied" - what the legend and station detail must describe). Kept
  * framework- and OpenLayers-free so its business rules (initial variable,
- * context auto-selection, "don't silently override a manual date", "resolve
- * the station detail after a reload") are unit-testable without rendering
- * anything (see hooks/meteoReducer.test.ts).
+ * "don't silently override a manual date", "resolve the station detail
+ * after a reload") are unit-testable without rendering anything (see
+ * hooks/meteoReducer.test.ts).
  */
 import { MAX_AGE_SECONDS_LIMIT } from '../api/meteoClient'
-import { contextKey } from '../api/context'
 import type { BoundingBox4326 } from '../types/aoi'
-import type { AvailabilityOut, LayerFeatureProperties, ObservationContext, VariableOut } from '../types/meteo'
+import type { AvailabilityOut, LayerFeature, VariableOut } from '../types/meteo'
 import { MAX_AGE_PRESETS, type MaxAgePresetKey } from '../utils/maxAgePresets'
 import { datetimeLocalToUtcIso, utcIsoToDatetimeLocal } from '../utils/utcTime'
 
@@ -60,10 +59,9 @@ export function scopesMatch(applied: LayerScope, current: EffectiveScope): boole
 
 export interface AppliedLayerQuery {
   variableCode: string
-  variableName: string | null
-  unitCode: string | null
-  unitName: string | null
-  context: ObservationContext
+  variableName: string
+  /** Unit symbol reported by the backend for this variable (`°C`, `%`). */
+  unit: string
   /** UTC ISO timestamp actually sent as `at`. */
   at: string
   maxAgeSeconds: number
@@ -83,11 +81,12 @@ export interface MeteoState {
 
   selectedVariableCode: string | null
 
+  /** Overall extent (count, first/last instant) of the selected variable
+   * in the current scope - only used to suggest an initial reference
+   * instant and to say when there is no data at all. */
   availability: AvailabilityOut | null
   availabilityStatus: LoadStatus
   availabilityError: string | null
-
-  selectedContextKey: string | null
 
   /** `datetime-local` input value, always interpreted as UTC. */
   atInput: string
@@ -121,7 +120,8 @@ export interface MeteoState {
    * first successful load. Legends/details must read this, never the
    * in-preparation selection above. */
   appliedQuery: AppliedLayerQuery | null
-  loadedFeatures: LayerFeatureProperties[]
+  /** Features (EPSG:4326 geometry + properties) of the applied load. */
+  loadedFeatures: LayerFeature[]
 }
 
 export const initialMeteoState: MeteoState = {
@@ -133,11 +133,11 @@ export const initialMeteoState: MeteoState = {
   availability: null,
   availabilityStatus: 'idle',
   availabilityError: null,
-  selectedContextKey: null,
   atInput: '',
   atManuallySet: false,
-  maxAgeSecondsInput: '',
-  maxAgeInputMode: 'custom',
+  // Default tolerance: the '15 min' preset (see utils/maxAgePresets.ts).
+  maxAgeSecondsInput: String(15 * 60),
+  maxAgeInputMode: '15m',
   scopeMode: 'network',
   layerStatus: 'idle',
   layerError: null,
@@ -155,19 +155,18 @@ export type MeteoAction =
   | { type: 'availabilityLoading' }
   | { type: 'availabilityLoaded'; availability: AvailabilityOut }
   | { type: 'availabilityFailed'; message: string }
-  | { type: 'selectContext'; key: string }
   | { type: 'setAt'; value: string }
   | { type: 'setMaxAgeSeconds'; value: string }
   | { type: 'selectMaxAgePreset'; key: MaxAgePresetKey }
   | { type: 'setScopeMode'; mode: ScopeMode }
   | { type: 'setLayerVisible'; visible: boolean }
   | { type: 'layerLoading' }
-  | { type: 'layerLoaded'; features: LayerFeatureProperties[]; appliedQuery: AppliedLayerQuery }
+  | { type: 'layerLoaded'; features: LayerFeature[]; appliedQuery: AppliedLayerQuery }
   | { type: 'layerFailed'; message: string }
 
-/** As required: prefer B12101 when present, else the first available variable. */
+/** Prefer air temperature when the catalog offers it, else the first variable. */
 export function pickInitialVariableCode(variables: VariableOut[]): string | null {
-  const preferred = variables.find((variable) => variable.code === 'B12101')
+  const preferred = variables.find((variable) => variable.code === 'temperature')
   if (preferred) {
     return preferred.code
   }
@@ -193,17 +192,19 @@ export function meteoReducer(state: MeteoState, action: MeteoAction): MeteoState
 
     case 'selectVariable':
       // A deliberate variable change starts a fresh selection: the previous
-      // variable's context/time choices do not apply to the new one. The
-      // currently displayed layer is untouched until an explicit reload.
+      // variable's suggested instant does not apply to the new one. The
+      // currently displayed layer is untouched until an explicit reload; a
+      // layer load still in flight for the previous selection is cancelled
+      // by the caller (see useMeteoLayer.ts), so it is no longer "loading".
       return {
         ...state,
         selectedVariableCode: action.code,
         availability: null,
         availabilityStatus: 'idle',
         availabilityError: null,
-        selectedContextKey: null,
         atInput: '',
         atManuallySet: false,
+        layerStatus: state.layerStatus === 'loading' ? (state.appliedQuery ? 'loaded' : 'idle') : state.layerStatus,
       }
 
     case 'availabilityUnavailable':
@@ -212,42 +213,28 @@ export function meteoReducer(state: MeteoState, action: MeteoAction): MeteoState
         availability: null,
         availabilityStatus: 'idle',
         availabilityError: null,
-        selectedContextKey: null,
       }
 
     case 'availabilityLoading':
       return { ...state, availabilityStatus: 'loading', availabilityError: null }
 
     case 'availabilityLoaded': {
-      const contexts = action.availability.contexts
-      const onlyContext = contexts.length === 1 ? contexts[0] : undefined
-      let atInput = state.atInput
-      if (!state.atManuallySet && onlyContext) {
-        atInput = utcIsoToDatetimeLocal(onlyContext.last_observed_at)
-      }
+      // Suggest the latest instant with data for this variable, unless the
+      // user already chose one (or there is no data at all).
+      const lastObservedAt = action.availability.last_observed_at
+      const atInput =
+        !state.atManuallySet && lastObservedAt !== null ? utcIsoToDatetimeLocal(lastObservedAt) : state.atInput
       return {
         ...state,
         availability: action.availability,
         availabilityStatus: 'loaded',
         availabilityError: null,
-        selectedContextKey: onlyContext ? contextKey(onlyContext.context) : null,
         atInput,
       }
     }
 
     case 'availabilityFailed':
       return { ...state, availabilityStatus: 'error', availabilityError: action.message }
-
-    case 'selectContext': {
-      let atInput = state.atInput
-      if (!state.atManuallySet) {
-        const match = state.availability?.contexts.find((c) => contextKey(c.context) === action.key)
-        if (match) {
-          atInput = utcIsoToDatetimeLocal(match.last_observed_at)
-        }
-      }
-      return { ...state, selectedContextKey: action.key, atInput }
-    }
 
     case 'setAt':
       return { ...state, atInput: action.value, atManuallySet: true }
@@ -305,8 +292,8 @@ export function meteoReducer(state: MeteoState, action: MeteoAction): MeteoState
  * (or keep open) the station detail after a reload; see useMeteoLayer.ts,
  * which owns the selected station via the shared map-selection state, not
  * this reducer. */
-export function isStationLoaded(features: LayerFeatureProperties[], pkid: number): boolean {
-  return features.some((feature) => feature.station_pkid === pkid)
+export function isStationLoaded(features: LayerFeature[], pkid: number): boolean {
+  return features.some((feature) => feature.properties.station_pkid === pkid)
 }
 
 /** Whether the current in-preparation selection is complete and valid
@@ -319,7 +306,7 @@ export function canLoadLayer(state: MeteoState, scope: EffectiveScope): boolean 
   if (scope.kind === 'aoi-missing') {
     return false
   }
-  if (state.selectedVariableCode === null || state.selectedContextKey === null) {
+  if (state.selectedVariableCode === null) {
     return false
   }
   if (datetimeLocalToUtcIso(state.atInput) === null) {
@@ -347,16 +334,8 @@ export function hasDisplayedLayer(state: MeteoState): boolean {
   return state.appliedQuery !== null
 }
 
-export function selectedContextOf(state: MeteoState): ObservationContext | null {
-  if (!state.availability || state.selectedContextKey === null) {
-    return null
-  }
-  const match = state.availability.contexts.find((c) => contextKey(c.context) === state.selectedContextKey)
-  return match ? match.context : null
-}
-
 /**
- * Whether the in-preparation selection (variable/context/instant/tolerance/
+ * Whether the in-preparation selection (variable/instant/tolerance/
  * scope) differs from `appliedQuery` - i.e. what is actually on the map is
  * not what the controls currently say. `false` before anything has ever
  * been applied: an untouched, ready-to-load selection is not itself a
@@ -376,10 +355,6 @@ export function hasUnappliedChanges(state: MeteoState, scope: EffectiveScope): b
     return false
   }
   if (state.selectedVariableCode !== applied.variableCode) {
-    return true
-  }
-  const currentContext = selectedContextOf(state)
-  if (!currentContext || contextKey(currentContext) !== contextKey(applied.context)) {
     return true
   }
   if (datetimeLocalToUtcIso(state.atInput) !== applied.at) {
