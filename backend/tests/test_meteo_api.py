@@ -39,20 +39,20 @@ class MeteoApiTests(unittest.TestCase):
         body = self.client.get('/api/v1/meteo/stations').json()
         self.assertEqual(body['type'], 'FeatureCollection')
         self.assertEqual(len(body['features']), 3)
-        alpha = next(f for f in body['features'] if f['properties']['external_id'] == 'A')
+        alpha = next(f for f in body['features'] if f['properties']['code'] == 'A')
         self.assertEqual(alpha['type'], 'Feature')
         self.assertEqual(alpha['geometry']['type'], 'Point')
         self.assertEqual(alpha['geometry']['coordinates'], [11.0, 43.0])
 
     def test_stations_filters_by_network_and_source(self):
         body = self.client.get('/api/v1/meteo/stations', params={'network': 'alpha'}).json()
-        self.assertEqual({f['properties']['external_id'] for f in body['features']}, {'A', 'B'})
+        self.assertEqual({f['properties']['code'] for f in body['features']}, {'A', 'B'})
         body = self.client.get('/api/v1/meteo/stations', params={'source': 'test', 'network': 'beta'}).json()
-        self.assertEqual({f['properties']['external_id'] for f in body['features']}, {'C'})
+        self.assertEqual({f['properties']['code'] for f in body['features']}, {'C'})
 
     def test_stations_filters_by_bbox_and_rejects_invalid_bbox(self):
         body = self.client.get('/api/v1/meteo/stations', params={'bbox': '11.5,43.5,12.5,44.5'}).json()
-        self.assertEqual({f['properties']['external_id'] for f in body['features']}, {'C'})
+        self.assertEqual({f['properties']['code'] for f in body['features']}, {'C'})
         response = self.client.get('/api/v1/meteo/stations', params={'bbox': '12,44,11,43'})
         self.assertEqual(response.status_code, 422)
 

@@ -35,7 +35,7 @@ class StationProperties(BaseModel):
     pkid: int
     source: str
     network: str
-    external_id: Optional[str] = None
+    code: Optional[str] = None
     display_name: str
     elevation: Optional[float] = Field(None, description="Station elevation in metres")
 
@@ -46,7 +46,7 @@ class StationFeatureCollection(GeoJSONFeatureCollection[StationProperties]):
 
 class ObservationContext(BaseModel):
     """Full MeteoHub measurement context: both vertical level pairs and the
-    3-element ``timerange`` indicator. See database/init/20-sir-staging.sql.
+    3-element ``timerange`` indicator. See database/init/01-schema.sql.
     Any field, and any individual element of ``timerange``, may legitimately
     be ``null`` in the data (e.g. ``[254, null, 0]``); that is different from
     a filter *omitting* the field, or from the whole ``timerange`` column

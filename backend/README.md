@@ -131,7 +131,7 @@ top-level member: `pagination` on `/stations`, `meta` on
 
 A measurement's full context is five fields:
 `level_type, level_value, level_type2, level_value2, timerange` (see
-`database/init/20-sir-staging.sql`). Any may legitimately be absent in the
+`database/init/01-schema.sql`). Any may legitimately be absent in the
 data. Query parameters therefore have **three** distinct states, not two:
 
 - **absent from the query string** → no predicate on that field (matches

@@ -73,6 +73,8 @@ class DisposableDatabase:
             conn.execute('CREATE EXTENSION postgis')
             for filename in self._migrations:
                 conn.execute((LEGACY_SQL_DIR / filename).read_text())
+            # Historical fixtures retain their original column spelling.
+            conn.execute('ALTER TABLE uhai.meteo_station RENAME COLUMN external_id TO code')
             if self._role_timezone is not None:
                 conn.execute(sql.SQL('ALTER ROLE {} IN DATABASE {} SET timezone = {}').format(
                     sql.Identifier(ADMIN_OPTIONS['user']), sql.Identifier(self.name),
@@ -91,11 +93,11 @@ class DisposableDatabase:
             pg_user=ADMIN_OPTIONS['user'], pg_password=ADMIN_OPTIONS['password'], **overrides)
 
     def _seed(self, conn: psycopg.Connection) -> None:
-        def station(source, network, external_id, name, lon, lat):
+        def station(source, network, code, name, lon, lat):
             return conn.execute('''
-                INSERT INTO uhai.meteo_station (source, network, external_id, display_name, geom)
+                INSERT INTO uhai.meteo_station (source, network, code, display_name, geom)
                 VALUES (%s, %s, %s, %s, ST_SetSRID(ST_MakePoint(%s, %s), 4326)) RETURNING pkid
-            ''', (source, network, external_id, name, lon, lat)).fetchone()[0]
+            ''', (source, network, code, name, lon, lat)).fetchone()[0]
 
         def unit(code, name):
             return conn.execute('INSERT INTO uhai.meteo_unit (code, name) VALUES (%s, %s) RETURNING pkid',

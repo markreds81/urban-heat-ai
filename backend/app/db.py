@@ -25,7 +25,7 @@ _REQUIRED_TABLES = (
 # legacy variable-schema migrations) is caught here as "not ready" instead of
 # every query against it failing with a 500.
 _REQUIRED_COLUMNS: dict[str, tuple[str, ...]] = {
-    'meteo_station': ('pkid', 'source', 'network', 'external_id', 'display_name', 'elevation', 'geom'),
+    'meteo_station': ('pkid', 'source', 'network', 'code', 'display_name', 'elevation', 'geom'),
     'meteo_variable': ('pkid', 'code', 'name', 'fk_meteo_unit', 'wmo_fxy'),
     'meteo_unit': ('pkid', 'code', 'name', 'wmo_uri'),
     'meteo_observation': ('pkid', 'fk_meteo_station', 'fk_meteo_variable', 'observed_at', 'value',

@@ -12,15 +12,16 @@ Python 3.11+; the single dependency is Psycopg 3. From the repository root:
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -r scripts/requirements.txt
-# For an existing database, first apply missing migrations; see database/README.md.
+# The database must match database/init/01-schema.sql; see database/README.md.
 .venv/bin/python scripts/import_meteohub.py --validate-only /path/to/export.json
 .venv/bin/python scripts/import_meteohub.py /path/to/export.json
 # Multiple files or shell-expanded paths are accepted:
 .venv/bin/python scripts/import_meteohub.py /path/to/exports/*.json
 ```
 
-A fresh Compose data volume runs all initialization scripts automatically. The
-migration is applied once; do not rerun it or delete a volume to apply it.
+A fresh Compose data volume runs database/init/01-schema.sql automatically,
+without loading data. During modeling, no migration history is maintained.
+Do not rerun initialization against an existing database or delete its volume.
 
 Connection defaults match the development Compose service. Override with
 `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, `PGPASSWORD`; `UHAI_DB_PORT` and
@@ -108,7 +109,7 @@ UHAI_TEST_DB=1 .venv/bin/python -m unittest discover -s scripts/tests -v
 
 Database tests use synthetic records in a rolled-back transaction and a uniquely
 named disposable database (created and removed by the test). They require the
-local development database with all migrations applied and CREATE DATABASE
+local development database and CREATE DATABASE
 permission, available to the development role. Tests cover lossless migration,
 backfill, idempotency, unsupported codes, conflicting units and unchanged K/Pa values.
 

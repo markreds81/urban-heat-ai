@@ -1,6 +1,6 @@
 > **Database transition (2026-10-07):** fresh PostgreSQL 18/PostGIS on native
 > ARM64, SIR data imported into `staging` (405 stations, 735,411 observations),
-> and the new two-table Celsius model in `uhai`, still empty. The meteo API still needs adaptation to
+> and the Celsius model in `uhai`, with provider/network catalogs, 11 AirQino stations and 7,730 observations. The meteo API still needs adaptation to
 > this model; the feature descriptions below describe the preceding application
 > version. See [database setup](database/README.md) before starting the API.
 
@@ -430,3 +430,39 @@ Copy it only when explicitly supplied by the source, preserving the instant
 and normalizing its presentation to UTC. If unavailable, leave it NULL: do
 not substitute the current time, the observation time or a file timestamp.
 It does not change the station/observed_at uniqueness key.
+
+Operational station naming: `uhai.meteo_station.code` is the source station
+identifier, unique within fk_meteo_network. `display_name` is the readable
+label. SIR staging keeps its original `external_id` field; do not rename it
+implicitly when adapting the operational model.
+
+## Operational provider and network hierarchy
+
+`uhai.meteo_source` stores uppercase provider `code` (unique, enforced by a CHECK constraint) and `display_name`.
+`uhai.meteo_network` references it through `fk_meteo_source`; network codes
+are unique within a provider. `uhai.meteo_station` now references only
+`fk_meteo_network`, with uniqueness on `(fk_meteo_network, code)`. The former
+station `source` and `network` text columns no longer exist. All catalog PKs
+are int4 with explicit owned sequences. Foreign keys prevent deleting referenced
+providers/networks. SIR staging fields remain unchanged.
+
+Fresh initialization seeds no application data, including catalogs.
+`staging.import_airqino` uses provider `CNR` / CNR and network `AQ` / AirQino. It looks up these
+codes (creating absent catalog entries), never hardcodes numeric PKs, and uses
+the resolved network FK for station lookup/insertion. The import has been run with confirmed Celsius, relative humidity percent and
+observation-time semantics. It reads only `staging.airqino.loaded = 0`; successful
+rows (including identical existing observations) increment `loaded`. Missing
+timezones, NaN values and other invalid/conflicting input rows remain pending.
+Unexpected database failures still abort the transaction.
+
+A network's provider represents the current supplier. Changing it must not
+be interpreted as rewriting historical import provenance; record that provenance
+separately. An automated historical import log is not yet implemented.
+
+SIR operational import: `staging.import_sir()` reads only pending `loaded = 0`
+rows, promotes 2 m instantaneous temperature (K to Celsius) and relative humidity,
+and merges missing fields per station/time without overwriting conflicts.
+Provider/network are `MH` / MeteoHub and `SIR` / SIR TToscana. Internal station
+codes derive from coordinates, not absent external IDs. Other variables/contexts
+remain pending. The function is installed but real SIR promotion has not run.
+See `database/README.md` for identity limits and regression tests.
