@@ -254,3 +254,14 @@ relative humidity percent, dataora is observation time. ITIS import completed on
 7,807 raw rows remain at loaded=0 (7,735 invalid measurements, 72 ambiguous/nonexistent
 local timestamps). Do not substitute a fixed UTC offset for Italian civil time.
 See database/README.md and scripts/tests/test_import_itis_sql.py.
+
+AirQino correction (2026-10-09): the maintainer identified the previous dataset
+as aggregated and manually deleted those operational observations. The new raw
+table staging.meteo_airqino2 holds instantaneous Celsius/% readings in UTC.
+Use staging.import_airqino2(), installed but not executed on real data. It reads
+loaded=0 and creates missing CNR/AQ stations using smart_id and source coordinates.
+New stations and observations are committed atomically; invalid input cannot
+leave an orphan station.
+Per explicit maintainer instruction, successful rows update station coordinates;
+invalid/conflicting rows preserve both station and observation state. Do not
+reimport the old aggregates. See database/README.md for counters and order policy.

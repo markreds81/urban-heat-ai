@@ -582,4 +582,93 @@ BEGIN
 END;
 $$;
 
+CREATE TABLE staging.meteo_airqino2 (smart_id text, timestamp_utc text, latitude text, longitude text, temperature text, humidity text, loaded int4 NOT NULL DEFAULT 0);
+CREATE OR REPLACE FUNCTION staging.import_airqino2()
+RETURNS TABLE(rows_read bigint, rows_loaded bigint, observations_inserted bigint,
+    duplicates_skipped bigint, stations_inserted bigint, coordinates_updated bigint,
+    invalid_rows bigint, observation_conflicts bigint)
+LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE
+    raw record;
+    station_row record;
+    obs record;
+    event_time timestamptz;
+    local_time timestamp;
+    lat float8; lon float8; temp float8; humid float8;
+    action text;
+    moved boolean;
+    new_station boolean;
+    station_code text;
+    network_id int4;
+BEGIN
+    rows_read:=0; rows_loaded:=0; observations_inserted:=0; duplicates_skipped:=0;
+    stations_inserted:=0; coordinates_updated:=0; invalid_rows:=0; observation_conflicts:=0;
+    LOCK TABLE staging.meteo_airqino2 IN SHARE ROW EXCLUSIVE MODE;
+    LOCK TABLE uhai.meteo_source,uhai.meteo_network,uhai.meteo_station,uhai.meteo_observation IN SHARE ROW EXCLUSIVE MODE;
+    SELECT n.pkid INTO STRICT network_id FROM uhai.meteo_network n JOIN uhai.meteo_source p ON p.pkid=n.fk_meteo_source WHERE p.code='CNR' AND n.code='AQ';
+    FOR raw IN SELECT ctid AS row_id,* FROM staging.meteo_airqino2 WHERE loaded=0 ORDER BY ctid LOOP
+        rows_read:=rows_read+1;
+        BEGIN
+            station_code:=nullif(btrim(raw.smart_id),'');
+            IF station_code IS NULL OR length(station_code)>100 THEN
+                RAISE EXCEPTION 'Invalid station code';
+            END IF;
+            -- timestamp_utc is explicitly UTC, independent of session timezone.
+            IF raw.timestamp_utc IS NULL OR btrim(raw.timestamp_utc) !~ '^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(\.\d+)?(Z|\+00:00)?$' THEN
+                RAISE EXCEPTION 'Invalid UTC timestamp';
+            END IF;
+            local_time:=regexp_replace(btrim(raw.timestamp_utc),'(Z|\+00:00)$','')::timestamp;
+            event_time:=local_time AT TIME ZONE 'UTC';
+                lat:=nullif(btrim(raw.latitude),'')::float8;
+                lon:=nullif(btrim(raw.longitude),'')::float8;
+                IF lat IS NULL OR lon IS NULL OR NOT(lat BETWEEN -90 AND 90 AND lon BETWEEN -180 AND 180) THEN
+                    RAISE EXCEPTION 'Invalid coordinates';
+                END IF;
+            IF lower(btrim(raw.temperature))='nan' OR lower(btrim(raw.humidity))='nan' THEN
+                RAISE EXCEPTION 'NaN measurement';
+            END IF;
+            temp:=CASE WHEN raw.temperature IS NULL OR lower(btrim(raw.temperature)) IN ('','null') THEN NULL ELSE btrim(raw.temperature)::float8 END;
+            humid:=CASE WHEN raw.humidity IS NULL OR lower(btrim(raw.humidity)) IN ('','null') THEN NULL ELSE btrim(raw.humidity)::float8 END;
+            IF (temp IS NULL AND humid IS NULL) OR (temp IS NOT NULL AND NOT(temp>=-273.15 AND temp<'Infinity'::float8))
+                OR (humid IS NOT NULL AND NOT(humid BETWEEN 0 AND 100)) THEN
+                RAISE EXCEPTION 'Invalid measurement';
+            END IF;
+            SELECT * INTO station_row FROM uhai.meteo_station
+                WHERE fk_meteo_network=network_id AND code=station_code;
+            new_station:=NOT FOUND;
+            IF new_station THEN
+                INSERT INTO uhai.meteo_station(fk_meteo_network,code,display_name,geom)
+                    VALUES(network_id,station_code,station_code,public.ST_SetSRID(public.ST_MakePoint(lon,lat),4326))
+                    RETURNING * INTO station_row;
+            END IF;
+            SELECT * INTO obs FROM uhai.meteo_observation WHERE fk_meteo_station=station_row.pkid AND observed_at=event_time;
+            IF FOUND THEN
+                IF obs.temperature IS DISTINCT FROM temp OR obs.humidity IS DISTINCT FROM humid THEN
+                    observation_conflicts:=observation_conflicts+1; CONTINUE;
+                END IF;
+                action:='duplicate';
+            ELSE
+                INSERT INTO uhai.meteo_observation(fk_meteo_station,observed_at,temperature,humidity)
+                    VALUES(station_row.pkid,event_time,temp,humid);
+                action:='insert';
+            END IF;
+            moved:=lat IS DISTINCT FROM public.ST_Y(station_row.geom) OR lon IS DISTINCT FROM public.ST_X(station_row.geom);
+            IF moved THEN
+                UPDATE uhai.meteo_station SET geom=public.ST_SetSRID(public.ST_MakePoint(lon,lat),4326) WHERE pkid=station_row.pkid;
+            END IF;
+            UPDATE staging.meteo_airqino2 SET loaded=loaded+1 WHERE ctid=raw.row_id;
+            rows_loaded:=rows_loaded+1;
+            IF new_station THEN stations_inserted:=stations_inserted+1; END IF;
+            IF moved THEN coordinates_updated:=coordinates_updated+1; END IF;
+            IF action='insert' THEN observations_inserted:=observations_inserted+1;
+            ELSE duplicates_skipped:=duplicates_skipped+1; END IF;
+        EXCEPTION WHEN data_exception OR raise_exception THEN
+            invalid_rows:=invalid_rows+1;
+        END;
+    END LOOP;
+    RETURN NEXT;
+END;
+$$;
+COMMENT ON FUNCTION staging.import_airqino2() IS 'Instantaneous CNR/AQ measurements in Celsius and percent, UTC. Missing stations are created from smart_id and coordinates; successful rows update coordinates and loaded atomically. Conflicting observations remain pending.';
+
 COMMIT;

@@ -240,3 +240,42 @@ observations inserted for one station and marked loaded=1. The 7,807 pending
 rows comprise 7,735 invalid temperature/humidity records and 72 ambiguous or
 nonexistent local timestamps. Original measurements remain untouched; pending
 rows retain loaded=0. No existing observations were updated.
+
+## Instantaneous AirQino import (2026-10-09)
+
+`staging.import_airqino2()` reads `staging.meteo_airqino2` rows with loaded=0.
+The new raw table and function are in the single data-free init. The live table
+received `loaded int4 NOT NULL DEFAULT 0`. No real import has been run.
+
+The maintainer confirmed this dataset contains instantaneous readings and removed
+the earlier aggregated AirQino observations from uhai. Use this function for the
+new dataset; do not re-promote the old aggregate dataset as instantaneous data.
+
+smart_id matches an existing station code strictly within provider CNR / network
+AQ. Missing stations are created with smart_id as code/display_name, source coordinates
+and NULL elevation. The CNR/AQ catalog must already exist.
+timestamp_utc is interpreted explicitly as UTC, accepting YYYY-MM-DD HH:MM:SS
+(or T separator), optional fractional seconds and optional Z/+00:00. temperature
+is Celsius and humidity is relative humidity percent. No unit conversion occurs.
+registered_at remains NULL. Empty/NULL measurement fields are allowed if at least
+one valid value is available; NaN, infinities and out-of-range values are rejected.
+
+On explicit maintainer instruction, valid source coordinates update the existing
+station geometry only when the observation is successfully inserted or recognized
+as an identical duplicate. Other station attributes stay unchanged. Failed or
+conflicting rows roll back all their writes and remain loaded=0. Existing
+observations with different values are not overwritten. Successful rows increment
+loaded, including identical duplicates; resetting loaded does not duplicate data.
+
+Coordinates are applied in processing order (ctid) rather than observation-time
+order; if records contain different positions, the last successfully processed
+position wins. No station relocation history is inferred or recorded. Raw source
+coordinates are preserved. The returned coordinates_updated counter counts update
+events, not distinct stations. Tables are locked to serialize processing.
+
+Returned counters: rows_read, rows_loaded, observations_inserted,
+duplicates_skipped, stations_inserted, coordinates_updated, invalid_rows,
+observation_conflicts. Unexpected database failures abort the transaction.
+
+Manual invocation: `SELECT * FROM staging.import_airqino2();`
+Regression test: `.venv/bin/python scripts/tests/test_import_airqino2_sql.py`.
