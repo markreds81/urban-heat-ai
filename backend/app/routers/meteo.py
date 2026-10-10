@@ -17,20 +17,20 @@ from ..schemas.meteo import (
     ObservationSeriesOut, StationFeatureCollection, StationProperties, VariablesOut,
 )
 from ..services import meteo as services
-from ..services.meteo import MAX_AGE_SECONDS, QUANTITIES
+from ..services.meteo import MAX_AGE_SECONDS
 
 router = APIRouter(prefix='/api/v1/meteo', tags=['meteo'])
 
-_VARIABLE_DOC = f"Operational variable code: one of {', '.join(QUANTITIES)}"
+_VARIABLE_DOC = 'Operational variable code from /api/v1/meteo/variables (e.g. AIR_TEMP)'
 _NETWORK_DOC = 'Exact network code match (unique only within a source; combine with source to identify one network)'
 _SOURCE_DOC = 'Exact source (provider) code match'
 _BBOX_DOC = 'minLon,minLat,maxLon,maxLat in EPSG:4326'
 
 
 @router.get('/variables', response_model=VariablesOut)
-async def list_variables() -> VariablesOut:
-    """Static catalog of the selectable operational variables and their units."""
-    return services.list_variables()
+async def list_variables(conn=Depends(get_conn)) -> VariablesOut:
+    """Operational variable catalog (uhai.meteo_variable) with units; empty until populated by an import."""
+    return await services.list_variables(conn)
 
 
 @router.get('/stations', response_model=StationFeatureCollection)

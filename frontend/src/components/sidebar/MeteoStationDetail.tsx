@@ -1,6 +1,7 @@
 import { X } from 'lucide-react'
 
 import type { LayerFeature } from '../../types/meteo'
+import { describeContext } from '../../utils/contextDisplay'
 import { formatLonLat } from '../../utils/format'
 import { NOT_AVAILABLE, formatDisplayValue, formatMeasurement } from '../../utils/unitDisplay'
 import { formatDurationSeconds, formatUtc } from '../../utils/utcTime'
@@ -54,8 +55,9 @@ export function MeteoStationDetail({ station, onClose }: MeteoStationDetailProps
         <Property label="Network" value={`${properties.network.display_name} (${properties.network.code})`} />
         <Property label="Elevation" value={elevation} />
         <Property label="Coordinates (lon, lat, EPSG:4326)" value={formatLonLat(station.geometry.coordinates)} />
-        <Property label="Variable" value={`${properties.variable_name} (${properties.unit})`} />
+        <Property label="Variable" value={`${properties.variable_display_name} (${properties.unit})`} />
         <Property label="Value" value={formatMeasurement(properties.value, properties.unit)} />
+        <Property label="Measurement context" value={describeContext(properties.context)} />
         <Property label="Observed at (UTC)" value={formatUtc(properties.observed_at)} />
         <Property
           label="Registered by the source at (UTC)"

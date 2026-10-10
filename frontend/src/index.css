@@ -471,6 +471,13 @@ body,
   border-radius: 4px;
 }
 
+.legend__contexts {
+  margin: 0 0 0.25rem;
+  padding-left: 1rem;
+  font-size: 0.75rem;
+  color: var(--color-text-muted);
+}
+
 .legend__scale {
   display: flex;
   justify-content: space-between;

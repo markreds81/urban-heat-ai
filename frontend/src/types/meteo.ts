@@ -1,18 +1,37 @@
 /**
  * Mirrors backend/app/schemas/meteo.py and schemas/common.py exactly.
  * These are observed station measurements: not LST, not a UHI indicator,
- * not AI output. Values arrive already in their operational unit -
- * temperature in °C, relative humidity in % - and are never converted here
- * (see backend/README.md, "Units and values").
+ * not AI output. Values arrive already in the unit of their variable (e.g.
+ * °C, %, hPa) and are never converted here (see backend/README.md, "Units
+ * and values").
  */
 
-/** One entry of the backend's static catalog of operational variables
- * (currently `temperature` and `humidity`). */
+/** One entry of the operational variable catalog (`uhai.meteo_variable`),
+ * e.g. `AIR_TEMP`. Never hardcoded in the frontend: always from `/variables`. */
 export interface VariableOut {
   code: string
-  name: string
-  /** Unit symbol as returned by the backend: `°C` or `%`. */
+  /** Human-readable label, e.g. "Air temperature". */
+  display_name: string
+  /** Unit symbol of every value of this variable, as returned by the backend. */
   unit: string
+  description: string | null
+  /** Angular quantity (e.g. wind direction): never averaged or coloured on a linear scale. */
+  is_circular: boolean
+}
+
+/** Temporal processing and measurement level of an observation
+ * (`uhai.meteo_context`). A `sum`/`mean`/`min`/`max` value refers to the
+ * `period_seconds` interval ending at `observed_at` - it is not an
+ * instantaneous measurement. */
+export interface ContextOut {
+  code: string
+  processing: 'instant' | 'sum' | 'mean' | 'min' | 'max' | 'unknown'
+  /** Seconds; `null` for instant/unknown processing. */
+  period_seconds: number | null
+  level_type: 'height_above_ground' | 'ground_surface' | 'unknown'
+  /** Metres above ground; only for `height_above_ground`. */
+  level_height: number | null
+  description: string
 }
 
 export interface VariablesOut {
@@ -115,6 +134,8 @@ export interface ObservationOut {
   registered_at: string | null
   /** Value of the requested variable, in that variable's unit; never null. */
   value: number
+  /** Code of one of the series' `contexts`. */
+  context_code: string
 }
 
 export interface PaginationMeta {
@@ -130,6 +151,8 @@ export interface ObservationSeriesOut {
   start: string
   end: string
   pagination: PaginationMeta
+  /** Definitions of the contexts used by `observations`. */
+  contexts: ContextOut[]
   observations: ObservationOut[]
 }
 
@@ -149,9 +172,11 @@ export interface LayerFeatureProperties {
   network: NetworkRef
   observation_pkid: number
   variable_code: string
-  variable_name: string
+  variable_display_name: string
   value: number
   unit: string
+  context: ContextOut
+  /** Observation instant; for interval statistics, the end of the interval. */
   observed_at: string
   registered_at: string | null
   age_seconds: number

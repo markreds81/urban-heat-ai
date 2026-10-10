@@ -19,263 +19,408 @@ contents, including externally imported layers such as `uhai.comu_geom`.
 
 Compose mounts only `init/01-schema.sql`. This is the canonical definition of
 PostGIS, schemas, tables, sequences, constraints, indexes, comments and the
-AirQuino import function. All application tables start empty, including catalogs.
-No files are imported and the function is never invoked by initialization.
+import functions. All application tables start empty, including catalogs.
+No files are imported and no import function is invoked by initialization.
 
-During schema modeling, update this file directly; migration history is deferred
-until the model stabilizes. Run it only against an empty database. It does not
-update an existing volume and must not be used to reset an existing database.
+During schema modeling, update this file directly; there is no migration
+history. Run it only against an empty database. It does not update an existing
+volume and must not be used to reset an existing database. The one-off
+transition of the existing volume to the long model is described below.
 Legacy SQL under `backend/tests/fixtures/legacy_sql` is only a regression-test
 fixture, not a supported database upgrade path.
 
-## Staging model
+## Staging model (original data)
 
 - `staging.sir_station`: source, network, external ID, display name, elevation,
   and geometry in EPSG:4326.
 - `staging.sir_unit`: original unit code, name, WMO URI.
 - `staging.sir_variable`: BUFR code, WMO FXY and `fk_sir_unit`.
 - `staging.sir_observation`: `fk_sir_station`, `fk_sir_variable`, UTC timestamp,
-  original value, both level pairs, time range and reliability.
+  original value, both level pairs, time range and reliability (`reliable` is
+  NULL in every current row: no quality flag was supplied).
+- `staging.meteo_itis`, `staging.meteo_airqino2`: raw text exactly as delivered.
+- `staging.meteo_airqino`: the superseded **aggregated** AirQino extract, kept
+  only as original data. No importer reads it (see "Decommissioned").
 
-SIR staging preserves the original WMO units (including Kelvin). The existing
-MeteoHub importer and temperature audit now use these tables. Import remains
-an explicit command; neither database startup nor this reset runs it.
+SIR staging preserves the original WMO units (including Kelvin and pascal).
+Staging is never read by the API; imports only update its `loaded` markers.
 
 ## Operational model
 
-- `uhai.meteo_source`: provider code and display name.
-- `uhai.meteo_network`: `fk_meteo_source`, network code and display name.
-- `uhai.meteo_station`: `fk_meteo_network`, station `code`, `display_name`,
-  elevation and geometry in EPSG:4326.
-- `uhai.meteo_observation`: `fk_meteo_station`, `observed_at`, nullable source-system `registered_at`, `temperature`
-  and `humidity`. One row per station and UTC instant. Either value may be
-  NULL, but at least one must be present. Humidity is relative humidity, 0–100%.
+```text
+meteo_source 1─N meteo_network 1─N meteo_station 1─N meteo_observation N─1 meteo_variable
+                                                                       N─1 meteo_context
+```
 
-All operational temperatures are Celsius. A future source-specific importer
-must explicitly normalize declared units (Kelvin minus 273.15) before writing.
-No automatic promotion/conversion from SIR staging is installed. Incompatible
-measurement levels or time aggregations must not be silently merged.
+- `uhai.meteo_source`: uppercase provider `code`, `display_name`.
+- `uhai.meteo_network`: `fk_meteo_source`, `code` (unique within the provider),
+  `display_name`. The provider is the current supplier, not import history.
+- `uhai.meteo_station`: `fk_meteo_network`, `code` (unique within the network),
+  `display_name`, `elevation` (metres), `geom` (Point, EPSG:4326).
+- `uhai.meteo_variable`: the physical quantities UHAI supports - `code`
+  (canonical, uppercase, unique), `display_name`, `unit`, `description`, plus
+  `valid_min`/`valid_max` (inclusive physical plausibility bounds, not quality
+  control) and `is_circular` (angular quantities must never be averaged or
+  coloured linearly). Provider names and BUFR descriptors stay in staging.
+- `uhai.meteo_context`: how a value was obtained - `processing`
+  (`instant`, `sum`, `mean`, `min`, `max`, `unknown`), `period_seconds` (the
+  interval ending at `observed_at`, for statistics), `level_type`
+  (`height_above_ground`, `ground_surface`, `unknown`) and `level_height`
+  (metres above ground). The definition tuple is unique.
+- `uhai.meteo_observation`: `pkid` (int8), `fk_meteo_station`,
+  `fk_meteo_variable`, `fk_meteo_context`, `observed_at`, `value`,
+  `registered_at`. One row is one available measurement: a missing value has
+  no row (never NULL, never zero); valid zeros are rows.
 
-PKs are `pkid`, int4 for stations/catalogs and int8 for observations. Every
-application table owns an explicit `<table>_seq`; FKs follow `fk_<table>`.
-There are no application tables in public.
+Why the context table: the minimal long model cannot tell an instantaneous
+temperature at 2 m from one of unknown height, nor a 15-minute accumulation
+from an instantaneous value. The context makes this explicit with a small,
+reviewed catalog instead of reintroducing the full BUFR level/timerange model.
 
-## Application transition
+### Identity, constraints and indexes
 
-The current meteo API still expects the previous variable-based operational
-schema and needs adaptation before it can serve the new model. Its readiness
-check therefore reports unavailable against this fresh database. The optional
-municipal layer also requires reimporting `uhai.comu_geom`. No backend/frontend
-services were started by the reset.
+- Identity: `UNIQUE (fk_meteo_station, fk_meteo_variable, observed_at)`.
+  The context is **not** part of the identity: two measurements of one
+  variable with different contexts can never share station and instant.
+  The imports additionally keep one context per station/variable series (a
+  new context for an existing series is a conflict), so a series and the map
+  layer never choose arbitrarily between contexts. Different stations of one
+  layer may have different contexts: the API returns the context of every
+  observation and the frontend lists them.
+- `ck_meteo_observation_value_finite` rejects NaN and ±Infinity; the trigger
+  `trg_meteo_observation_value` rejects values outside the variable's
+  `valid_min`/`valid_max` (resolved by FK, never by hardcoded PKs).
+- Indexes: the unique index serves station/variable/time series;
+  `idx_meteo_observation_variable_time (fk_meteo_variable, observed_at)` serves
+  availability, buckets and the layer window (all filter one variable over
+  time across stations). The former `observed_at`-only index was removed:
+  every query filters the variable first.
+- PKs are `pkid` (int4 for catalogs/stations, int8 for observations) with
+  owned `<table>_seq` sequences; FKs follow `fk_<table>`. No application
+  tables live in `public`.
+- Never use `name` as a column or field name in project-defined tables,
+  models or contracts: `display_name` is the human-readable label; any other
+  meaning gets a specific descriptive name. Raw source fields kept in staging
+  and external formats are exempt.
 
-## Field names and units
+### Observation timestamps
 
-Use `temperature` (degrees Celsius), `humidity` (relative humidity, percent)
-and `elevation` (metres). Unit suffixes are not part of these field names.
-Fresh initialization already uses the agreed names.
+- `observed_at`: the instant the station observed the event; for interval
+  statistics, the **end** of the interval (DB-All.e convention).
+- `registered_at`: when the source system registered the event - never the
+  UHAI ingestion time. Nullable, no default. No current source supplies it, so
+  it is NULL everywhere. Both are `timestamptz`, presented in UTC.
 
-## Observation timestamps
+## Variable catalog
 
-- `observed_at`: the instant when the station observed the event.
-- `registered_at`: the instant when the system to which the station belongs
-  registered that event. This is **not** the UHAI ingestion timestamp.
+Populated only by `staging.ensure_meteo_catalog()` (called by every import),
+from the reviewed definitions in `staging.meteo_variable_definitions()` and
+`staging.meteo_context_definitions()`. It inserts missing entries
+(idempotent) and **fails** if a stored entry differs from its definition:
+changing a unit or bound is a deliberate, reviewed act, never a relabel.
 
-Both fields use `timestamptz`. `registered_at` is nullable and has no default.
-Copy it only when explicitly supplied by the source, preserving the instant
-and normalizing its presentation to UTC. If unavailable, leave it NULL: do
-not substitute the current time, the observation time or a file timestamp.
-It does not change the station/observed_at uniqueness key.
+| Code | Name | Unit | Bounds | Circular |
+| --- | --- | --- | --- | --- |
+| AIR_TEMP | Air temperature | °C | ≥ −273.15 | no |
+| REL_HUMIDITY | Relative humidity | % | 0–100 | no |
+| ATM_PRESSURE | Atmospheric pressure (station level, not reduced to MSL) | hPa | ≥ 0 | no |
+| WIND_SPEED | Wind speed | m/s | ≥ 0 | no |
+| WIND_DIRECTION | Wind direction (from which it blows, from true north) | ° | 0–360 | yes |
+| PRECIPITATION | Precipitation, liquid water equivalent, over the context period | mm | ≥ 0 | no |
 
-## Prepared AirQuino import function
+| Context | Processing | Period | Level |
+| --- | --- | --- | --- |
+| INSTANT_2M | instant | - | 2 m above ground |
+| INSTANT_10M | instant | - | 10 m above ground |
+| INSTANT_SURFACE | instant | - | ground/water surface |
+| SUM_900S_SURFACE | sum | 900 s ending at `observed_at` | ground/water surface |
+| INSTANT_UNKNOWN_LEVEL | instant | - | not documented |
+| UNSPECIFIED | not documented | - | not documented (defined, currently unused) |
 
-`init/01-schema.sql` defines `staging.import_airqino` (spelling as requested).
-Installing its definition does not invoke it. The manually loaded raw table is
-**staging.meteo_airqino** (not staging.airqino or staging.airquino); it must exist
-before invoking the function. Initialization now includes its raw columns and `loaded int4 NOT NULL
-DEFAULT 0`, without any data.
+Not added (no source data with a verified meaning): WIND_GUST,
+SOLAR_RADIATION, GLOBAL_RADIATION (a distinct second radiation variable would
+need a documented physical difference), DEW_POINT (only derivable, and a
+derived value must not be presented as observed), SOIL_TEMP, SOIL_MOISTURE and
+LEAF_WETNESS (units/scales vary by sensor and none is present). Add them when a
+source documents them.
 
-The function loops over raw rows with `loaded = 0`, matches stations by source=`CNR`,
-network code=`AQ` (AirQino) and station code=trimmed `station`, and inserts missing stations
-and observations. New stations use the source code as display_name, with no
-invented elevation. Existing names are preserved. Coordinates must be EPSG:4326.
-Date strings and explicit UTC offsets are combined independently of the session
-time zone. registered_at remains NULL because the source does not supply it.
-Successful inserts and identical duplicates increment `loaded`; the original raw
-fields are preserved. Missing timezone or NaN rows are skipped. Other invalid
-input or coordinate/value conflicts roll back that row and leave `loaded = 0`,
-with a warning. Unexpected database errors abort the entire call. Returned
-counters report rows read, stations inserted, observations inserted and identical
-duplicates. Skipped invalid rows equal rows read minus inserted observations
-minus duplicates. The source table is locked to serialize processing.
+## Source mapping matrix
 
-The confirmed import loaded 7,730 rows across 11 stations; 454 rows with missing
-timezones or NaN remain at zero. A second invocation inserted no further data.
+Definitions: WMO BUFR Table B via the reviewed catalog in
+`scripts/catalogs/` (<https://codes.wmo.int/bufr4/b>); DB-All.e levels
+(<https://arpa-simc.github.io/dballe/general_ref/ltypes.html>: level 1 = ground
+or water surface, 103 = height above ground in mm) and time ranges
+(<https://arpa-simc.github.io/dballe/general_ref/tranges.html>: 254 =
+instantaneous, 1 = accumulation over P2 seconds, validity time = end of the
+interval); maintainer confirmations recorded below.
 
-Before any invocation, verify extT units (`C` or `K`), rh as relative humidity
-in percent (`%`), and that bucket_start_timestamp may represent observed_at.
-These are required explicit arguments; the observation-time confirmation defaults
-to false and prevents accidental promotion of aggregates as instantaneous values.
-No bucket duration or end time is inferred. Kelvin is converted only on the
-operational insert. Installation and imports must remain separate actions.
+| Source field | Variable | Original unit | Conversion | Temporal / vertical meaning | Status |
+| --- | --- | --- | --- | --- | --- |
+| SIR B12101, level 103/2000, [254,0,0] | AIR_TEMP | K | − 273.15 | instant, 2 m (INSTANT_2M) | supported |
+| SIR B13003, level 103/2000, [254,0,0] | REL_HUMIDITY | % | none | instant, 2 m | supported |
+| SIR B10004, level 1, [254,0,0] | ATM_PRESSURE | Pa | ÷ 100 | instant, at the station (surface level; not MSL) | supported |
+| SIR B11001, level 103/10000, [254,0,0] | WIND_DIRECTION | degree true | none | instant, 10 m | supported (see note) |
+| SIR B11002, level 103/10000, [254,0,0] | WIND_SPEED | m/s | none | instant, 10 m | supported |
+| SIR B13011, level 1, [1,0,900] | PRECIPITATION | kg m-2 | none (1 kg m-2 of water = 1 mm) | sum over the 900 s ending at `observed_at` | supported |
+| SIR B13012, level 1, [1,0,900] | - | m | - | fresh snow depth "accumulated" over 900 s | **suspended** |
+| SIR other variables/levels/time ranges | - | - | - | - | unsupported (none present today) |
+| AirQino2 `temperature` | AIR_TEMP | °C (maintainer) | none | instant (maintainer, 2026-10-09); height not documented | supported |
+| AirQino2 `humidity` | REL_HUMIDITY | % (maintainer) | none | same (INSTANT_UNKNOWN_LEVEL) | supported |
+| ITIS `outtemp` | AIR_TEMP | °C (data owner, 2026-10-08) | none | instant (`dataora` is the measurement instant); height not documented (INSTANT_UNKNOWN_LEVEL) | supported |
+| ITIS `outhumidity` | REL_HUMIDITY | % (data owner) | none | INSTANT_UNKNOWN_LEVEL | supported |
+| ITIS `maxouttemp`, `minouttemp` | - | °C? | - | interval extremes; interval length not documented | suspended |
+| ITIS `intemp`, `inhumidity` | - | - | - | apparently indoor readings: not outdoor air | suspended |
+| ITIS `pressure` | - | hPa-like (974.8–1039.9) | - | station vs sea-level reduction not documented | suspended |
+| ITIS `windspeed`, `maxwindspeed` | - | m/s-like (multiples of 0.44704 = 1 mph) | - | averaging period and gust definition not documented; `maxwindspeed` is not assumed to be a gust | suspended |
+| ITIS `winddirection`, `maxwinddirection` | - | ° (16 sectors) | - | contains −22.5 (apparent sentinel); averaging not documented | suspended |
+| ITIS `precipitation` | - | ? | - | 208.08–210.39, nearly constant: looks like a counter with unknown reset; no differences derived | suspended |
+| ITIS `maxprecipitationrate` | - | ? | - | rate unit not documented | suspended |
+| ITIS `solarrad`, `maxsolarrad` | - | - | - | always NULL | no data |
+| ITIS `uv`, `maxuv`, `extrarad`, `et` | - | - | - | constants −0.1, −32768, 0: no sensor/sentinels | no data |
+| ITIS `forecast`, `numwindsamples` | - | - | - | forecast code and diagnostic count, not observations | not observations |
+| ITIS `controllo`, `spastamento_oo` | - | - | - | empty / meaning not documented | not interpreted |
 
-`uhai.meteo_station.code` identifies a station within its network;
-`display_name` is its human-readable name. The AirQuino function uses `code`.
-The original SIR staging field remains `staging.sir_station.external_id`.
-## Operational provider and network hierarchy
+Notes:
 
-`uhai.meteo_source` stores uppercase provider `code` (unique, enforced by a CHECK constraint) and `display_name`.
-`uhai.meteo_network` references it through `fk_meteo_source`; network codes
-are unique within a provider. `uhai.meteo_station` now references only
-`fk_meteo_network`, with uniqueness on `(fk_meteo_network, code)`. The former
-station `source` and `network` text columns no longer exist. All catalog PKs
-are int4 with explicit owned sequences. Foreign keys prevent deleting referenced
-providers/networks. SIR staging fields remain unchanged.
+- B11001: 0° occurs with non-zero speed (197 cases) and non-zero directions
+  with zero speed (364): no "0 = calm" or "360 = north" convention is inferred;
+  values are stored as delivered (0–359 observed).
+- B13012 is suspended because the WMO element (reference value −2, scale 2)
+  can encode −0.01/−0.02 m, and 1,613 zero and some negative values (min
+  −0.02 m) are present, while the reviewed sources do not document those
+  special values or what a 900 s "accumulated" depth means here. The 8,202
+  values stay in staging.
+- Values not mapped stay in staging; the imports report them as
+  `measurements_unsupported`.
 
-Fresh initialization seeds no application data, including catalogs.
-`staging.import_airqino` uses provider `CNR` / CNR and network `AQ` / AirQino. It looks up these
-codes (creating absent catalog entries), never hardcodes numeric PKs, and uses
-the resolved network FK for station lookup/insertion. The import has been run with confirmed Celsius, relative humidity percent and
-observation-time semantics. It reads only `staging.meteo_airqino.loaded = 0`; successful
-rows (including identical existing observations) increment `loaded`. Missing
-timezones, NaN values and other invalid/conflicting input rows remain pending.
-Unexpected database failures still abort the transaction.
+## Import functions
 
-A network's provider represents the current supplier. Changing it must not
-be interpreted as rewriting historical import provenance; record that provenance
-separately. An automated historical import log is not yet implemented.
+Each import is an explicit call; initialization never invokes one. All three
+share the same set-based steps (`staging.create_meteo_import_tables`,
+`staging.promote_meteo_measurements`, `staging.finish_meteo_new_stations`,
+`staging.complete_meteo_import_rows`): every staging row is unpivoted into one
+candidate measurement per supported field (`CROSS JOIN LATERAL`), then:
 
-## SIR operational import
+- absent value (NULL, blank, literal `NULL`): no measurement;
+- unparsable text, NaN, ±Infinity or outside the variable bounds: `invalid`;
+- source rows (loaded or not) giving different values for the same
+  station/variable/instant: `conflict` for all of them - no row wins;
+- an identical stored value and context: `duplicate`; a different stored
+  value or context, or a series already using another context: `conflict`;
+  stored values are never overwritten;
+- identical repetitions within the source: inserted once, the rest `duplicate`;
+- otherwise `inserted` (in station/variable/time order).
 
-`staging.import_sir()` is installed by `database/init/01-schema.sql`, without
-being invoked. The current database has provider `MH` / MeteoHub and network
-`SIR` / SIR Toscana; fresh initialization remains data-free. The function
-creates these catalog entries if missing.
+Row-level problems (unparsable or ambiguous timestamp, invalid station code or
+coordinates, conflicting station metadata, no available supported value)
+reject the row as a whole. Unexpected database errors are not caught: they
+abort the call and its transaction. Stations created by a call that end up
+without any observation are removed again (no orphan stations).
 
-Only `staging.sir_observation.loaded = 0` rows are considered. Supported inputs
-are `B12101` in K and `B13003` in %, from `meteohub` / `sir-toscana`, at level
-103/2000 with no second level and timerange `[254,0,0]`. Other variables and
-contexts remain pending, not silently marked as imported. No reliability filter
-is applied; the source reliability flag remains in staging.
+Returned columns (identical for the three functions): `rows_read`,
+`rows_loaded`, `rows_rejected`, `measurements_inserted`,
+`measurements_duplicate`, `measurements_invalid`, `measurements_conflict`,
+`measurements_unsupported`, `stations_inserted`, `coordinates_updated`,
+`coordinate_conflicts` (the last two are non-zero only for AirQino).
 
-Temperature is converted with `value - 273.15`. Temperature and humidity at the
-same station/time share an operational row: missing fields are filled, identical
-values reused, and conflicting non-null values are never overwritten.
-`registered_at` stays NULL. Successful raw rows increment `loaded`, including
-identical duplicates; invalid/conflicting rows remain zero. Unexpected database
-errors abort the transaction. Counters distinguish raw rows loaded/skipped from
-operational records inserted/updated and duplicates.
+### `loaded` markers and replay
 
-Synthetic station codes are `SIR-` plus the MD5 of the hexadecimal EPSG:4326
-point EWKB using fixed XDR byte order. They are internal identifiers, not official
-SIR codes. Identical coordinates reproduce the same code regardless of staging
-PKs; changed coordinates produce a different identity. Collocated records with
-different names/elevations are rejected for manual resolution. Original names,
-elevations and geometry are preserved. No new official station identifier is inferred.
+- Default call: reads rows with `loaded = 0` and increments `loaded` only for
+  rows whose every available supported measurement was `inserted` or
+  `duplicate`. A row with any invalid or conflicting measurement stays at 0
+  even if its other measurements were imported, so nothing becomes
+  unrecoverable; rerunning is idempotent (the imported ones become duplicates).
+- `p_replay => true`: rereads **every** row regardless of `loaded`, writes no
+  marker and never modifies staging. Used to rebuild observations and to pick
+  up newly supported variables in rows already marked.
+- Unsupported fields never block a row's marker; when a mapping is added,
+  replay (or resetting markers explicitly) picks them up.
+- To detect disagreeing source rows, every call parses the whole source table
+  (not only pending rows): ITIS takes about a minute even for a few pending rows.
 
-The function was tested in a disposable database; real SIR promotion has not
-been run. To run it explicitly:
+### Calls
 
 ```sql
-SELECT * FROM staging.import_sir();
+SELECT * FROM staging.import_sir();                       -- MH / SIR
+SELECT * FROM staging.import_itis(
+    11.8733125, 43.4648125, 'Europe/Rome', '%', true);    -- ITIS / ITIS
+SELECT * FROM staging.import_airqino2();                  -- CNR / AQ
+-- Rebuild without touching staging: add p_replay => true, e.g.
+SELECT * FROM staging.import_sir(p_replay => true);
 ```
 
-Regression test (from repository root, development Docker database available):
+### SIR (`staging.import_sir`)
 
-```bash
-.venv/bin/python scripts/tests/test_import_sir_sql.py
-```
+Provider `MH` / MeteoHub, network `SIR` / SIR Toscana, created on demand.
+Only `meteohub` / `sir-toscana` staging stations and the mappings of
+`staging.sir_measurement_mapping()` (variable, unit, level, second level NULL,
+time range) are supported; a mapped variable with a different unit is
+`invalid`. Synthetic station codes are `SIR-` plus the MD5 of the hexadecimal
+EPSG:4326 point EWKB in fixed XDR byte order: internal identifiers, not
+official SIR codes (all staging `external_id` values are NULL). Identical
+coordinates reproduce the same code; collocated staging stations with
+different names/elevations, or an operational station with different
+metadata, reject their rows for manual resolution. Names, elevations and
+geometry are copied unchanged. No reliability filter is applied.
 
-## ITIS operational import
+### ITIS (`staging.import_itis`)
 
 `staging.import_itis(p_longitude, p_latitude, p_timezone, p_humidity_unit,
-p_is_observation_time DEFAULT false)` promotes `staging.meteo_itis` rows with
-`loaded = 0`. The existing loaded column is reused. Provider: `ITIS` / ITIS G.
-Galileo Arezzo; network: `ITIS` / ITIS Arezzo. These catalogs exist in the current
-database and are created on demand by the function; initialization remains empty.
-The single station uses internal code `ITIS`, no invented elevation, and caller-
-supplied verified EPSG:4326 coordinates. Coordinate conflicts remain pending.
+p_is_observation_time DEFAULT false, p_replay DEFAULT false)`. Provider
+`ITIS` / ITIS G. Galileo Arezzo, network `ITIS` / ITIS Arezzo, single station
+`ITIS` with the caller-supplied coordinates and no invented elevation; a
+coordinate conflict with the stored station aborts the call. `dataora`
+(`YYYY-MM-DD HH:MM:SS`) is local time in the supplied IANA zone; nonexistent
+and ambiguous one-hour DST times are rejected rather than guessing an offset.
 
-`outtemp` is already Celsius. `outhumidity` requires explicit confirmation of
-relative humidity percent (`%`). `dataora` must be YYYY-MM-DD HH:MM:SS; the caller
-must supply its verified IANA timezone and confirm observation-time semantics.
-No timezone or coordinates are inferred from the school address. Nonexistent
-local times and ambiguous one-hour DST transitions (including Europe/Rome) are
-left pending rather than choosing an offset. Other raw fields, including
-`spastamento_oo`, are not interpreted without source documentation.
+Confirmed by the maintainer on 2026-10-08: Plus Code `FV7F+W8 Arezzo`
+(`8FMHFV7F+W8`), cell centre latitude 43.4648125, longitude 11.8733125
+(EPSG:4326; a cell centre, not a surveyed sensor position), decoded per the
+[Open Location Code specification](https://github.com/google/open-location-code/blob/main/Documentation/Specification/olc_definition.adoc);
+`Europe/Rome`; `outtemp` in Celsius; `outhumidity` in percent; `dataora` is
+the instant of the measurement, so `outtemp`/`outhumidity` are instantaneous
+values. The sensor height is not documented: context INSTANT_UNKNOWN_LEVEL
+(until 2026-10-10 these observations used UNSPECIFIED; see "Corrections").
 
-Blank/NULL measurement fields become SQL NULL; at least one valid measurement
-is required. NaN, invalid values/dates, and conflicts leave loaded unchanged.
-Missing operational fields can be filled; non-null values are never overwritten.
-Identical duplicates count as successfully processed. Successful rows increment
-loaded atomically with operational writes. registered_at remains NULL.
-Unexpected database errors abort the transaction. The function is installed but
-imported real data on 2026-10-08. Coordinates, timezone and humidity/time semantics
-were confirmed by the maintainer on 2026-10-08 (see below).
+### AirQino instantaneous (`staging.import_airqino2`)
 
-Regression test: `.venv/bin/python scripts/tests/test_import_itis_sql.py` from
-repository root with the development Docker database available. It creates and
-drops a disposable database and tests conversion-free Celsius, humidity merging,
-UTC timestamps, DST ambiguity, invalid input, conflicts, loaded reset and reruns.
+Provider `CNR` / CNR, network `AQ` / AirQino, created on demand. `smart_id` is
+the station code; missing stations are created with it as code and display
+name, no elevation. `timestamp_utc` is UTC (`YYYY-MM-DD HH:MM:SS`, optional
+`T`, fraction, `Z`/`+00:00`), independent of the session time zone.
+Temperature is Celsius and humidity percent (maintainer, 2026-10-09), context
+INSTANT_UNKNOWN_LEVEL.
 
-### Confirmed ITIS parameters (2026-10-08)
+Coordinates (creation and updates authorized by the maintainer) are derived
+from the **whole** staging table on every call - loaded rows included - never
+from the rows of one call, so incremental imports and replays converge, and
+`ctid`, physical order and batch boundaries play no role:
 
-The maintainer supplied `FV7F+W8 Arezzo`, recovered as `8FMHFV7F+W8`.
-The center of this Plus Code cell is latitude 43.4648125, longitude 11.8733125
-(EPSG:4326). This is a cell-center position, not a surveyed sensor coordinate.
-Decoding follows the Google Open Location Code specification:
-https://github.com/google/open-location-code/blob/main/Documentation/Specification/olc_definition.adoc
+- **Admissible reading**: a non-rejected row with at least one valid
+  measurement and no measurement in conflict (source rows disagreeing on the
+  value, or a stored value that differs). An invalid measurement alone (e.g.
+  NaN temperature with valid humidity) does not exclude the row; a conflicting
+  one does. Rejected rows never provide coordinates.
+- **Position**: the coordinates of the most recent `observed_at` whose
+  admissible readings all agree. Late older readings therefore never move a
+  station.
+- **Geographic conflict**: admissible readings at the most recent instant
+  with discordant coordinates. No coordinate is preferred (no "smallest
+  latitude" rule): the station takes the most recent non-ambiguous position,
+  the conflict is counted in `coordinate_conflicts` and reported with a
+  `WARNING`.
+- **No resolvable position**: an existing station keeps its geometry; a new
+  station is not created (no position is invented) and its valid measurements
+  stay pending as `conflict` until resolvable.
 
-The maintainer confirmed Italian local time (`Europe/Rome`, with historical
-DST rules), relative humidity in percent and dataora as observation time.
-The prepared call is (longitude first):
+`coordinates_updated` counts stations moved. Because the position follows the
+admissible (hence stored) readings, a newer source row that turns the latest
+reading into a value conflict moves the station back to the previous
+admissible position - exactly what a replay yields. No relocation history is
+recorded; raw coordinates stay in staging.
 
-```sql
-SELECT * FROM staging.import_itis(
-    11.8733125, 43.4648125, 'Europe/Rome', '%', true
-);
+### Decommissioned: aggregated AirQino
+
+`staging.import_airqino` promoted the aggregated `staging.meteo_airqino`
+extract (bucket starts) as if instantaneous. The maintainer removed its
+observations on 2026-10-09; the function was dropped on 2026-10-10 and is no
+longer in the init. The raw table remains, unread, as original data.
+
+## Transition of the existing database (2026-10-10)
+
+The development volume held the wide model (`temperature`/`humidity`
+columns). `scripts/transition_meteo_long.py` converted it once, in a single
+transaction; it is not a migration framework and refuses any database not in
+that exact wide shape. Steps actually used:
+
+1. Backup (in ignored `data/backups/`):
+   ```bash
+   docker exec uhai-dev-db-1 pg_dump -U uhai -d uhai -Fc > data/backups/uhai-before-meteo-long-20261010.dump
+   docker exec uhai-dev-db-1 pg_dump -U uhai -d uhai -s > data/backups/uhai-schema-before-meteo-long-20261010.sql
+   ```
+2. Rehearsal on a restored copy (`pg_restore` into `uhai_rehearsal`), first
+   rolled back, then committed and exercised through the API; dropped after.
+3. Real run: `.venv/bin/python scripts/transition_meteo_long.py --commit
+   --backup-file data/backups/uhai-before-meteo-long-20261010.dump`.
+
+Inside the transaction the runner guards the target (database name, wide
+shape, no dependent views/FKs), locks staging and operational tables,
+fingerprints every staging table and the existing source/network/station rows,
+snapshots the wide values, drops the old import functions and
+`uhai.meteo_observation` (RESTRICT, never CASCADE), executes the
+"meteo observation model" block of `init/01-schema.sql` verbatim, replays the
+three imports with `p_replay => true`, and commits only if: every wide value
+is reproduced exactly or its absence is explained by a classified
+conflict/invalid outcome; staging and pre-existing catalog rows are unchanged;
+no series has several contexts; no value violates its bounds; no station is
+left without observations. Without `--commit` it always rolls back. Reports:
+`data/reports/meteo-long-transition/` (ignored).
+
+Result (committed 2026-10-10T14:16Z):
+
+| Network | Variable | Context | Observations | Stations | Period (UTC) |
+| --- | --- | --- | ---: | ---: | --- |
+| CNR/AQ | AIR_TEMP | INSTANT_UNKNOWN_LEVEL | 499,010 | 11 | 2026-06-01 – 2026-08-31 |
+| CNR/AQ | REL_HUMIDITY | INSTANT_UNKNOWN_LEVEL | 499,010 | 11 | 2026-06-01 – 2026-08-31 |
+| ITIS/ITIS | AIR_TEMP | UNSPECIFIED (INSTANT_UNKNOWN_LEVEL since the correction below) | 640,221 | 1 | 2013-12-31 – 2026-10-06 |
+| ITIS/ITIS | REL_HUMIDITY | UNSPECIFIED (idem) | 640,245 | 1 | 2013-12-31 – 2026-10-06 |
+| MH/SIR | AIR_TEMP | INSTANT_2M | 163,976 | 264 | 2026-08-01 – 2026-08-07 |
+| MH/SIR | REL_HUMIDITY | INSTANT_2M | 116,799 | 208 | 2026-08-01 – 2026-08-07 |
+| MH/SIR | ATM_PRESSURE | INSTANT_SURFACE | 17,341 | 30 | 2026-08-01 – 2026-08-07 |
+| MH/SIR | WIND_DIRECTION | INSTANT_10M | 81,310 | 146 | 2026-08-01 – 2026-08-07 |
+| MH/SIR | WIND_SPEED | INSTANT_10M | 81,310 | 146 | 2026-08-01 – 2026-08-07 |
+| MH/SIR | PRECIPITATION | SUM_900S_SURFACE | 266,473 | 397 | 2026-08-01 – 2026-08-07 |
+
+Total 3,005,695 measurements. Of the 2,559,265 wide temperature/humidity
+values (1,303,209 + 1,256,056), 2,559,261 are reproduced identically. The
+other 4 belong to SMART270 at 2026-07-01 13:35 and 19:21 UTC, where two source
+rows disagree (36.0/36.2 °C and 36.0/35.7 %; 28.2/28.3 °C and 50.1/49.8 %):
+the wide import had kept whichever row it processed first; the long import
+stores neither (8 conflicting measurements, rows left as they were). 141 SIR
+stations were added (stations with only pressure, wind or precipitation).
+Staging tables, loaded markers, existing sources/networks/stations and
+`uhai.comu_geom` are unchanged. ITIS: 7,807 rows rejected (7,741 with no
+temperature or humidity; the rest nonexistent/ambiguous DST times),
+9,705,258 non-empty values in suspended columns. SIR: 8,202 B13012 values
+suspended.
+
+Recovery: the custom-format dump restores the whole pre-transition database
+(e.g. `pg_restore -d <new database>` for inspection); the schema-only file
+preserves the old function definitions.
+
+Remaining DDL differences between the live volume and a fresh init are
+historical names only: NOT NULL constraint names
+`meteo_station_external_id_not_null` and `airqino_loaded_not_null`, and the
+column order of `meteo_station` (from earlier renames).
+
+## Corrections applied to the existing database (2026-10-10)
+
+Applied in one transaction after a backup
+(`data/backups/uhai-before-display-name-itis-context-20261010.dump`), with
+before/after fingerprints; no observation was deleted or reimported and no
+import or replay ran on real data:
+
+1. `uhai.meteo_variable.name` renamed to `display_name` (`ALTER TABLE ...
+   RENAME COLUMN`, plus its NOT NULL constraint name): contents, PKs and
+   relations unchanged.
+2. Import functions reinstalled from this init (`meteo_variable_definitions`,
+   `import_sir`, `import_itis`, `import_airqino2` dropped first because their
+   result columns changed); `ensure_meteo_catalog()` confirmed the stored
+   catalog.
+3. ITIS context: 1,280,466 observations (640,221 AIR_TEMP + 640,245
+   REL_HUMIDITY) of source ITIS / network ITIS moved from UNSPECIFIED to
+   INSTANT_UNKNOWN_LEVEL, resolved by codes. Values, timestamps,
+   `registered_at`, stations, staging data and `loaded` markers verified
+   identical; total observations unchanged (3,005,695); one context per series.
+
+## Regression tests
+
+From the repository root with the development Docker database available:
+
+```bash
+UHAI_TEST_DB=1 .venv/bin/python -m unittest discover -s scripts/tests -v
 ```
 
-Import executed and committed on 2026-10-08: 648,052 rows examined, 640,245
-observations inserted for one station and marked loaded=1. The 7,807 pending
-rows comprise 7,735 invalid temperature/humidity records and 72 ambiguous or
-nonexistent local timestamps. Original measurements remain untouched; pending
-rows retain loaded=0. No existing observations were updated.
-
-## Instantaneous AirQino import (2026-10-09)
-
-`staging.import_airqino2()` reads `staging.meteo_airqino2` rows with loaded=0.
-The new raw table and function are in the single data-free init. The live table
-received `loaded int4 NOT NULL DEFAULT 0`. No real import has been run.
-
-The maintainer confirmed this dataset contains instantaneous readings and removed
-the earlier aggregated AirQino observations from uhai. Use this function for the
-new dataset; do not re-promote the old aggregate dataset as instantaneous data.
-
-smart_id matches an existing station code strictly within provider CNR / network
-AQ. Missing stations are created with smart_id as code/display_name, source coordinates
-and NULL elevation. The CNR/AQ catalog must already exist.
-timestamp_utc is interpreted explicitly as UTC, accepting YYYY-MM-DD HH:MM:SS
-(or T separator), optional fractional seconds and optional Z/+00:00. temperature
-is Celsius and humidity is relative humidity percent. No unit conversion occurs.
-registered_at remains NULL. Empty/NULL measurement fields are allowed if at least
-one valid value is available; NaN, infinities and out-of-range values are rejected.
-
-On explicit maintainer instruction, valid source coordinates update the existing
-station geometry only when the observation is successfully inserted or recognized
-as an identical duplicate. Other station attributes stay unchanged. Failed or
-conflicting rows roll back all their writes and remain loaded=0. Existing
-observations with different values are not overwritten. Successful rows increment
-loaded, including identical duplicates; resetting loaded does not duplicate data.
-
-Coordinates are applied in processing order (ctid) rather than observation-time
-order; if records contain different positions, the last successfully processed
-position wins. No station relocation history is inferred or recorded. Raw source
-coordinates are preserved. The returned coordinates_updated counter counts update
-events, not distinct stations. Tables are locked to serialize processing.
-
-Returned counters: rows_read, rows_loaded, observations_inserted,
-duplicates_skipped, stations_inserted, coordinates_updated, invalid_rows,
-observation_conflicts. Unexpected database failures abort the transaction.
-
-Manual invocation: `SELECT * FROM staging.import_airqino2();`
-Regression test: `.venv/bin/python scripts/tests/test_import_airqino2_sql.py`.
+`test_import_sir_sql.py`, `test_import_itis_sql.py`,
+`test_import_airqino2_sql.py` and `test_transition_meteo_long.py` create and
+drop disposable databases from `init/01-schema.sql` (synthetic data only).

@@ -27,12 +27,15 @@ class MeteoApiTests(unittest.TestCase):
 
     # -- variables -----------------------------------------------------
 
-    def test_variables_is_the_static_operational_catalog(self):
-        body = self.client.get('/api/v1/meteo/variables').json()
-        self.assertEqual(body['variables'], [
-            {'code': 'temperature', 'name': 'Air temperature', 'unit': '°C'},
-            {'code': 'humidity', 'name': 'Relative humidity', 'unit': '%'},
+    def test_variables_reads_the_operational_catalog_in_catalog_order(self):
+        variables = self.client.get('/api/v1/meteo/variables').json()['variables']
+        self.assertEqual([(v['code'], v['unit'], v['is_circular']) for v in variables], [
+            ('AIR_TEMP', '°C', False), ('REL_HUMIDITY', '%', False), ('ATM_PRESSURE', 'hPa', False),
+            ('WIND_SPEED', 'm/s', False), ('WIND_DIRECTION', '°', True), ('PRECIPITATION', 'mm', False),
         ])
+        self.assertEqual(variables[0]['display_name'], 'Air temperature')
+        self.assertNotIn('name', variables[0])
+        self.assertIn('not reduced to mean sea level', variables[2]['description'])
 
     # -- stations --------------------------------------------------------
 
@@ -98,13 +101,14 @@ class MeteoApiTests(unittest.TestCase):
     # -- station observations --------------------------------------------
 
     def _observations(self, station='station_a', **params):
-        defaults = dict(variable='temperature', start='2026-08-01T00:00:00+00:00', end='2026-08-01T00:12:00+00:00')
+        defaults = dict(variable='AIR_TEMP', start='2026-08-01T00:00:00+00:00', end='2026-08-01T00:12:00+00:00')
         return self.client.get(f'/api/v1/meteo/stations/{self.db.ids[station]}/observations',
                                params={**defaults, **params})
 
     def test_observations_return_celsius_temperature_without_conversion(self):
         body = self._observations().json()
-        self.assertEqual(body['variable'], {'code': 'temperature', 'name': 'Air temperature', 'unit': '°C'})
+        self.assertEqual({k: body['variable'][k] for k in ('code', 'display_name', 'unit', 'is_circular')},
+                         {'code': 'AIR_TEMP', 'display_name': 'Air temperature', 'unit': '°C', 'is_circular': False})
         self.assertEqual([(o['observed_at'], o['value']) for o in body['observations']], [
             ('2026-08-01T00:00:00Z', 30.0),
             ('2026-08-01T00:05:00Z', 31.5),
@@ -113,7 +117,7 @@ class MeteoApiTests(unittest.TestCase):
 
     def test_observations_only_include_rows_where_the_variable_is_present(self):
         temperature = self._observations().json()['observations']
-        humidity = self._observations(variable='humidity').json()['observations']
+        humidity = self._observations(variable='REL_HUMIDITY').json()['observations']
         # 00:11 has humidity only, 00:05 temperature only.
         self.assertNotIn('2026-08-01T00:11:00Z', [o['observed_at'] for o in temperature])
         self.assertEqual([(o['observed_at'], o['value']) for o in humidity], [
@@ -147,13 +151,35 @@ class MeteoApiTests(unittest.TestCase):
         self.assertEqual([o['observed_at'] for o in first['observations'] + last['observations']],
                          [o['observed_at'] for o in self._observations().json()['observations']])
 
+    def test_observations_carry_their_context(self):
+        body = self._observations().json()
+        self.assertEqual({o['context_code'] for o in body['observations']}, {'INSTANT_2M'})
+        self.assertEqual([c['code'] for c in body['contexts']], ['INSTANT_2M'])
+
+    def test_accumulations_expose_their_period_and_keep_valid_zeros(self):
+        body = self._observations(station='station_c', variable='PRECIPITATION',
+                                  end='2026-08-01T00:30:00+00:00').json()
+        self.assertEqual([(o['observed_at'], o['value']) for o in body['observations']],
+                         [('2026-08-01T00:00:00Z', 0.0), ('2026-08-01T00:15:00Z', 1.2)])
+        self.assertEqual(body['contexts'][0]['processing'], 'sum')
+        self.assertEqual(body['contexts'][0]['period_seconds'], 900)
+        self.assertEqual(body['variable']['unit'], 'mm')
+
+    def test_empty_series_is_a_valid_empty_page(self):
+        body = self._observations(station='station_b', variable='PRECIPITATION').json()
+        self.assertEqual((body['observations'], body['contexts']), ([], []))
+        self.assertFalse(body['pagination']['has_more'])
+
     def test_observations_invalid_input(self):
         self.assertEqual(self._observations(start='2026-08-01T00:10:00+00:00',
                                              end='2026-08-01T00:00:00+00:00').status_code, 422)
         self.assertEqual(self._observations(variable='B12101').status_code, 422)
-        self.assertEqual(self._observations(variable='pressure').status_code, 422)
+        self.assertEqual(self._observations(variable='temperature').status_code, 422)
+        unknown = self._observations(variable='pressure')
+        self.assertEqual(unknown.status_code, 422)
+        self.assertIn('AIR_TEMP', unknown.json()['detail'])
         response = self.client.get('/api/v1/meteo/stations/999999/observations',
-                                    params=dict(variable='temperature', start='2026-08-01T00:00:00+00:00',
+                                    params=dict(variable='AIR_TEMP', start='2026-08-01T00:00:00+00:00',
                                                 end='2026-08-01T00:10:00+00:00'))
         self.assertEqual(response.status_code, 404)
 
@@ -163,31 +189,31 @@ class MeteoApiTests(unittest.TestCase):
         return self.client.get('/api/v1/meteo/availability', params=params).json()
 
     def test_availability_counts_only_the_selected_variable(self):
-        temperature = self._availability(variable='temperature')
+        temperature = self._availability(variable='AIR_TEMP')
         self.assertEqual(temperature['count'], 5)
         self.assertEqual(temperature['first_observed_at'], '2026-08-01T00:00:00Z')
         self.assertEqual(temperature['last_observed_at'], '2026-08-01T00:10:00Z')
-        humidity = self._availability(variable='humidity')
+        humidity = self._availability(variable='REL_HUMIDITY')
         self.assertEqual(humidity['count'], 6)
         self.assertEqual(humidity['last_observed_at'], '2026-08-01T00:11:00Z')
 
     def test_availability_filters_by_station_network_source_and_bbox(self):
-        self.assertEqual(self._availability(variable='temperature', station=self.db.ids['station_b'])['count'], 1)
-        self.assertEqual(self._availability(variable='humidity', station=self.db.ids['station_b'])['count'], 2)
-        self.assertEqual(self._availability(variable='temperature', network='BETA')['count'], 1)
-        self.assertEqual(self._availability(variable='temperature', source='SRCA')['count'], 4)
-        scoped = self._availability(variable='temperature', bbox='10.9,42.9,11.1,43.1')
+        self.assertEqual(self._availability(variable='AIR_TEMP', station=self.db.ids['station_b'])['count'], 1)
+        self.assertEqual(self._availability(variable='REL_HUMIDITY', station=self.db.ids['station_b'])['count'], 2)
+        self.assertEqual(self._availability(variable='AIR_TEMP', network='BETA')['count'], 1)
+        self.assertEqual(self._availability(variable='AIR_TEMP', source='SRCA')['count'], 4)
+        scoped = self._availability(variable='AIR_TEMP', bbox='10.9,42.9,11.1,43.1')
         self.assertEqual(scoped['count'], 3)
         self.assertEqual(scoped['filters']['bbox'], [10.9, 42.9, 11.1, 43.1])
 
     def test_availability_with_no_matching_data_has_null_extent(self):
-        body = self._availability(variable='temperature', network='NOPE')
+        body = self._availability(variable='AIR_TEMP', network='NOPE')
         self.assertEqual((body['count'], body['first_observed_at'], body['last_observed_at']), (0, None, None))
 
     # -- layers/observations -----------------------------------------------
 
     def _layer(self, **params):
-        params = {'variable': 'temperature', 'at': '2026-08-01T00:10:00+00:00', 'max_age_seconds': 600, **params}
+        params = {'variable': 'AIR_TEMP', 'at': '2026-08-01T00:10:00+00:00', 'max_age_seconds': 600, **params}
         return self.client.get('/api/v1/meteo/layers/observations', params=params)
 
     def _layer_by_station(self, **params):
@@ -204,11 +230,11 @@ class MeteoApiTests(unittest.TestCase):
                          (28.0, '2026-08-01T00:03:00Z', 420))
 
     def test_layer_humidity_does_not_use_temperature_only_rows(self):
-        by_station = self._layer_by_station(variable='humidity')
+        by_station = self._layer_by_station(variable='REL_HUMIDITY')
         self.assertEqual(by_station['Station Beta']['properties']['value'], 60.0)
         self.assertEqual(by_station['Station Beta']['properties']['unit'], '%')
         # At 00:05 exactly, Alpha has temperature but no humidity.
-        exact = self._layer_by_station(variable='humidity', at='2026-08-01T00:05:00+00:00', max_age_seconds=0)
+        exact = self._layer_by_station(variable='REL_HUMIDITY', at='2026-08-01T00:05:00+00:00', max_age_seconds=0)
         self.assertEqual(exact, {})
         exact_temperature = self._layer_by_station(at='2026-08-01T00:05:00+00:00', max_age_seconds=0)
         self.assertEqual(set(exact_temperature), {'Station Alpha'})
@@ -223,7 +249,12 @@ class MeteoApiTests(unittest.TestCase):
                                                 'display_name': 'Source A'})
         self.assertEqual(properties['network']['code'], 'ALPHA')
         self.assertEqual(properties['registered_at'], '2026-08-01T00:01:30Z')
-        self.assertEqual(properties['variable_code'], 'temperature')
+        self.assertEqual(properties['variable_code'], 'AIR_TEMP')
+        self.assertEqual(properties['variable_display_name'], 'Air temperature')
+        self.assertEqual(properties['context'], {
+            'code': 'INSTANT_2M', 'processing': 'instant', 'period_seconds': None,
+            'level_type': 'height_above_ground', 'level_height': 2.0,
+            'description': 'Instantaneous value at 2 m above ground (DB-All.e level 103/2000 mm, time range 254)'})
         later = self._layer_by_station()['Station Alpha']['properties']
         self.assertIsNone(later['registered_at'])
 
@@ -247,12 +278,21 @@ class MeteoApiTests(unittest.TestCase):
 
     def test_layer_rejects_legacy_or_unknown_variables(self):
         self.assertEqual(self._layer(variable='B12101').status_code, 422)
+        self.assertEqual(self._layer(variable='temperature').status_code, 422)
+
+    def test_layer_of_another_variable_never_mixes_rows(self):
+        by_station = self._layer_by_station(variable='WIND_DIRECTION')
+        self.assertEqual(set(by_station), {'Station Beta'})
+        beta = by_station['Station Beta']['properties']
+        self.assertEqual((beta['value'], beta['unit'], beta['context']['level_height']), (350.0, '°', 10.0))
+        precipitation = self._layer_by_station(variable='PRECIPITATION', at='2026-08-01T00:05:00+00:00')
+        self.assertEqual(precipitation['Station Gamma']['properties']['value'], 0.0)
 
     def test_layer_max_features_guard_rejects_instead_of_truncating(self):
         app = create_app(self.db.settings(max_layer_features=1))
         with TestClient(app) as client:
             response = client.get('/api/v1/meteo/layers/observations', params=dict(
-                variable='temperature', at='2026-08-01T00:10:00+00:00', max_age_seconds=600))
+                variable='AIR_TEMP', at='2026-08-01T00:10:00+00:00', max_age_seconds=600))
         self.assertEqual(response.status_code, 422)
         self.assertIn('narrow', response.json()['detail'])
 

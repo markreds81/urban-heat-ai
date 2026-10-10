@@ -19,13 +19,13 @@ import {
 const NETWORK_SCOPE: EffectiveScope = { kind: 'network' }
 
 const VARIABLES: VariableOut[] = [
-  { code: 'humidity', name: 'Relative humidity', unit: '%' },
-  { code: 'temperature', name: 'Air temperature', unit: '°C' },
+  { code: 'REL_HUMIDITY', display_name: 'Relative humidity', unit: '%', description: null, is_circular: false },
+  { code: 'AIR_TEMP', display_name: 'Air temperature', unit: '°C', description: null, is_circular: false },
 ]
 
 function availability(lastObservedAt: string | null = '2026-08-07T23:55:00Z'): AvailabilityOut {
   return {
-    variable: { code: 'temperature', name: 'Air temperature', unit: '°C' },
+    variable: { code: 'AIR_TEMP', display_name: 'Air temperature', unit: '°C', description: null, is_circular: false },
     filters: { station: null, network: null, source: null, bbox: null },
     count: lastObservedAt === null ? 0 : 10,
     first_observed_at: lastObservedAt === null ? null : '2026-08-01T00:00:00Z',
@@ -45,10 +45,14 @@ function feature(stationPkid: number, overrides: Partial<LayerFeatureProperties>
       source: { pkid: 1, code: 'MH', display_name: 'MeteoHub' },
       network: { pkid: 1, code: 'SIR', display_name: 'SIR Toscana' },
       observation_pkid: stationPkid * 100,
-      variable_code: 'temperature',
-      variable_name: 'Air temperature',
+      variable_code: 'AIR_TEMP',
+      variable_display_name: 'Air temperature',
       value: 32.2,
       unit: '°C',
+      context: {
+        code: 'INSTANT_2M', processing: 'instant', period_seconds: null, level_type: 'height_above_ground', level_height: 2,
+        description: 'Instantaneous value at 2 m above ground',
+      },
       observed_at: '2026-08-07T23:55:00Z',
       registered_at: null,
       age_seconds: 0,
@@ -58,9 +62,10 @@ function feature(stationPkid: number, overrides: Partial<LayerFeatureProperties>
 }
 
 const APPLIED: AppliedLayerQuery = {
-  variableCode: 'temperature',
-  variableName: 'Air temperature',
+  variableCode: 'AIR_TEMP',
+  variableDisplayName: 'Air temperature',
   unit: '°C',
+  isCircular: false,
   at: '2026-08-07T23:55:00Z',
   maxAgeSeconds: 3600,
   scope: { kind: 'network' },
@@ -68,18 +73,18 @@ const APPLIED: AppliedLayerQuery = {
 
 /** Variable selected, availability loaded, tolerance set: ready to load. */
 function readyState(): MeteoState {
-  let state = meteoReducer(initialMeteoState, { type: 'selectVariable', code: 'temperature' })
+  let state = meteoReducer(initialMeteoState, { type: 'selectVariable', code: 'AIR_TEMP' })
   state = meteoReducer(state, { type: 'availabilityLoaded', availability: availability() })
   return meteoReducer(state, { type: 'setMaxAgeSeconds', value: '3600' })
 }
 
 describe('pickInitialVariableCode', () => {
   it('prefers air temperature when present', () => {
-    expect(pickInitialVariableCode(VARIABLES)).toBe('temperature')
+    expect(pickInitialVariableCode(VARIABLES)).toBe('AIR_TEMP')
   })
 
   it('falls back to the first available variable otherwise', () => {
-    expect(pickInitialVariableCode([VARIABLES[0]!])).toBe('humidity')
+    expect(pickInitialVariableCode([VARIABLES[0]!])).toBe('REL_HUMIDITY')
   })
 
   it('is null for an empty list', () => {
@@ -90,7 +95,7 @@ describe('pickInitialVariableCode', () => {
 describe('meteoReducer: variable selection and suggested instant', () => {
   it('auto-selects the preferred variable once variables load', () => {
     const state = meteoReducer(initialMeteoState, { type: 'variablesLoaded', variables: VARIABLES })
-    expect(state.selectedVariableCode).toBe('temperature')
+    expect(state.selectedVariableCode).toBe('AIR_TEMP')
   })
 
   it('initializes the reference instant from the latest observation, but does not mark it manual', () => {
@@ -112,8 +117,8 @@ describe('meteoReducer: variable selection and suggested instant', () => {
   })
 
   it('resets availability and the suggested instant when the variable changes', () => {
-    const afterSwitch = meteoReducer(readyState(), { type: 'selectVariable', code: 'humidity' })
-    expect(afterSwitch.selectedVariableCode).toBe('humidity')
+    const afterSwitch = meteoReducer(readyState(), { type: 'selectVariable', code: 'REL_HUMIDITY' })
+    expect(afterSwitch.selectedVariableCode).toBe('REL_HUMIDITY')
     expect(afterSwitch.availability).toBeNull()
     expect(afterSwitch.atInput).toBe('')
     expect(afterSwitch.atManuallySet).toBe(false)
@@ -122,12 +127,12 @@ describe('meteoReducer: variable selection and suggested instant', () => {
   it('stops reporting a layer load in flight once the variable changes (its response is discarded)', () => {
     let state = meteoReducer(readyState(), { type: 'layerLoaded', features: [feature(1)], appliedQuery: APPLIED })
     state = meteoReducer(state, { type: 'layerLoading' })
-    state = meteoReducer(state, { type: 'selectVariable', code: 'humidity' })
+    state = meteoReducer(state, { type: 'selectVariable', code: 'REL_HUMIDITY' })
     expect(state.layerStatus).toBe('loaded')
     expect(state.appliedQuery).toEqual(APPLIED)
 
     let first = meteoReducer(readyState(), { type: 'layerLoading' })
-    first = meteoReducer(first, { type: 'selectVariable', code: 'humidity' })
+    first = meteoReducer(first, { type: 'selectVariable', code: 'REL_HUMIDITY' })
     expect(first.layerStatus).toBe('idle')
   })
 })
@@ -167,7 +172,7 @@ describe('selectors', () => {
   it('canLoadLayer requires a variable and a valid instant/tolerance', () => {
     expect(canLoadLayer(initialMeteoState, NETWORK_SCOPE)).toBe(false)
 
-    let state = meteoReducer(initialMeteoState, { type: 'selectVariable', code: 'temperature' })
+    let state = meteoReducer(initialMeteoState, { type: 'selectVariable', code: 'AIR_TEMP' })
     state = meteoReducer(state, { type: 'availabilityLoaded', availability: availability() })
     expect(state.maxAgeInputMode).toBe('15m') // default tolerance
     expect(state.maxAgeSecondsInput).toBe('900')
@@ -246,8 +251,8 @@ describe('hasDisplayedLayer: legend/summary visibility survives a failed refresh
       })
       expect(hasDisplayedLayer(state)).toBe(true)
 
-      state = meteoReducer(state, { type: 'selectVariable', code: 'humidity' })
-      expect(state.selectedVariableCode).toBe('humidity')
+      state = meteoReducer(state, { type: 'selectVariable', code: 'REL_HUMIDITY' })
+      expect(state.selectedVariableCode).toBe('REL_HUMIDITY')
       expect(state.appliedQuery).toEqual(APPLIED)
       expect(state.loadedFeatures).toHaveLength(2)
 
@@ -284,7 +289,7 @@ describe('hasUnappliedChanges', () => {
   })
 
   it('becomes true after switching the variable away from what is applied', () => {
-    const state = meteoReducer(loadedState(), { type: 'selectVariable', code: 'humidity' })
+    const state = meteoReducer(loadedState(), { type: 'selectVariable', code: 'REL_HUMIDITY' })
     expect(hasUnappliedChanges(state, NETWORK_SCOPE)).toBe(true)
   })
 

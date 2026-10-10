@@ -35,7 +35,7 @@ class NumericValidationTests(unittest.TestCase):
         cls.db.__exit__(None, None, None)
 
     def _layer(self, **overrides):
-        params = dict(variable='temperature', at='2026-08-01T00:10:00+00:00', max_age_seconds=600)
+        params = dict(variable='AIR_TEMP', at='2026-08-01T00:10:00+00:00', max_age_seconds=600)
         params.update(overrides)
         return self.client.get('/api/v1/meteo/layers/observations', params=params)
 
@@ -51,7 +51,7 @@ class NumericValidationTests(unittest.TestCase):
 
     def test_instant_availability_validates_max_age_seconds_too(self):
         response = self.client.get('/api/v1/meteo/availability/instant', params=dict(
-            variable='temperature', at='2026-08-01T00:10:00+00:00', max_age_seconds='nan'))
+            variable='AIR_TEMP', at='2026-08-01T00:10:00+00:00', max_age_seconds='nan'))
         self.assertEqual(response.status_code, 422)
 
 
@@ -62,10 +62,24 @@ class ReadyCurrentSchemaTests(unittest.TestCase):
     def test_ready_on_empty_current_schema(self):
         with DisposableDatabase(seed=False) as db, TestClient(create_app(db.settings())) as client:
             self.assertEqual(client.get('/ready').json(), {'status': 'ready'})
+            # Fresh initialization seeds no catalog: an empty list, and any
+            # variable code is unknown (422), never a 500.
+            self.assertEqual(client.get('/api/v1/meteo/variables').json(), {'variables': []})
             response = client.get('/api/v1/meteo/layers/observations', params=dict(
-                variable='humidity', at='2026-08-01T00:10:00+00:00', max_age_seconds=600))
-            self.assertEqual(response.status_code, 200)
-            self.assertEqual(response.json()['features'], [])
+                variable='REL_HUMIDITY', at='2026-08-01T00:10:00+00:00', max_age_seconds=600))
+            self.assertEqual(response.status_code, 422)
+
+    def test_catalog_without_observations_gives_empty_results(self):
+        with DisposableDatabase(seed=False) as db:
+            with db.connect() as conn:
+                conn.execute('SELECT staging.ensure_meteo_catalog()')
+            with TestClient(create_app(db.settings())) as client:
+                response = client.get('/api/v1/meteo/layers/observations', params=dict(
+                    variable='REL_HUMIDITY', at='2026-08-01T00:10:00+00:00', max_age_seconds=600))
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.json()['features'], [])
+                availability = client.get('/api/v1/meteo/availability', params=dict(variable='AIR_TEMP')).json()
+                self.assertEqual(availability['count'], 0)
 
 
 @unittest.skipUnless(os.getenv('UHAI_TEST_DB'), 'set UHAI_TEST_DB=1 for a disposable PostgreSQL test database')
@@ -83,6 +97,16 @@ class ReadySchemaCompatibilityTests(unittest.TestCase):
                 self.assertEqual(response.status_code, 503)
                 self.assertEqual(response.json(), {'status': 'unavailable'})
                 self.assertEqual(client.get('/health').json(), {'status': 'ok'})
+
+    def test_former_wide_observation_table_is_not_ready(self):
+        self._assert_unavailable(
+            'DROP TABLE uhai.meteo_observation',
+            '''CREATE TABLE uhai.meteo_observation (pkid int8 PRIMARY KEY, fk_meteo_station int4 NOT NULL,
+               observed_at timestamptz NOT NULL, registered_at timestamptz,
+               temperature double precision, humidity double precision)''')
+
+    def test_missing_variable_catalog(self):
+        self._assert_unavailable('DROP TABLE uhai.meteo_observation', 'DROP TABLE uhai.meteo_variable')
 
     def test_missing_registered_at_column(self):
         self._assert_unavailable('ALTER TABLE uhai.meteo_observation DROP COLUMN registered_at')
@@ -116,7 +140,7 @@ class UtcNormalizationTests(unittest.TestCase):
 
     def test_layer_meta_at_is_normalized_to_utc_not_the_original_offset(self):
         body = self.client.get('/api/v1/meteo/layers/observations', params=dict(
-            variable='temperature', at='2026-08-01T02:10:00+02:00', max_age_seconds=0)).json()
+            variable='AIR_TEMP', at='2026-08-01T02:10:00+02:00', max_age_seconds=0)).json()
         self.assertEqual(body['meta']['at'], '2026-08-01T00:10:00Z')
         alpha = next(f['properties'] for f in body['features']
                      if f['properties']['station_display_name'] == 'Station Alpha')
@@ -126,7 +150,7 @@ class UtcNormalizationTests(unittest.TestCase):
     def test_observations_start_end_and_timestamps_are_utc(self):
         station_a = self.db.ids['station_a']
         body = self.client.get(f'/api/v1/meteo/stations/{station_a}/observations', params=dict(
-            variable='temperature', start='2026-08-01T02:00:00+02:00', end='2026-08-01T02:10:00+02:00')).json()
+            variable='AIR_TEMP', start='2026-08-01T02:00:00+02:00', end='2026-08-01T02:10:00+02:00')).json()
         self.assertEqual((body['start'], body['end']), ('2026-08-01T00:00:00Z', '2026-08-01T00:10:00Z'))
         self.assertEqual([o['observed_at'] for o in body['observations']],
                          ['2026-08-01T00:00:00Z', '2026-08-01T00:05:00Z'])

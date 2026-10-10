@@ -206,9 +206,12 @@ export function useMeteoLayer(
     return state.loadedFeatures.find((feature) => feature.properties.station_pkid === pkid) ?? null
   }, [mapSelection.selected, state.loadedFeatures])
 
+  // A circular quantity (wind direction) gets no linear colour scale: 359°
+  // and 1° are neighbours, not opposite ends of a range.
+  const isCircular = state.appliedQuery?.isCircular ?? false
   const valueRange = useMemo(
-    () => computeValueRange(state.loadedFeatures.map((feature) => feature.properties.value)),
-    [state.loadedFeatures],
+    () => (isCircular ? null : computeValueRange(state.loadedFeatures.map((feature) => feature.properties.value))),
+    [state.loadedFeatures, isCircular],
   )
 
   // Keeps the visual highlight in sync with the shared selection and with
@@ -255,7 +258,9 @@ export function useMeteoLayer(
         return
       }
       const collection = result.data
-      const range = computeValueRange(collection.features.map((feature) => feature.properties.value))
+      const range = collection.meta.variable.is_circular
+        ? null
+        : computeValueRange(collection.features.map((feature) => feature.properties.value))
       applyMeteoFeatures(context.meteoSource, collection, (value) => colorForValue(value, range))
 
       // Read the *current* selection (via the ref, not the `mapSelection`
@@ -283,8 +288,9 @@ export function useMeteoLayer(
           // Described from the response's own meta, i.e. what the backend
           // actually applied - never from the current selector state.
           variableCode: collection.meta.variable.code,
-          variableName: collection.meta.variable.name,
+          variableDisplayName: collection.meta.variable.display_name,
           unit: collection.meta.variable.unit,
+          isCircular: collection.meta.variable.is_circular,
           at: collection.meta.at,
           maxAgeSeconds: collection.meta.max_age_seconds,
           scope,
