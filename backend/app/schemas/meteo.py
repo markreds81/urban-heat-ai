@@ -1,10 +1,11 @@
 """Response models for the meteo read API, over the operational model
-``uhai.meteo_source -> meteo_network -> meteo_station -> meteo_observation``
-(see database/init/01-schema.sql).
+``uhai.meteo_source -> meteo_network -> meteo_station -> meteo_observation``,
+with ``meteo_variable`` (what was measured, in which unit) and
+``meteo_context`` (temporal processing and measurement level) - see
+database/init/01-schema.sql.
 
-Values are returned exactly as stored: ``temperature`` is air temperature in
-degrees Celsius and ``humidity`` is relative humidity in percent, both
-already normalized at import. This layer never converts or relabels them.
+Values are returned exactly as stored, in the unit of their variable, already
+normalized at import. This layer never converts or relabels them.
 """
 from __future__ import annotations
 
@@ -17,15 +18,32 @@ from .common import GeoJSONFeatureCollection, PaginationMeta
 
 
 class VariableOut(BaseModel):
-    """One entry of the small static catalog of operational quantities
-    (``temperature``, ``humidity``) - not a database table."""
-    code: str
-    name: str
-    unit: str = Field(description="Unit symbol: '°C' for temperature, '%' for relative humidity")
+    """One entry of the operational catalog ``uhai.meteo_variable``."""
+    code: str = Field(description='Canonical uppercase code, e.g. AIR_TEMP')
+    display_name: str = Field(description='Human-readable label, e.g. "Air temperature"')
+    unit: str = Field(description="Unit symbol of every value of this variable, e.g. '°C', '%', 'hPa'")
+    description: Optional[str] = None
+    is_circular: bool = Field(
+        description='Angular quantity (e.g. wind direction): never average it or colour it on a linear scale')
 
 
 class VariablesOut(BaseModel):
     variables: list[VariableOut]
+
+
+class ContextOut(BaseModel):
+    """Temporal processing and measurement level of an observation
+    (``uhai.meteo_context``). A ``sum``/``mean``/``min``/``max`` value refers
+    to the ``period_seconds`` interval ending at ``observed_at``; it is not an
+    instantaneous measurement."""
+    code: str
+    processing: Literal['instant', 'sum', 'mean', 'min', 'max', 'unknown']
+    period_seconds: Optional[int] = Field(
+        None, description='Length of the processing interval ending at observed_at; null for instant/unknown')
+    level_type: Literal['height_above_ground', 'ground_surface', 'unknown']
+    level_height: Optional[float] = Field(
+        None, description='Height above ground in metres when level_type is height_above_ground')
+    description: str
 
 
 class SourceRef(BaseModel):
@@ -66,11 +84,12 @@ class StationRef(BaseModel):
 
 class ObservationOut(BaseModel):
     pkid: int
-    observed_at: datetime
+    observed_at: datetime = Field(description='Observation instant; for interval statistics, the end of the interval')
     registered_at: Optional[datetime] = Field(
         None, description='When the source system registered the observation; null when not supplied. '
                           'Never the UHAI ingestion time.')
     value: float = Field(description="Value of the requested variable, in the variable's unit")
+    context_code: str = Field(description='Code of this observation\'s context, described in the series `contexts`')
 
 
 class ObservationSeriesOut(BaseModel):
@@ -79,6 +98,7 @@ class ObservationSeriesOut(BaseModel):
     start: datetime
     end: datetime
     pagination: PaginationMeta
+    contexts: list[ContextOut] = Field(description='Definitions of the contexts used by `observations`')
     observations: list[ObservationOut]
 
 
@@ -96,8 +116,8 @@ class AvailabilityFilters(AvailabilityScope):
 
 
 class AvailabilityOut(BaseModel):
-    """Overall extent of the requested variable: only observations whose
-    value for that variable is not NULL are counted. ``first_observed_at``/
+    """Overall extent of the requested variable: only observations of that
+    variable are counted. ``first_observed_at``/
     ``last_observed_at`` are null when ``count`` is 0."""
     variable: VariableOut
     filters: AvailabilityFilters
@@ -152,10 +172,11 @@ class LayerFeatureProperties(BaseModel):
     network: NetworkRef
     observation_pkid: int
     variable_code: str
-    variable_name: str
+    variable_display_name: str
     value: float
     unit: str
-    observed_at: datetime
+    context: ContextOut
+    observed_at: datetime = Field(description='Observation instant; for interval statistics, the end of the interval')
     registered_at: Optional[datetime] = None
     age_seconds: float
 

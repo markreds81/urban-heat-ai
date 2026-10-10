@@ -45,8 +45,9 @@ Sprint 1 delivered a first working prototype of the Web GIS interface. A
 local PostGIS development service holds imported station observations
 (source → network → station → observation), exposed read-only by a
 Python/FastAPI backend. The frontend now consumes that backend: a
-**meteorological observations layer** lets a user pick air temperature or
-relative humidity and a UTC reference instant, load a
+**meteorological observations layer** lets a user pick a variable of the
+operational catalog (air temperature, relative humidity, station pressure,
+wind speed/direction, 15-minute precipitation) and a UTC reference instant, load a
 GeoJSON point layer onto the OpenLayers map, and inspect one station's
 observation on click. The sidebar is organized as two tabs, **Explore**
 (layer management) and **Details** (whatever is currently selected on the
@@ -96,7 +97,7 @@ detail types. There is still no satellite ingestion and no AI model.
 
 - In Explore's "Meteorological observations" section (expandable/
   collapsible independently of the layer's own visibility toggle): variable
-  selection between **air temperature (°C)** and **relative humidity (%)**,
+  selection from the operational catalog (air temperature by default),
   with the selected variable's overall data extent (observation count and
   first/last UTC instant), a UTC reference instant (initially suggested from
   the latest observation of that variable, never overriding a manual
@@ -109,10 +110,17 @@ detail types. There is still no satellite ingestion and no AI model.
   differ from what is actually loaded on the map, and disappears again once
   a load applies them - it is never possible to mistake an in-progress
   filter change for what is displayed.
-- The variable list (code, name, unit) comes from the backend's small static
-  catalog (`/api/v1/meteo/variables`); the frontend does not hardcode it.
-  Every query - layer, availability, calendar, instant counts, history -
-  considers only observations where the selected variable has a value.
+- The variable list (code, display name, unit) comes from the backend's operational
+  catalog (`uhai.meteo_variable`, via `/api/v1/meteo/variables`); the
+  frontend does not hardcode it. Every query - layer, availability,
+  calendar, instant counts, history - considers only observations of the
+  selected variable (the long model stores no row for a missing value).
+- Every observation carries its **measurement context** (temporal
+  processing and level, e.g. "Instantaneous, 2 m above ground" or
+  "Accumulated over 15 min ending at the observed time"). The legend lists
+  the contexts of the loaded stations and warns when they differ; the
+  station detail shows its own. An accumulation is never presented as an
+  instantaneous value, and an undocumented height is said to be undocumented.
   Switching variable cancels a layer load still in flight and discards late
   responses for the previous variable.
 - A dedicated OpenLayers `VectorLayer`, reprojecting the backend's
@@ -122,7 +130,7 @@ detail types. There is still no satellite ingestion and no AI model.
 - Click a station to see its detail in the **Details** tab: name and code
   (unique within its network), source and network (readable name and code),
   elevation in metres, EPSG:4326 coordinates, the displayed variable with
-  value and unit, the observation instant, the instant the source system
+  value, unit and measurement context, the observation instant, the instant the source system
   registered it (when the source supplies it), and the age relative to the
   requested instant. All times are UTC and labelled so; an absent value
   (e.g. unknown elevation or registration time) reads "Not available",
@@ -130,13 +138,14 @@ detail types. There is still no satellite ingestion and no AI model.
   clicking the very same station again reopens it immediately. The detail
   closes itself, or updates to the same station's new value, when the layer
   is reloaded and that station is no longer (or still) present.
-- Values are shown exactly as the backend returns them - temperature
-  already in °C, relative humidity in % - with numeric formatting only
+- Values are shown exactly as the backend returns them, in the unit of
+  their variable (°C, %, hPa, m/s, °, mm) - with numeric formatting only
   (`frontend/src/utils/unitDisplay.ts`). There is no unit conversion
   anywhere in the frontend.
 - A simple linear colour scale (not a heatmap or interpolation) over the
   currently loaded values, with a legend reporting variable, unit and the
-  loaded min/max.
+  loaded min/max. Circular quantities (wind direction) get no colour scale,
+  since a linear one would place 359° and 1° at opposite ends.
 - Distinct, explicit states for backend-unavailable, HTTP failures
   (including invalid parameters), loading, and an empty result; a failed
   reload keeps the previous layer visible and says so, rather than
@@ -230,9 +239,13 @@ urban-heat-ai/
 Run `docker compose up -d --wait` from the repository root to initialize the
 `uhai` database with PostGIS and a persistent data volume. Docker is required.
 See [database/README.md](database/README.md) for credentials and lifecycle details.
-The `uhai` schema contains `meteo_source`, `meteo_network`, `meteo_station` and
-`meteo_observation`, with explicit sequences and spatial/time-series indexes;
-raw imported data live separately in `staging` and are never read by the API.
+The `uhai` schema contains `meteo_source`, `meteo_network`, `meteo_station`,
+the `meteo_variable` and `meteo_context` catalogs and the long
+`meteo_observation` table (one row per station, variable and instant), with
+explicit sequences and spatial/time-series indexes; raw imported data live
+separately in `staging` and are never read by the API. See
+[database/README.md](database/README.md) for the model, the import functions
+and the verified source mappings.
 
 ## Import MeteoHub observations
 
@@ -241,7 +254,7 @@ the meteorological tables, with streaming reads, atomic transactions per file
 and duplicate detection. Original values, full levels and time ranges are
 preserved. A small verified WMO Table B catalog supplies variable names and
 normalized unit associations, without converting stored values. See the
-[database upgrade instructions](database/README.md#upgrade-an-existing-database-to-normalized-wmo-units).
+[importer documentation](scripts/README.md).
 
 ## Install and run the frontend
 
@@ -342,7 +355,7 @@ stopped; only the meteo panel reports it as unavailable.
 ### Available now (backend read API)
 
 - Python + FastAPI read API over the operational meteorological tables:
-  stations with source/network, a static temperature/humidity catalog,
+  stations with source/network, the operational variable catalog,
   station time series, temporal availability and a GeoJSON observations
   layer. See [`backend/README.md`](backend/README.md).
 
@@ -414,16 +427,17 @@ by this feature; the layer reflects the supplied dataset, not a claim of current
 administrative coverage. Missing boundary data produce a retryable layer error
 without preventing use of weather observations.
 
-## Measurement field naming
+## Measurement variables and units
 
-- `temperature`: operational air temperature, always in degrees Celsius.
-- `humidity`: relative humidity, always in percent (0–100).
-- `elevation`: station elevation, always in metres, in both staging and uhai.
-
-Do not append unit suffixes to these field names. State their units in SQL
-column comments, API descriptions and documentation. Original SIR observations
-in staging retain their original catalog units; conversion to Celsius belongs
-to the subsequent operational import, not to staging ingestion.
+Operational observations are long: one `value` per station, variable and
+instant, in the unit of its `uhai.meteo_variable` entry, e.g. `AIR_TEMP`
+(air temperature, degrees Celsius), `REL_HUMIDITY` (relative humidity,
+percent 0–100), `ATM_PRESSURE` (station pressure, hPa), `WIND_SPEED` (m/s),
+`WIND_DIRECTION` (degrees from true north), `PRECIPITATION` (mm accumulated
+over the observation's context period). `elevation` is station elevation in
+metres, in both staging and uhai. Original SIR observations in staging keep
+their original catalog units (e.g. K, Pa); conversion belongs to the
+operational import, never to staging ingestion.
 
 ## Observation timestamps
 
@@ -435,7 +449,7 @@ Both fields use `timestamptz`. `registered_at` is nullable and has no default.
 Copy it only when explicitly supplied by the source, preserving the instant
 and normalizing its presentation to UTC. If unavailable, leave it NULL: do
 not substitute the current time, the observation time or a file timestamp.
-It does not change the station/observed_at uniqueness key.
+It is not part of the station/variable/observed_at uniqueness key.
 
 Operational station naming: `uhai.meteo_station.code` is the source station
 identifier, unique within fk_meteo_network. `display_name` is the readable
@@ -452,23 +466,18 @@ station `source` and `network` text columns no longer exist. All catalog PKs
 are int4 with explicit owned sequences. Foreign keys prevent deleting referenced
 providers/networks. SIR staging fields remain unchanged.
 
-Fresh initialization seeds no application data, including catalogs.
-`staging.import_airqino` uses provider `CNR` / CNR and network `AQ` / AirQino. It looks up these
-codes (creating absent catalog entries), never hardcodes numeric PKs, and uses
-the resolved network FK for station lookup/insertion. The import has been run with confirmed Celsius, relative humidity percent and
-observation-time semantics. It reads only `staging.meteo_airqino.loaded = 0`; successful
-rows (including identical existing observations) increment `loaded`. Missing
-timezones, NaN values and other invalid/conflicting input rows remain pending.
-Unexpected database failures still abort the transaction.
+Fresh initialization seeds no application data, including catalogs. The
+import functions (`staging.import_sir`, `staging.import_itis`,
+`staging.import_airqino2`) create their provider/network entries and the
+reviewed variable/context catalog on demand, by code - never by hardcoded
+PKs. The former aggregated AirQino import (`staging.import_airqino`) is
+decommissioned; its raw table is kept only as original data.
 
 A network's provider represents the current supplier. Changing it must not
 be interpreted as rewriting historical import provenance; record that provenance
 separately. An automated historical import log is not yet implemented.
 
-SIR operational import: `staging.import_sir()` reads only pending `loaded = 0`
-rows, promotes 2 m instantaneous temperature (K to Celsius) and relative humidity,
-and merges missing fields per station/time without overwriting conflicts.
-Provider/network are `MH` / MeteoHub and `SIR` / SIR Toscana. Internal station
-codes derive from coordinates, not absent external IDs. Other variables/contexts
-remain pending. The function is installed but real SIR promotion has not run.
-See `database/README.md` for identity limits and regression tests.
+The operational observations were rebuilt in the long model on 2026-10-10
+from the staging tables (SIR, ITIS, AirQino instantaneous). See
+`database/README.md` for the source mappings, the measurement contexts, the
+`loaded`/replay policy, the transition procedure and its verified counts.

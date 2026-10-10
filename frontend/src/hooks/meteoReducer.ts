@@ -59,9 +59,11 @@ export function scopesMatch(applied: LayerScope, current: EffectiveScope): boole
 
 export interface AppliedLayerQuery {
   variableCode: string
-  variableName: string
-  /** Unit symbol reported by the backend for this variable (`°C`, `%`). */
+  variableDisplayName: string
+  /** Unit symbol reported by the backend for this variable (e.g. `°C`). */
   unit: string
+  /** Circular quantity (e.g. wind direction): no linear colour scale. */
+  isCircular: boolean
   /** UTC ISO timestamp actually sent as `at`. */
   at: string
   maxAgeSeconds: number
@@ -164,9 +166,12 @@ export type MeteoAction =
   | { type: 'layerLoaded'; features: LayerFeature[]; appliedQuery: AppliedLayerQuery }
   | { type: 'layerFailed'; message: string }
 
+/** Catalog code preferred as the initial selection when available. */
+export const PREFERRED_VARIABLE_CODE = 'AIR_TEMP'
+
 /** Prefer air temperature when the catalog offers it, else the first variable. */
 export function pickInitialVariableCode(variables: VariableOut[]): string | null {
-  const preferred = variables.find((variable) => variable.code === 'temperature')
+  const preferred = variables.find((variable) => variable.code === PREFERRED_VARIABLE_CODE)
   if (preferred) {
     return preferred.code
   }

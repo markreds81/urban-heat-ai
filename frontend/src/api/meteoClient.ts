@@ -185,7 +185,7 @@ export interface GeoScope {
   bbox?: BoundingBox
 }
 
-/** `variableCode` is a code from `/variables` (e.g. `temperature`). */
+/** `variableCode` is a code from `/variables` (e.g. `AIR_TEMP`). */
 export function fetchAvailability(
   variableCode: string,
   options: RequestOptions & { scope?: GeoScope } = {},

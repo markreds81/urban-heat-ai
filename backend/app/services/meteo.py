@@ -6,7 +6,11 @@ future independent AI module can reuse this module and app.db directly
 without depending on the web layer (see backend/README.md).
 
 Reads only the operational tables ``uhai.meteo_source``, ``meteo_network``,
-``meteo_station`` and ``meteo_observation``; never ``staging.*``.
+``meteo_station``, ``meteo_variable``, ``meteo_context`` and
+``meteo_observation``; never ``staging.*``. A request's variable code is
+resolved through the catalog with a bound parameter - never mapped to a
+column name or a hardcoded pkid - and every query filters that variable
+before selecting or counting observations.
 """
 from __future__ import annotations
 
@@ -20,34 +24,20 @@ from psycopg import AsyncConnection
 from ..errors import NotFoundError, ValidationError
 from ..schemas.common import GeoJSONFeature, GeoJSONPoint, PaginationMeta
 from ..schemas.meteo import (
-    AvailabilityBucketsOut, AvailabilityFilters, AvailabilityOut, AvailabilityScope, InstantAvailabilityOut,
-    LayerFeatureCollection, LayerFeatureProperties, LayerQueryMeta, NetworkRef, ObservationOut,
-    ObservationSeriesOut, SourceRef, StationFeatureCollection, StationProperties, StationRef, TimeBucketOut,
-    VariableOut, VariablesOut,
+    AvailabilityBucketsOut, AvailabilityFilters, AvailabilityOut, AvailabilityScope, ContextOut,
+    InstantAvailabilityOut, LayerFeatureCollection, LayerFeatureProperties, LayerQueryMeta, NetworkRef,
+    ObservationOut, ObservationSeriesOut, SourceRef, StationFeatureCollection, StationProperties, StationRef,
+    TimeBucketOut, VariableOut, VariablesOut,
 )
 
 
 @dataclass(frozen=True)
-class Quantity:
-    code: str
-    name: str
-    unit: str
-    # Column of uhai.meteo_observation holding this quantity. Only ever
-    # taken from `QUANTITIES` below, never from request input, so it is
-    # safe to place in SQL text.
-    column: str
+class ResolvedVariable:
+    """A catalog entry resolved from a request's variable code. `pkid` is
+    only ever passed to SQL as a bound parameter."""
+    pkid: int
+    out: VariableOut
 
-    def out(self) -> VariableOut:
-        return VariableOut(code=self.code, name=self.name, unit=self.unit)
-
-
-# The complete, static catalog of selectable operational quantities. Units
-# match the column comments in database/init/01-schema.sql; values are
-# already normalized at import, so nothing here converts them.
-QUANTITIES: dict[str, Quantity] = {
-    'temperature': Quantity(code='temperature', name='Air temperature', unit='°C', column='temperature'),
-    'humidity': Quantity(code='humidity', name='Relative humidity', unit='%', column='humidity'),
-}
 
 # make_interval(secs => x) and timestamp arithmetic overflow PostgreSQL's
 # interval/timestamp range for very large (but finite) inputs ("interval out
@@ -71,6 +61,15 @@ _STATION_COLUMNS = '''
     n.pkid AS network_pkid, n.code AS network_code, n.display_name AS network_display_name
 '''
 
+_VARIABLE_COLUMNS = 'v.pkid, v.code, v.display_name, v.unit, v.description, v.is_circular'
+
+# Context of an observation (alias `c`, joined on o.fk_meteo_context).
+_CONTEXT_COLUMNS = '''
+    c.code AS context_code, c.processing AS context_processing, c.period_seconds AS context_period_seconds,
+    c.level_type AS context_level_type, c.level_height AS context_level_height,
+    c.description AS context_description
+'''
+
 
 def require_utc(value: datetime, label: str) -> datetime:
     """Reject a naive timestamp; return the same instant normalized to UTC."""
@@ -79,11 +78,27 @@ def require_utc(value: datetime, label: str) -> datetime:
     return value.astimezone(timezone.utc)
 
 
-def _quantity(code: str) -> Quantity:
-    quantity = QUANTITIES.get(code)
-    if quantity is None:
-        raise ValidationError(f'unknown variable code {code!r}; expected one of {sorted(QUANTITIES)}')
-    return quantity
+def _variable_out(row: dict) -> VariableOut:
+    return VariableOut(code=row['code'], display_name=row['display_name'], unit=row['unit'],
+                       description=row['description'],
+                       is_circular=row['is_circular'])
+
+
+def _context_out(row: dict) -> ContextOut:
+    return ContextOut(code=row['context_code'], processing=row['context_processing'],
+                      period_seconds=row['context_period_seconds'], level_type=row['context_level_type'],
+                      level_height=row['context_level_height'], description=row['context_description'])
+
+
+async def _resolve_variable(conn: AsyncConnection, code: str) -> ResolvedVariable:
+    async with conn.cursor() as cur:
+        await cur.execute(f'SELECT {_VARIABLE_COLUMNS} FROM uhai.meteo_variable v WHERE v.code = %s', (code,))
+        row = await cur.fetchone()
+        if row is None:
+            await cur.execute('SELECT code FROM uhai.meteo_variable ORDER BY pkid')
+            known = [known_row['code'] for known_row in await cur.fetchall()]
+            raise ValidationError(f'unknown variable code {code!r}; expected one of {known}')
+    return ResolvedVariable(pkid=row['pkid'], out=_variable_out(row))
 
 
 def _validate_max_age_seconds(max_age_seconds: float) -> None:
@@ -135,8 +150,13 @@ def _station_properties(row: dict) -> StationProperties:
     )
 
 
-def list_variables() -> VariablesOut:
-    return VariablesOut(variables=[quantity.out() for quantity in QUANTITIES.values()])
+async def list_variables(conn: AsyncConnection) -> VariablesOut:
+    """The whole operational catalog, in catalog order; empty until an
+    import (or staging.ensure_meteo_catalog()) has populated it."""
+    async with conn.cursor() as cur:
+        await cur.execute(f'SELECT {_VARIABLE_COLUMNS} FROM uhai.meteo_variable v ORDER BY v.pkid')
+        rows = await cur.fetchall()
+    return VariablesOut(variables=[_variable_out(row) for row in rows])
 
 
 async def list_stations(
@@ -191,42 +211,44 @@ async def get_station_observations(
     conn: AsyncConnection, *, station_pkid: int, variable_code: str, start: datetime, end: datetime,
     limit: int, offset: int,
 ) -> ObservationSeriesOut:
-    quantity = _quantity(variable_code)
     start = require_utc(start, 'start')
     end = require_utc(end, 'end')
     if not start < end:
         raise ValidationError('start must be before end (interval is [start, end))')
+    variable = await _resolve_variable(conn, variable_code)
 
     station_row = await _fetch_station_row(conn, station_pkid)
 
-    # One row per station and instant (uq_meteo_observation), so ordering by
-    # observed_at alone is already deterministic; pkid is a harmless tiebreak.
+    # One row per station, variable and instant (uq_meteo_observation), so
+    # ordering by observed_at alone is deterministic; pkid is a harmless tiebreak.
     query = f'''
-        SELECT pkid, observed_at, registered_at, {quantity.column} AS value
-        FROM uhai.meteo_observation
-        WHERE fk_meteo_station = %s AND observed_at >= %s AND observed_at < %s
-          AND {quantity.column} IS NOT NULL
-        ORDER BY observed_at ASC, pkid ASC
+        SELECT o.pkid, o.observed_at, o.registered_at, o.value, {_CONTEXT_COLUMNS}
+        FROM uhai.meteo_observation o
+        JOIN uhai.meteo_context c ON c.pkid = o.fk_meteo_context
+        WHERE o.fk_meteo_station = %s AND o.fk_meteo_variable = %s
+          AND o.observed_at >= %s AND o.observed_at < %s
+        ORDER BY o.observed_at ASC, o.pkid ASC
         LIMIT %s OFFSET %s
     '''
     async with conn.cursor() as cur:
-        await cur.execute(query, [station_pkid, start, end, limit + 1, offset])
+        await cur.execute(query, [station_pkid, variable.pkid, start, end, limit + 1, offset])
         rows = await cur.fetchall()
     has_more = len(rows) > limit
     rows = rows[:limit]
 
     observations = [
         ObservationOut(pkid=row['pkid'], observed_at=row['observed_at'], registered_at=row['registered_at'],
-                        value=row['value'])
+                        value=row['value'], context_code=row['context_code'])
         for row in rows
     ]
+    contexts = list({row['context_code']: _context_out(row) for row in rows}.values())
     return ObservationSeriesOut(
         station=StationRef(pkid=station_row['station_pkid'], code=station_row['station_code'],
                             display_name=station_row['station_display_name'],
                             source=_source_ref(station_row), network=_network_ref(station_row)),
-        variable=quantity.out(), start=start, end=end,
+        variable=variable.out, start=start, end=end,
         pagination=PaginationMeta(limit=limit, offset=offset, returned=len(observations), has_more=has_more),
-        observations=observations,
+        contexts=contexts, observations=observations,
     )
 
 
@@ -234,9 +256,9 @@ async def get_availability(
     conn: AsyncConnection, *, variable_code: str, station_pkid: int | None, network: str | None,
     source: str | None = None, bbox: tuple[float, float, float, float] | None = None,
 ) -> AvailabilityOut:
-    quantity = _quantity(variable_code)
-    params: list = []
-    predicates = [f'o.{quantity.column} IS NOT NULL',
+    variable = await _resolve_variable(conn, variable_code)
+    params: list = [variable.pkid]
+    predicates = ['o.fk_meteo_variable = %s',
                   *_scope_predicates(params, network=network, source=source, bbox=bbox)]
     if station_pkid is not None:
         predicates.append('o.fk_meteo_station = %s')
@@ -253,18 +275,18 @@ async def get_availability(
         await cur.execute(query, params)
         row = await cur.fetchone()
     return AvailabilityOut(
-        variable=quantity.out(),
+        variable=variable.out,
         filters=AvailabilityFilters(station=station_pkid, network=network, source=source, bbox=bbox),
         count=row['count'], first_observed_at=row['first_observed_at'], last_observed_at=row['last_observed_at'],
     )
 
 
-def _window_predicates(quantity: Quantity, params: list, at: datetime, max_age_seconds: float) -> list[str]:
+def _window_predicates(variable: ResolvedVariable, params: list, at: datetime, max_age_seconds: float) -> list[str]:
     """`[at - max_age_seconds, at]` (closed, never a future value), counting
-    only observations where the selected quantity is present."""
-    params.extend([at, max_age_seconds, at])
+    only observations of the selected variable."""
+    params.extend([variable.pkid, at, max_age_seconds, at])
     return [
-        f'o.{quantity.column} IS NOT NULL',
+        'o.fk_meteo_variable = %s',
         'o.observed_at >= %s - make_interval(secs => %s)',
         'o.observed_at <= %s',
     ]
@@ -275,22 +297,23 @@ async def get_layer_observations(
     network: str | None, source: str | None,
     bbox: tuple[float, float, float, float] | None, max_features: int,
 ) -> LayerFeatureCollection:
-    quantity = _quantity(variable_code)
     at = require_utc(at, 'at')
     _validate_max_age_seconds(max_age_seconds)
+    variable = await _resolve_variable(conn, variable_code)
 
     params: list = []
-    predicates = _window_predicates(quantity, params, at, max_age_seconds)
+    predicates = _window_predicates(variable, params, at, max_age_seconds)
     predicates.extend(_scope_predicates(params, network=network, source=source, bbox=bbox))
 
-    # Latest observation per station; (fk_meteo_station, observed_at) is
-    # unique, so the choice is deterministic.
+    # Latest observation of the variable per station; (station, variable,
+    # observed_at) is unique, so the choice is deterministic.
     query = f'''
         SELECT DISTINCT ON (o.fk_meteo_station)
-            o.pkid AS observation_pkid, o.observed_at, o.registered_at, o.{quantity.column} AS value,
-            {_STATION_COLUMNS}
+            o.pkid AS observation_pkid, o.observed_at, o.registered_at, o.value,
+            {_STATION_COLUMNS}, {_CONTEXT_COLUMNS}
         FROM uhai.meteo_observation o
         JOIN uhai.meteo_station s ON s.pkid = o.fk_meteo_station
+        JOIN uhai.meteo_context c ON c.pkid = o.fk_meteo_context
         {_STATION_JOINS}
         WHERE {' AND '.join(predicates)}
         ORDER BY o.fk_meteo_station, o.observed_at DESC, o.pkid DESC
@@ -311,7 +334,8 @@ async def get_layer_observations(
             station_display_name=row['station_display_name'], station_elevation=row['station_elevation'],
             source=_source_ref(row), network=_network_ref(row),
             observation_pkid=row['observation_pkid'],
-            variable_code=quantity.code, variable_name=quantity.name, value=row['value'], unit=quantity.unit,
+            variable_code=variable.out.code, variable_display_name=variable.out.display_name, value=row['value'],
+            unit=variable.out.unit, context=_context_out(row),
             observed_at=row['observed_at'], registered_at=row['registered_at'],
             age_seconds=(at - row['observed_at']).total_seconds(),
         )
@@ -319,7 +343,7 @@ async def get_layer_observations(
 
     return LayerFeatureCollection(
         features=features,
-        meta=LayerQueryMeta(variable=quantity.out(), at=at, max_age_seconds=max_age_seconds,
+        meta=LayerQueryMeta(variable=variable.out, at=at, max_age_seconds=max_age_seconds,
                              scope=AvailabilityScope(network=network, source=source, bbox=bbox)),
     )
 
@@ -335,9 +359,8 @@ async def get_availability_buckets(
     grid (see backend/README.md): one query, aggregated in the database -
     the caller asks once per displayed month or day, never once per cell.
     Empty buckets are included explicitly (`LEFT JOIN` below), not omitted.
-    Only observations with a non-NULL value for the variable are counted.
+    Only observations of the variable are counted.
     """
-    quantity = _quantity(variable_code)
     bucket_interval = _GRANULARITY_INTERVALS.get(granularity)
     if bucket_interval is None:
         raise ValidationError(f"granularity must be one of {sorted(_GRANULARITY_INTERVALS)}")
@@ -352,12 +375,13 @@ async def get_availability_buckets(
     if bucket_count > max_buckets:
         raise ValidationError(
             f'the requested range would produce {bucket_count} buckets; the limit is {max_buckets} - narrow start/end')
+    variable = await _resolve_variable(conn, variable_code)
 
     # Positional params, in the exact order their `%s` appear in `query`
     # below: the `bucket_series`/`date_bin` arguments first, then `matched`'s
-    # own WHERE clause (range, then every scope predicate appended after).
-    params: list = [start, end, bucket_interval, bucket_interval, bucket_interval, start, start, end]
-    predicates = [f'o.{quantity.column} IS NOT NULL', 'o.observed_at >= %s', 'o.observed_at < %s']
+    # own WHERE clause (variable, range, then every scope predicate).
+    params: list = [start, end, bucket_interval, bucket_interval, bucket_interval, start, variable.pkid, start, end]
+    predicates = ['o.fk_meteo_variable = %s', 'o.observed_at >= %s', 'o.observed_at < %s']
     predicates.extend(_scope_predicates(params, network=network, source=source, bbox=bbox))
 
     query = f'''
@@ -393,7 +417,7 @@ async def get_availability_buckets(
         for row in rows
     ]
     return AvailabilityBucketsOut(
-        variable=quantity.out(), granularity=granularity, start=start, end=end,
+        variable=variable.out, granularity=granularity, start=start, end=end,
         scope=AvailabilityScope(network=network, source=source, bbox=bbox),
         buckets=buckets,
     )
@@ -406,15 +430,15 @@ async def get_instant_availability(
     """How many distinct stations match the same selection `/layers/
     observations` would use, without fetching every feature: exactly at
     `at`, and anywhere in `[at - max_age_seconds, at]` (never a future
-    value) - the same "latest per station, no future values, variable value
-    present" semantics as the layer, just counted instead of returned.
+    value) - the same "latest per station, no future values, observation of
+    the variable" semantics as the layer, just counted instead of returned.
     """
-    quantity = _quantity(variable_code)
     at = require_utc(at, 'at')
     _validate_max_age_seconds(max_age_seconds)
+    variable = await _resolve_variable(conn, variable_code)
 
     params: list = [at]
-    predicates = _window_predicates(quantity, params, at, max_age_seconds)
+    predicates = _window_predicates(variable, params, at, max_age_seconds)
     predicates.extend(_scope_predicates(params, network=network, source=source, bbox=bbox))
 
     query = f'''
@@ -431,7 +455,7 @@ async def get_instant_availability(
         row = await cur.fetchone()
 
     return InstantAvailabilityOut(
-        variable=quantity.out(), at=at, max_age_seconds=max_age_seconds,
+        variable=variable.out, at=at, max_age_seconds=max_age_seconds,
         scope=AvailabilityScope(network=network, source=source, bbox=bbox),
         exact_station_count=row['exact_station_count'], window_station_count=row['window_station_count'],
     )

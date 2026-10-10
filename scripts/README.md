@@ -1,9 +1,10 @@
-> Database model update (2026-10-07): the MeteoHub importer and the SIR audit
-> now address `staging.sir_station`, `sir_variable`, `sir_observation` and
-> `sir_unit`, using `fk_sir_*` references. Original values remain unchanged.
-> They do not populate the new operational Celsius tables in `uhai`.
-> Run imports only when explicitly requested; initialization loads no data.
-> Legacy migration fixtures are isolated in backend/tests/fixtures/legacy_sql.
+> The MeteoHub importer and the SIR audit address only the staging tables
+> `staging.sir_station`, `sir_variable`, `sir_observation` and `sir_unit`
+> (original values and units). Promotion to the long operational model in
+> `uhai` is a separate SQL call (`staging.import_sir()` etc., see
+> [database/README.md](../database/README.md)). Run imports only when
+> explicitly requested; initialization loads no data. Legacy migration
+> fixtures are isolated in backend/tests/fixtures/legacy_sql.
 
 # MeteoHub JSON Lines importer
 
@@ -42,8 +43,8 @@ COPY into temporary staging tables. It does not accept arbitrary JSON arrays.
   calendar metadata are not measurements.
 - Values are copied without unit conversion, including temperature. Variable
   codes are resolved through the verified [WMO Table B subset](catalogs/README.md).
-  `meteo_variable.fk_meteo_unit` references a shared `meteo_unit`; WMO names
-  fill missing variable names. FXY is generated from the MeteoHub code.
+  `staging.sir_variable.fk_sir_unit` references a shared `staging.sir_unit`;
+  WMO names fill missing variable names. FXY is generated from the MeteoHub code.
   Unknown descriptors or conflicting existing units abort the file. Values
   remain in WMO units: 305.35 K stays 305.35, and Pa is not converted to hPa.
 - Both level pairs and all three `timerange` elements are preserved unchanged.
@@ -170,3 +171,21 @@ The 405 stations therefore have external_id=NULL; the importer identifies them
 using network and coordinates and checks the remaining metadata for conflicts.
 Do not invent an external identifier or confuse this fallback with a verified
 provider station code. Staging temperatures remain in their original Kelvin units.
+
+## Long-model transition (one-off, 2026-10-10)
+
+`transition_meteo_long.py` converted the existing development database from
+the wide `uhai.meteo_observation` (`temperature`/`humidity` columns) to the
+long model, replaying the staging imports in one guarded transaction. It
+rolls back unless `--commit` (with `--backup-file`) is given and every check
+passes, and refuses a database that is not in the former wide shape. The
+procedure actually used, its checks and results are in
+[database/README.md](../database/README.md#transition-of-the-existing-database-2026-10-10);
+reports go to ignored `data/reports/meteo-long-transition/`.
+
+SQL import and transition tests (disposable databases, synthetic data):
+
+```bash
+UHAI_TEST_DB=1 .venv/bin/python -m unittest discover -s scripts/tests -v
+```
+

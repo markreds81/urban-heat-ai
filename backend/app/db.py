@@ -15,6 +15,8 @@ _REQUIRED_TABLES = (
     'uhai.meteo_source',
     'uhai.meteo_network',
     'uhai.meteo_station',
+    'uhai.meteo_variable',
+    'uhai.meteo_context',
     'uhai.meteo_observation',
 )
 
@@ -23,13 +25,18 @@ _REQUIRED_TABLES = (
 # data read, and it is not exhaustive of every column in the schema - only
 # the ones this API depends on, so a database still on an older model (e.g.
 # station `source`/`network` text columns instead of the network foreign
-# key, or observations without `temperature`/`humidity`) is caught here as
-# "not ready" instead of every query against it failing with a 500.
+# key, or the former wide observations with `temperature`/`humidity`
+# columns instead of `fk_meteo_variable`/`value`) is caught here as "not
+# ready" instead of every query against it failing with a 500. An empty
+# catalog or observation table is ready: no data is ever required.
 _REQUIRED_COLUMNS: dict[str, tuple[str, ...]] = {
     'meteo_source': ('pkid', 'code', 'display_name'),
     'meteo_network': ('pkid', 'fk_meteo_source', 'code', 'display_name'),
     'meteo_station': ('pkid', 'fk_meteo_network', 'code', 'display_name', 'elevation', 'geom'),
-    'meteo_observation': ('pkid', 'fk_meteo_station', 'observed_at', 'registered_at', 'temperature', 'humidity'),
+    'meteo_variable': ('pkid', 'code', 'display_name', 'unit', 'description', 'is_circular'),
+    'meteo_context': ('pkid', 'code', 'processing', 'period_seconds', 'level_type', 'level_height', 'description'),
+    'meteo_observation': ('pkid', 'fk_meteo_station', 'fk_meteo_variable', 'fk_meteo_context', 'observed_at',
+                          'value', 'registered_at'),
 }
 
 

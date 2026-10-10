@@ -121,13 +121,25 @@ class DisposableDatabase:
                 VALUES (%s, %s, %s, %s, ST_SetSRID(ST_MakePoint(%s, %s), 4326)) RETURNING pkid
             ''', (network_id, code, name, elevation, lon, lat))
 
-        def observation(station_id, observed_at, temperature, humidity, registered_at=None):
+        def measurement(station_id, variable_code, context_code, observed_at, value, registered_at=None):
+            # Catalog rows are resolved by code, never by a hardcoded pkid.
             return one('''
                 INSERT INTO uhai.meteo_observation
-                    (fk_meteo_station, observed_at, registered_at, temperature, humidity)
-                VALUES (%s, %s, %s, %s, %s) RETURNING pkid
-            ''', (station_id, ts(observed_at), None if registered_at is None else ts(registered_at),
-                  temperature, humidity))
+                    (fk_meteo_station, fk_meteo_variable, fk_meteo_context, observed_at, value, registered_at)
+                SELECT %s, v.pkid, c.pkid, %s, %s, %s
+                FROM uhai.meteo_variable v, uhai.meteo_context c WHERE v.code = %s AND c.code = %s
+                RETURNING pkid
+            ''', (station_id, ts(observed_at), value, None if registered_at is None else ts(registered_at),
+                  variable_code, context_code))
+
+        def observation(station_id, observed_at, temperature, humidity, registered_at=None):
+            """Long rows for one instant: a missing value produces no row."""
+            for code, value in (('AIR_TEMP', temperature), ('REL_HUMIDITY', humidity)):
+                if value is not None:
+                    measurement(station_id, code, 'INSTANT_2M', observed_at, value, registered_at)
+
+        # The same reviewed catalog the imports install (no hardcoded pkids).
+        conn.execute('SELECT staging.ensure_meteo_catalog()')
 
         ids = self.ids
         ids['source_a'] = source('SRCA', 'Source A')
@@ -141,13 +153,17 @@ class DisposableDatabase:
         ids['station_b'] = station(ids['network_alpha'], 'S2', 'Station Beta', None, 11.20, 43.20)
         ids['station_c'] = station(ids['network_beta'], 'S1', 'Station Gamma', 300.0, 12.00, 44.00)
 
-        # All on 2026-08-01 (UTC). One row per station and instant;
-        # temperature and humidity may each be NULL on their own.
-        ids['obs_a_0000'] = observation(ids['station_a'], '2026-08-01T00:00:00', 30.0, 40.0,
-                                         registered_at='2026-08-01T00:01:30')
-        ids['obs_a_0005'] = observation(ids['station_a'], '2026-08-01T00:05:00', 31.5, None)  # temperature only
-        ids['obs_a_0010'] = observation(ids['station_a'], '2026-08-01T00:10:00', 32.2, 45.0)
-        ids['obs_a_0011'] = observation(ids['station_a'], '2026-08-01T00:11:00', None, 50.0)  # humidity only
-        ids['obs_b_0003'] = observation(ids['station_b'], '2026-08-01T00:03:00', 28.0, 55.0)
-        ids['obs_b_0007'] = observation(ids['station_b'], '2026-08-01T00:07:00', None, 60.0)  # humidity only
-        ids['obs_c_0009'] = observation(ids['station_c'], '2026-08-01T00:09:00', 20.0, 70.0)
+        # All on 2026-08-01 (UTC). Temperature and humidity are separate
+        # rows; an instant may have either one alone.
+        observation(ids['station_a'], '2026-08-01T00:00:00', 30.0, 40.0, registered_at='2026-08-01T00:01:30')
+        observation(ids['station_a'], '2026-08-01T00:05:00', 31.5, None)  # temperature only
+        observation(ids['station_a'], '2026-08-01T00:10:00', 32.2, 45.0)
+        observation(ids['station_a'], '2026-08-01T00:11:00', None, 50.0)  # humidity only
+        observation(ids['station_b'], '2026-08-01T00:03:00', 28.0, 55.0)
+        observation(ids['station_b'], '2026-08-01T00:07:00', None, 60.0)  # humidity only
+        observation(ids['station_c'], '2026-08-01T00:09:00', 20.0, 70.0)
+        # 15-minute accumulations (a valid zero included) and a circular
+        # quantity, to check context and catalog metadata in the responses.
+        measurement(ids['station_c'], 'PRECIPITATION', 'SUM_900S_SURFACE', '2026-08-01T00:00:00', 0.0)
+        measurement(ids['station_c'], 'PRECIPITATION', 'SUM_900S_SURFACE', '2026-08-01T00:15:00', 1.2)
+        measurement(ids['station_b'], 'WIND_DIRECTION', 'INSTANT_10M', '2026-08-01T00:05:00', 350.0)

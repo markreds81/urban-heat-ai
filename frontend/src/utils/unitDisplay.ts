@@ -1,8 +1,8 @@
 /**
  * Presentation-only formatting of operational measurement values.
  *
- * The backend already returns every value in its operational unit -
- * temperature in °C, relative humidity in % - together with that unit
+ * The backend already returns every value in the unit of its variable
+ * (from the operational catalog, e.g. °C, %, hPa) together with that unit
  * (see backend/README.md, "Units and values"). Nothing here converts a
  * value: it is only rounded for display and paired with the unit the API
  * reported. A missing value is shown as such, never as zero.

@@ -6,6 +6,7 @@ import { hasDisplayedLayer, type ScopeMode } from '../../hooks/meteoReducer'
 import { useAvailabilityCalendar } from '../../hooks/useAvailabilityCalendar'
 import type { MeteoLayerController } from '../../hooks/useMeteoLayer'
 import type { AoiSummary } from '../../types/aoi'
+import { describeContext, summarizeContexts } from '../../utils/contextDisplay'
 import { MAX_AGE_PRESETS, type MaxAgePresetKey } from '../../utils/maxAgePresets'
 import { formatMeasurement } from '../../utils/unitDisplay'
 import { formatUtc } from '../../utils/utcTime'
@@ -115,7 +116,7 @@ function VariableSelect({ controller }: MeteoPanelProps) {
       >
         {state.variables.map((variable) => (
           <option key={variable.code} value={variable.code}>
-            {variable.name} ({variable.unit})
+            {variable.display_name} ({variable.unit})
           </option>
         ))}
       </select>
@@ -158,7 +159,7 @@ function VariableExtent({ controller }: MeteoPanelProps) {
   }
   return (
     <p className="hint">
-      {availability.count} observation{availability.count === 1 ? '' : 's'} with a value, from{' '}
+      {availability.count} observation{availability.count === 1 ? '' : 's'}, from{' '}
       {formatUtc(availability.first_observed_at)} to {formatUtc(availability.last_observed_at)}.
     </p>
   )
@@ -295,14 +296,35 @@ function Legend({ controller }: MeteoPanelProps) {
   if (!query) {
     return null
   }
+  const contexts = summarizeContexts(state.loadedFeatures)
   // Values and unit are exactly as returned by the backend (see
   // useMeteoLayer.ts/valueScale.ts); nothing is converted for display.
   return (
     <div className="legend">
       <p className="legend__title">
-        Displayed: {query.variableName} ({query.unit})
+        Displayed: {query.variableDisplayName} ({query.unit})
       </p>
-      {valueRange ? (
+      {contexts.length > 0 && (
+        <ul className="legend__contexts">
+          {contexts.map(({ context, stations }) => (
+            <li key={context.code}>
+              {describeContext(context)} ({stations} station{stations === 1 ? '' : 's'})
+            </li>
+          ))}
+        </ul>
+      )}
+      {contexts.length > 1 && (
+        <p className="hint">
+          Stations in this layer measure with different temporal processing or heights: values are not directly
+          comparable.
+        </p>
+      )}
+      {query.isCircular ? (
+        <p className="hint">
+          Directional (circular) quantity: shown without a colour scale, since a linear scale would place 359° and
+          1° at opposite ends.
+        </p>
+      ) : valueRange ? (
         <>
           <div
             className="legend__gradient"
@@ -333,7 +355,7 @@ function AppliedSummary({ controller }: MeteoPanelProps) {
       <div className="property">
         <dt className="property__label">Displayed variable</dt>
         <dd className="property__value">
-          {query.variableName} ({query.unit})
+          {query.variableDisplayName} ({query.unit})
         </dd>
       </div>
       <div className="property">

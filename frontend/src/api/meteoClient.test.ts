@@ -118,7 +118,7 @@ describe('fetchVariables: body read/decode failures on an otherwise-successful r
 
 describe('fetchVariables: success', () => {
   it('passes through the parsed response unchanged (value/unit preservation)', async () => {
-    const body = { variables: [{ code: 'temperature', name: 'Air temperature', unit: '°C' }, { code: 'humidity', name: 'Relative humidity', unit: '%' }] }
+    const body = { variables: [{ code: 'AIR_TEMP', display_name: 'Air temperature', unit: '°C', description: null, is_circular: false }, { code: 'REL_HUMIDITY', display_name: 'Relative humidity', unit: '%', description: null, is_circular: false }] }
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(body), { status: 200 })))
     const result = await fetchVariables()
     expect(result).toEqual({ ok: true, data: body })
@@ -132,13 +132,13 @@ describe('fetchLayerObservations: request construction', () => {
     )
     vi.stubGlobal('fetch', fetchMock)
 
-    await fetchLayerObservations({ variableCode: 'temperature', at: '2026-08-07T23:55:00Z', maxAgeSeconds: 3600 })
+    await fetchLayerObservations({ variableCode: 'AIR_TEMP', at: '2026-08-07T23:55:00Z', maxAgeSeconds: 3600 })
 
     expect(fetchMock).toHaveBeenCalledTimes(1)
     const [requestedUrl] = fetchMock.mock.calls[0] as [URL, unknown]
     const params = new URL(requestedUrl).searchParams
     expect([...params.keys()].sort()).toEqual(['at', 'max_age_seconds', 'variable'])
-    expect(params.get('variable')).toBe('temperature')
+    expect(params.get('variable')).toBe('AIR_TEMP')
     expect(params.get('at')).toBe('2026-08-07T23:55:00Z')
     expect(params.get('max_age_seconds')).toBe('3600')
   })
@@ -149,11 +149,11 @@ describe('fetchLayerObservations: request construction', () => {
     )
     vi.stubGlobal('fetch', fetchMock)
 
-    await fetchLayerObservations({ variableCode: 'temperature', at: '2026-08-07T23:55:00Z', maxAgeSeconds: 3600 })
+    await fetchLayerObservations({ variableCode: 'AIR_TEMP', at: '2026-08-07T23:55:00Z', maxAgeSeconds: 3600 })
     expect(new URL(fetchMock.mock.calls[0]![0] as URL).searchParams.has('bbox')).toBe(false)
 
     await fetchLayerObservations({
-      variableCode: 'temperature', at: '2026-08-07T23:55:00Z', maxAgeSeconds: 3600,
+      variableCode: 'AIR_TEMP', at: '2026-08-07T23:55:00Z', maxAgeSeconds: 3600,
       scope: { bbox: [11, 43, 12, 44] },
     })
     expect(new URL(fetchMock.mock.calls[1]![0] as URL).searchParams.get('bbox')).toBe('11,43,12,44')
@@ -167,9 +167,9 @@ describe('fetchAvailability: request construction', () => {
     )
     vi.stubGlobal('fetch', fetchMock)
 
-    await fetchAvailability('humidity', { scope: { bbox: [11, 43, 12, 44] } })
+    await fetchAvailability('REL_HUMIDITY', { scope: { bbox: [11, 43, 12, 44] } })
     const params = new URL(fetchMock.mock.calls[0]![0] as URL).searchParams
-    expect(params.get('variable')).toBe('humidity')
+    expect(params.get('variable')).toBe('REL_HUMIDITY')
     expect(params.get('bbox')).toBe('11,43,12,44')
   })
 })
@@ -182,7 +182,7 @@ describe('fetchAvailabilityBuckets: request construction', () => {
     vi.stubGlobal('fetch', fetchMock)
 
     await fetchAvailabilityBuckets({
-      variableCode: 'temperature', granularity: 'day', start: '2026-08-01T00:00:00Z', end: '2026-08-08T00:00:00Z',
+      variableCode: 'AIR_TEMP', granularity: 'day', start: '2026-08-01T00:00:00Z', end: '2026-08-08T00:00:00Z',
       scope: { bbox: [11, 43, 12, 44] },
     })
 
@@ -191,7 +191,7 @@ describe('fetchAvailabilityBuckets: request construction', () => {
     expect(params.get('start')).toBe('2026-08-01T00:00:00Z')
     expect(params.get('end')).toBe('2026-08-08T00:00:00Z')
     expect(params.get('bbox')).toBe('11,43,12,44')
-    expect(params.get('variable')).toBe('temperature')
+    expect(params.get('variable')).toBe('AIR_TEMP')
     expect(params.has('level_value')).toBe(false)
   })
 })
@@ -204,7 +204,7 @@ describe('fetchInstantAvailability: request construction', () => {
     vi.stubGlobal('fetch', fetchMock)
 
     await fetchInstantAvailability({
-      variableCode: 'humidity', at: '2026-08-07T23:55:00Z', maxAgeSeconds: 900,
+      variableCode: 'REL_HUMIDITY', at: '2026-08-07T23:55:00Z', maxAgeSeconds: 900,
     })
 
     const params = new URL(fetchMock.mock.calls[0]![0] as URL).searchParams
@@ -222,7 +222,7 @@ describe('fetchStationObservations: request construction', () => {
     vi.stubGlobal('fetch', fetchMock)
 
     await fetchStationObservations(7, {
-      variableCode: 'temperature', start: '2026-08-01T00:00:00Z', end: '2026-08-02T00:00:00Z',
+      variableCode: 'AIR_TEMP', start: '2026-08-01T00:00:00Z', end: '2026-08-02T00:00:00Z',
       limit: 500, offset: 0,
     })
 

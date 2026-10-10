@@ -32,13 +32,13 @@ class AvailabilityTests(unittest.TestCase):
         cls.db.__exit__(None, None, None)
 
     def _buckets(self, **overrides):
-        params = dict(variable='temperature', granularity='day',
+        params = dict(variable='AIR_TEMP', granularity='day',
                       start='2026-08-01T00:00:00+00:00', end='2026-08-02T00:00:00+00:00')
         params.update(overrides)
         return self.client.get('/api/v1/meteo/availability/buckets', params=params)
 
     def _instant(self, **overrides):
-        params = dict(variable='temperature', at='2026-08-01T00:10:00+00:00', max_age_seconds=600)
+        params = dict(variable='AIR_TEMP', at='2026-08-01T00:10:00+00:00', max_age_seconds=600)
         params.update(overrides)
         return self.client.get('/api/v1/meteo/availability/instant', params=params)
 
@@ -46,14 +46,15 @@ class AvailabilityTests(unittest.TestCase):
 
     def test_bucket_counts_depend_on_the_selected_variable(self):
         temperature = self._buckets().json()['buckets'][0]
-        humidity = self._buckets(variable='humidity').json()['buckets'][0]
+        humidity = self._buckets(variable='REL_HUMIDITY').json()['buckets'][0]
         # Temperature: A x3, B x1 (00:03), C x1. Humidity: A x3, B x2, C x1.
         self.assertEqual((temperature['station_count'], temperature['observation_count']), (3, 5))
         self.assertEqual((humidity['station_count'], humidity['observation_count']), (3, 6))
 
     def test_variable_is_echoed_with_its_unit(self):
-        body = self._buckets(variable='humidity').json()
-        self.assertEqual(body['variable'], {'code': 'humidity', 'name': 'Relative humidity', 'unit': '%'})
+        body = self._buckets(variable='REL_HUMIDITY').json()
+        self.assertEqual((body['variable']['code'], body['variable']['display_name'], body['variable']['unit']),
+                         ('REL_HUMIDITY', 'Relative humidity', '%'))
 
     def test_empty_buckets_are_included_explicitly_with_zero_counts(self):
         body = self._buckets(end='2026-08-03T00:00:00+00:00').json()
@@ -95,7 +96,7 @@ class AvailabilityTests(unittest.TestCase):
     def test_too_many_buckets_is_rejected_with_a_clear_message(self):
         with TestClient(create_app(self.db.settings(max_availability_buckets=1))) as client:
             response = client.get('/api/v1/meteo/availability/buckets', params=dict(
-                variable='temperature', granularity='day', start='2026-08-01T00:00:00+00:00',
+                variable='AIR_TEMP', granularity='day', start='2026-08-01T00:00:00+00:00',
                 end='2026-08-03T00:00:00+00:00'))
         self.assertEqual(response.status_code, 422)
         self.assertIn('limit is 1', response.json()['detail'])
@@ -112,10 +113,10 @@ class AvailabilityTests(unittest.TestCase):
         # 00:07: Beta has humidity only. 00:05: Alpha has temperature only.
         at_0007 = dict(at='2026-08-01T00:07:00+00:00', max_age_seconds=0)
         self.assertEqual(self._instant(**at_0007).json()['exact_station_count'], 0)
-        self.assertEqual(self._instant(variable='humidity', **at_0007).json()['exact_station_count'], 1)
+        self.assertEqual(self._instant(variable='REL_HUMIDITY', **at_0007).json()['exact_station_count'], 1)
         at_0005 = dict(at='2026-08-01T00:05:00+00:00', max_age_seconds=0)
         self.assertEqual(self._instant(**at_0005).json()['exact_station_count'], 1)
-        self.assertEqual(self._instant(variable='humidity', **at_0005).json()['exact_station_count'], 0)
+        self.assertEqual(self._instant(variable='REL_HUMIDITY', **at_0005).json()['exact_station_count'], 0)
 
     def test_tolerance_boundary_is_inclusive(self):
         # Beta alone (bbox), whose only temperature is at 00:03 - 420 s before `at`.
@@ -128,7 +129,7 @@ class AvailabilityTests(unittest.TestCase):
         self.assertEqual((body['exact_station_count'], body['window_station_count']), (0, 1))
 
     def test_summary_is_consistent_with_the_layer_it_describes(self):
-        for variable in ('temperature', 'humidity'):
+        for variable in ('AIR_TEMP', 'REL_HUMIDITY'):
             params = dict(variable=variable, at='2026-08-01T00:10:00+00:00', max_age_seconds=420)
             summary = self._instant(**params).json()
             layer = self.client.get('/api/v1/meteo/layers/observations', params=params).json()

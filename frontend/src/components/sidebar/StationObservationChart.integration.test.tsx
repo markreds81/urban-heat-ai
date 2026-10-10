@@ -8,7 +8,7 @@ import { StationObservationChart } from './StationObservationChart'
 afterEach(cleanup)
 
 function observation(pkid: number, observedAt: string, value: number): ObservationOut {
-  return { pkid, observed_at: observedAt, registered_at: null, value }
+  return { pkid, observed_at: observedAt, registered_at: null, value, context_code: 'INSTANT_2M' }
 }
 
 // Matches the component's own private layout constants.

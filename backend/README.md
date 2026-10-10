@@ -99,28 +99,31 @@ All under `/api/v1/meteo`, except health checks:
 | --- | --- |
 | `GET /health` | Process liveness; never touches the database. |
 | `GET /ready` | Database reachability and `uhai` schema compatibility (tables *and* the columns this API queries). 503 on failure, no internal details in the body. |
-| `GET /api/v1/meteo/variables` | Static catalog of the selectable variables (`temperature`, `humidity`) with name and unit. |
+| `GET /api/v1/meteo/variables` | Operational variable catalog (`uhai.meteo_variable`): `code`, `display_name`, `unit`, `description`, `is_circular`. Empty until an import populates it. |
 | `GET /api/v1/meteo/stations` | Stations as a GeoJSON `FeatureCollection`, with source and network. Filters: `network`, `source`, `bbox`. Paginated. |
 | `GET /api/v1/meteo/stations/{pkid}` | One station as a GeoJSON `Feature`. 404 if unknown. |
 | `GET /api/v1/meteo/stations/{pkid}/observations` | Paginated time series `[start, end)` of one variable at one station. |
 | `GET /api/v1/meteo/availability` | Count and first/last instant of a variable. Filters: `station`, `network`, `source`, `bbox`. |
 | `GET /api/v1/meteo/availability/buckets` | Daily or hourly `[start, end)` distribution (distinct station count + observation count per bucket) of a variable. |
-| `GET /api/v1/meteo/availability/instant` | How many distinct stations have a value exactly at `at`, and how many within `[at - max_age_seconds, at]` - same selection semantics as the layer, counted instead of returned. |
+| `GET /api/v1/meteo/availability/instant` | How many distinct stations have an observation exactly at `at`, and how many within `[at - max_age_seconds, at]` - same selection semantics as the layer, counted instead of returned. |
 | `GET /api/v1/meteo/layers/observations` | GeoJSON layer: at most one (latest, non-future) observation per station for one variable. |
 
 `/ready` checks table existence (`to_regclass`) for `meteo_source`,
-`meteo_network`, `meteo_station` and `meteo_observation`, *and* that every
-column the backend's queries use is present (`information_schema.columns`),
-e.g. `meteo_station.fk_meteo_network` or `meteo_observation.registered_at`.
-A database still on an older model reports `503` instead of a misleading
+`meteo_network`, `meteo_station`, `meteo_variable`, `meteo_context` and
+`meteo_observation`, *and* that every column the backend's queries use is
+present (`information_schema.columns`), e.g. `meteo_station.fk_meteo_network`
+or `meteo_observation.fk_meteo_variable`/`value`. A database still on an
+older model (e.g. the former wide `temperature`/`humidity` columns) reports `503` instead of a misleading
 `200` followed by `500`s. This is metadata-only (system catalogs), never a
 data read, and never applies a migration. An initialized but empty database
-is ready: endpoints simply return empty results.
+is ready: `/variables` returns an empty list and any variable code is unknown
+(`422`); once the catalog exists, endpoints return empty results.
 
 ### Operational model and station identity
 
 ```text
 meteo_source (provider)  →  meteo_network  →  meteo_station  →  meteo_observation
+                                                   meteo_variable ┘   └ meteo_context
 ```
 
 - A **source** `code` is unique (uppercase); a **network** `code` is unique
@@ -133,33 +136,44 @@ meteo_source (provider)  →  meteo_network  →  meteo_station  →  meteo_obse
   exactly one network.
 - `elevation` is in metres and `null` when unknown; geometry is a point in
   EPSG:4326.
-- An observation is one row per station and instant (`observed_at`). Its
-  `temperature` and `humidity` may each be `NULL` independently.
+- An observation is one measurement: one row per station, variable and
+  instant (`observed_at`), with a non-null `value` in the variable's unit and
+  a measurement context. A missing value has no row.
 
-### Variables
+### Variables and measurement contexts
 
-There is no variable table: `/variables` returns a small static catalog
-defined in `app/services/meteo.py`, and the `variable` query parameter of
-every endpoint must be one of its codes (anything else is a `422`):
+`/variables` returns the operational catalog `uhai.meteo_variable` in
+catalog order (`AIR_TEMP`, `REL_HUMIDITY`, `ATM_PRESSURE`, `WIND_SPEED`,
+`WIND_DIRECTION`, `PRECIPITATION` in the current database - see
+`database/README.md` for units, bounds and source mappings). The `variable`
+query parameter of every endpoint must be one of its codes; anything else -
+including the former `temperature`/`humidity` codes - is a `422` listing the
+known codes. The code is resolved to the catalog row with a bound parameter:
+no column name or numeric pkid is ever derived from request text, and
+nothing in the backend is specific to one variable.
 
-| `code` | `name` | `unit` | Column |
-| --- | --- | --- | --- |
-| `temperature` | Air temperature | `°C` | `meteo_observation.temperature` |
-| `humidity` | Relative humidity | `%` | `meteo_observation.humidity` |
+Every query filters the selected variable **before** choosing or counting
+observations - the layer (latest observation per station), the history,
+`/availability`, the buckets and the instant counts alike. A station with
+humidity but no temperature at an instant never counts as having
+temperature, and the layer never skips to another variable's row.
 
-The column is taken from this explicit whitelist, never from request text.
-For the selected variable, **only observations whose value for that
-variable is not `NULL` are considered** - by the layer (latest observation
-per station), the history, `/availability`, the buckets and the instant
-counts alike. An observation with humidity but no temperature never makes a
-station count as having temperature (and vice versa), and the layer never
-skips to such a row: it picks the latest instant at which the requested
-variable itself was measured.
+Every observation has a **context** (`uhai.meteo_context`), returned as
+`{code, processing, period_seconds, level_type, level_height, description}`:
+`processing` is `instant`, `sum`, `mean`, `min`, `max` or `unknown`;
+`period_seconds` is the processing interval, which **ends at
+`observed_at`** (e.g. `PRECIPITATION` with `sum`/`900` is the amount over the
+15 minutes up to `observed_at`, not an intensity and not an instantaneous
+value); `level_type`/`level_height` give the measurement height in metres
+when documented. Within one station a variable has a single context (enforced
+by the imports); different stations in one layer may differ, and each
+feature says which context it has. `is_circular` marks angular quantities
+(`WIND_DIRECTION`): clients must not average them or colour them linearly.
 
 The former BUFR selection parameters (`level_type`, `level_value`,
-`level_type2`, `level_value2`, `timerange`, `reliable`) no longer exist: the
-operational model stores one instantaneous record per station and instant,
-and those contexts are resolved at import time (see `database/README.md`).
+`level_type2`, `level_value2`, `timerange`, `reliable`) remain absent: the
+reviewed source contexts are mapped at import time to the small context
+catalog above.
 
 ### GeoJSON contract
 
@@ -186,25 +200,30 @@ Layer feature properties (`/layers/observations`):
  "station_elevation": null,
  "source": {"pkid": 1, "code": "CNR", "display_name": "CNR"},
  "network": {"pkid": 1, "code": "AQ", "display_name": "AirQino"},
- "observation_pkid": 123, "variable_code": "temperature", "variable_name": "Air temperature",
- "value": 27.6, "unit": "°C", "observed_at": "2026-08-07T23:00:00Z", "registered_at": null,
- "age_seconds": 3300.0}
+ "observation_pkid": 123, "variable_code": "AIR_TEMP", "variable_display_name": "Air temperature",
+ "value": 27.6, "unit": "°C",
+ "context": {"code": "INSTANT_UNKNOWN_LEVEL", "processing": "instant", "period_seconds": null,
+             "level_type": "unknown", "level_height": null,
+             "description": "Instantaneous value; sensor height not documented by the source"},
+ "observed_at": "2026-08-07T23:00:00Z", "registered_at": null, "age_seconds": 3300.0}
 ```
 
 `meta` echoes the request actually applied:
-`{"variable": {"code", "name", "unit"}, "at", "max_age_seconds", "scope": {"network", "source", "bbox"}}`.
+`{"variable": {"code", "display_name", "unit", "description", "is_circular"}, "at", "max_age_seconds", "scope": {"network", "source", "bbox"}}`.
 
 ### Layer selection semantics (`/layers/observations`)
 
 Parameters: `variable`, `at`, `max_age_seconds`, and the optional scope
 filters `network`, `source`, `bbox`. For each station, the layer selects the
-single most recent observation with a non-`NULL` value for `variable` and
+single most recent observation of `variable` with
 `observed_at` in the closed interval `[at - max_age_seconds, at]`. It never
 returns a value with `observed_at > at` (no future values), and it never
 substitutes an older observation from outside the window for a missing
 recent one — a station with nothing in the window is simply omitted from
-`features`. Since `(station, observed_at)` is unique, the selection is
-deterministic. A valid request that matches no station returns
+`features`. Since `(station, variable, observed_at)` is unique, the selection is
+deterministic. For interval statistics `observed_at` is the end of the
+interval, so the window also never includes an interval ending after `at`.
+A valid request that matches no station returns
 `{"type": "FeatureCollection", "features": []}`, not an error.
 
 `max_age_seconds` is a plain number of seconds (not an ISO 8601 duration) to
@@ -222,24 +241,25 @@ and not AI output; nothing here is interpolated, gridded or rasterized.
 
 Parameters: `variable`, `start`, `end` (half-open `[start, end)`), `limit`,
 `offset`. Returns `station` (with `code`, `source`, `network`), `variable`
-(`code`, `name`, `unit`), the normalized `start`/`end`, `pagination`, and
-`observations` as `{pkid, observed_at, registered_at, value}` ordered by
-`observed_at`. `value` is never `NULL`: instants without that variable are
-not returned.
+(`code`, `display_name`, `unit`, `description`, `is_circular`), the normalized
+`start`/`end`, `pagination`, `contexts` (definitions of the contexts used in
+this page) and `observations` as `{pkid, observed_at, registered_at, value,
+context_code}` ordered by `observed_at`. `value` is never `NULL`: instants
+without that variable are not returned. An empty range is a valid empty page.
 
 ### Availability (`/availability`)
 
 Parameters: `variable` and the optional filters `station`, `network`,
 `source`, `bbox`. Returns `{variable, filters, count, first_observed_at,
-last_observed_at}` over the observations that have a value for `variable`;
+last_observed_at}` over the observations of `variable`;
 both timestamps are `null` when `count` is `0`. The frontend uses
 `last_observed_at` to suggest an initial reference instant.
 
 ### Temporal availability: buckets and instant summary
 
 Two endpoints answer "when is there data?" without downloading every
-observation to count it client-side. Both count only observations where the
-selected variable has a value.
+observation to count it client-side. Both count only observations of the
+selected variable.
 
 **`/availability/buckets`** — `variable`, `granularity` (`day` or `hour`),
 `start`/`end` (both require a UTC offset), and the same optional scope
@@ -270,7 +290,7 @@ observation_count}`:
 same optional scope filters, mirroring `/layers/observations`'s own
 parameters exactly. Returns `{exact_station_count, window_station_count}`:
 
-- `exact_station_count` — distinct stations with a value *exactly* at `at`.
+- `exact_station_count` — distinct stations with an observation *exactly* at `at`.
 - `window_station_count` — distinct stations with at least one value
   anywhere in `[at - max_age_seconds, at]`. This always includes every
   station counted by `exact_station_count`, and equals the number of
@@ -285,11 +305,11 @@ to a different, currently-selected-but-not-yet-applied selection.
 
 ### Units and values
 
-`temperature` is air temperature in **degrees Celsius** and `humidity` is
-relative humidity in **percent**, as stored in `uhai.meteo_observation`
-(normalized from explicitly declared source units at import). The API
-returns them unchanged with `unit` `°C` / `%`: there is no Kelvin→Celsius
-conversion here, nor in the frontend. `elevation` is in metres.
+Every `value` is in the `unit` of its variable (`°C`, `%`, `hPa`, `m/s`, `°`,
+`mm`), as stored in `uhai.meteo_observation` after explicit normalization at
+import (e.g. K − 273.15, Pa ÷ 100). The API returns values unchanged: there is
+no unit conversion here, nor in the frontend. `elevation` and
+`level_height` are in metres.
 
 `observed_at` is the instant the station observed the value.
 `registered_at` is the instant the *source system* registered it, returned
@@ -327,12 +347,13 @@ UHAI ingestion time.
 
 ## Example calls (verified against the real development database)
 
-Real state observed on 2026-10-08 (read-only): 3 sources (`CNR`, `MH`,
-`ITIS`), 3 networks (`AQ` AirQino, `SIR` SIR Toscana, `ITIS` ITIS Arezzo),
-276 stations (11 AQ, 264 SIR, 1 ITIS; 12 without elevation), and 811,952
-observations: AQ 2026-07-31T22:00Z–2026-08-31T21:00Z, SIR
-2026-08-01T00:00Z–2026-08-07T23:55Z, ITIS 2013-12-31T23:10Z–2026-10-06T06:30Z.
-No source supplies `registered_at` yet (all `null`). Verify counts again
+Real state after the long-model rebuild of 2026-10-10: 3 sources (`CNR`,
+`MH`, `ITIS`), 3 networks (`AQ` AirQino, `SIR` SIR Toscana, `ITIS` ITIS
+Arezzo), 417 stations (11 AQ, 405 SIR, 1 ITIS; 12 without elevation) and
+3,005,695 observations of 6 variables: AQ 2026-06-01T00:00Z–2026-08-31T23:59Z,
+SIR 2026-08-01T00:00Z–2026-08-07T23:55Z, ITIS
+2013-12-31T23:10Z–2026-10-06T06:30Z (per-variable counts in
+`database/README.md`). No source supplies `registered_at` yet (all `null`). Verify counts again
 before relying on them; they are not guaranteed constant, and not every
 source necessarily has observations imported.
 
@@ -341,22 +362,22 @@ curl 'http://127.0.0.1:8000/api/v1/meteo/variables'
 
 curl 'http://127.0.0.1:8000/api/v1/meteo/stations?source=MH&network=SIR&limit=5'
 
-curl 'http://127.0.0.1:8000/api/v1/meteo/availability?variable=humidity&network=SIR'
+curl 'http://127.0.0.1:8000/api/v1/meteo/availability?variable=REL_HUMIDITY&network=SIR'
 
-curl 'http://127.0.0.1:8000/api/v1/meteo/layers/observations?variable=temperature&at=2026-08-07T23:55:00Z&max_age_seconds=3600'
+curl 'http://127.0.0.1:8000/api/v1/meteo/layers/observations?variable=AIR_TEMP&at=2026-08-07T23:55:00Z&max_age_seconds=3600'
 
-curl 'http://127.0.0.1:8000/api/v1/meteo/availability/buckets?variable=temperature&granularity=day&start=2026-08-01T00:00:00Z&end=2026-09-01T00:00:00Z'
+curl 'http://127.0.0.1:8000/api/v1/meteo/availability/buckets?variable=AIR_TEMP&granularity=day&start=2026-08-01T00:00:00Z&end=2026-09-01T00:00:00Z'
 
-curl 'http://127.0.0.1:8000/api/v1/meteo/availability/instant?variable=humidity&at=2026-08-07T23:55:00Z&max_age_seconds=3600'
+curl 'http://127.0.0.1:8000/api/v1/meteo/availability/instant?variable=REL_HUMIDITY&at=2026-08-07T23:55:00Z&max_age_seconds=3600'
 
-curl 'http://127.0.0.1:8000/api/v1/meteo/stations/278/observations?variable=temperature&start=2026-10-05T00:00:00Z&end=2026-10-06T00:00:00Z'
+curl 'http://127.0.0.1:8000/api/v1/meteo/stations/278/observations?variable=AIR_TEMP&start=2026-10-05T00:00:00Z&end=2026-10-06T00:00:00Z'
 ```
 
-At the time of writing the temperature layer call returns 35 stations
-(across AQ, SIR and ITIS) and the same request for humidity 17, matching
+On 2026-10-10 the `AIR_TEMP` layer call returns 35 stations (across AQ, SIR
+and ITIS) and the same request for `REL_HUMIDITY` 17, matching
 `/availability/instant`'s `window_station_count`; the August day buckets sum
-to 176,148 temperature and 128,971 humidity observations, identical to a
-direct SQL count. Every call above completed in under 70 ms.
+to 335,986 `AIR_TEMP` and 288,809 `REL_HUMIDITY` observations, identical to a
+direct SQL count. Every call above completed in under 200 ms.
 
 ## Tests
 
@@ -380,17 +401,20 @@ UHAI_TEST_DB=1 .venv/bin/python -m unittest discover -s backend/tests -t backend
 
 The synthetic fixture has two sources, two networks, and three stations -
 two of them sharing the code `S1` in different networks, one without
-elevation - with observations that have temperature only, humidity only,
-both, and one `registered_at`. Coverage (`test_meteo_api.py`,
-`test_meteo_availability.py`, `test_review_fixes.py`): the static variable
-catalog; station/network/source joins and filters; same code in different
+elevation - with `AIR_TEMP`/`REL_HUMIDITY` rows at shared and separate
+instants, one `registered_at`, 15-minute `PRECIPITATION` sums (a valid zero
+included) and a `WIND_DIRECTION` value; the catalog is installed with
+`staging.ensure_meteo_catalog()`. Coverage (`test_meteo_api.py`,
+`test_meteo_availability.py`, `test_review_fixes.py`): the catalog-driven
+variable list (and an empty catalog); contexts on observations and layer
+features; valid zeros; empty series; station/network/source joins and filters; same code in different
 networks; `null` elevation and `registered_at`; `32.2` returned as `32.2 °C`
 unchanged; per-variable filtering in the layer, history, `/availability`,
 buckets and instant counts; exact vs. tolerance selection, inclusive
 boundary and no future values; half-open intervals and pagination; `bbox`
 scope; rejection of legacy/unknown variable codes and invalid input; the
 layer feature cap; `/ready` on an empty current schema (ready) and with a
-missing table or column (503); UTC normalization under a non-UTC session
+missing table or column, or the former wide observation table (503); UTC normalization under a non-UTC session
 time zone. `test_station_display_name.py` still exercises a legacy rename
 migration on `fixtures/legacy_sql`, which no API test uses any more.
 
