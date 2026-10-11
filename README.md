@@ -470,7 +470,7 @@ Fresh initialization (`database/init/01-schema.sql` tables,
 `02-functions.sql` functions, `03-data.sql` fixed data) seeds only the
 providers, networks, variables and contexts, as plain `INSERT INTO`
 statements. The import functions (`staging.import_sir`, `staging.import_itis`,
-`staging.import_airqino2`) look them up by code - never by hardcoded PKs - and
+`staging.import_airqino2`, `staging.import_skytel`) look them up by code - never by hardcoded PKs - and
 fail if one is missing. The former aggregated AirQino import (`staging.import_airqino`) is
 decommissioned; its raw table is kept only as original data.
 
@@ -480,5 +480,7 @@ separately. An automated historical import log is not yet implemented.
 
 The operational observations were rebuilt in the long model on 2026-10-10
 from the staging tables (SIR, ITIS, AirQino instantaneous). See
+SkyTel Arezzo (2 stations, instantaneous hourly readings) was imported on
+2026-10-11 with `staging.import_skytel`. See
 `database/README.md` for the source mappings, the measurement contexts, the
 `loaded`/replay policy, the transition procedure and its verified counts.

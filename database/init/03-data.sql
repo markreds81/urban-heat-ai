@@ -7,7 +7,8 @@
 BEGIN;
 
 -- Data providers and their networks, required by the source imports
--- (staging.import_sir, staging.import_itis, staging.import_airqino2).
+-- (staging.import_sir, staging.import_skytel, staging.import_itis,
+-- staging.import_airqino2).
 INSERT INTO uhai.meteo_source (code, display_name) VALUES
     ('MH', 'MeteoHub'),
     ('SKYTEL', 'SkyTel Arezzo'),

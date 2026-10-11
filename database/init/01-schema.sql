@@ -169,6 +169,18 @@ CREATE TABLE staging.meteo_airqino2 (
 COMMENT ON TABLE staging.meteo_airqino2 IS 'Instantaneous AirQino readings: Celsius, relative humidity percent, UTC timestamps (confirmed by the maintainer)';
 COMMENT ON COLUMN staging.meteo_airqino2.loaded IS 'Incremented when every available supported measurement of the row was imported or recognized as identical';
 
+CREATE TABLE staging.meteo_skytel (
+    station text,
+    observedat text,
+    humidity text,
+    temperature text,
+    lat text,
+    lon text,
+    loaded int4 NOT NULL DEFAULT 0
+);
+COMMENT ON TABLE staging.meteo_skytel IS 'SkyTel Arezzo instantaneous readings (Weather Underground PWS station IDs): Celsius, relative humidity percent, UTC timestamps (confirmed by the maintainer)';
+COMMENT ON COLUMN staging.meteo_skytel.loaded IS 'Incremented when every available supported measurement of the row was imported or recognized as identical';
+
 -- Long operational observations: one row per station, variable and instant.
 
 CREATE SEQUENCE uhai.meteo_variable_seq AS int4;

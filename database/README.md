@@ -48,7 +48,8 @@ fixture, not a supported database upgrade path.
 - `staging.sir_observation`: `fk_sir_station`, `fk_sir_variable`, UTC timestamp,
   original value, both level pairs, time range and reliability (`reliable` is
   NULL in every current row: no quality flag was supplied).
-- `staging.meteo_itis`, `staging.meteo_airqino2`: raw text exactly as delivered.
+- `staging.meteo_itis`, `staging.meteo_airqino2`, `staging.meteo_skytel`: raw
+  text exactly as delivered.
 - `staging.meteo_airqino`: the superseded **aggregated** AirQino extract, kept
   only as original data. No importer reads it (see "Decommissioned").
 
@@ -175,6 +176,8 @@ interval); maintainer confirmations recorded below.
 | SIR other variables/levels/time ranges | - | - | - | - | unsupported (none present today) |
 | AirQino2 `temperature` | AIR_TEMP | °C (maintainer) | none | instant (maintainer, 2026-10-09); height not documented | supported |
 | AirQino2 `humidity` | REL_HUMIDITY | % (maintainer) | none | same (INSTANT_UNKNOWN_LEVEL) | supported |
+| SkyTel `temperature` | AIR_TEMP | °C (maintainer, 2026-10-11) | none | instant (maintainer); height not documented (INSTANT_UNKNOWN_LEVEL) | supported |
+| SkyTel `humidity` | REL_HUMIDITY | % (maintainer) | none | INSTANT_UNKNOWN_LEVEL | supported |
 | ITIS `outtemp` | AIR_TEMP | °C (data owner, 2026-10-08) | none | instant (`dataora` is the measurement instant); height not documented (INSTANT_UNKNOWN_LEVEL) | supported |
 | ITIS `outhumidity` | REL_HUMIDITY | % (data owner) | none | INSTANT_UNKNOWN_LEVEL | supported |
 | ITIS `maxouttemp`, `minouttemp` | - | °C? | - | interval extremes; interval length not documented | suspended |
@@ -226,11 +229,11 @@ reject the row as a whole. Unexpected database errors are not caught: they
 abort the call and its transaction. Stations created by a call that end up
 without any observation are removed again (no orphan stations).
 
-Returned columns (identical for the three functions): `rows_read`,
+Returned columns (identical for the four functions): `rows_read`,
 `rows_loaded`, `rows_rejected`, `measurements_inserted`,
 `measurements_duplicate`, `measurements_invalid`, `measurements_conflict`,
 `measurements_unsupported`, `stations_inserted`, `coordinates_updated`,
-`coordinate_conflicts` (the last two are non-zero only for AirQino).
+`coordinate_conflicts` (the last two are non-zero only for AirQino and SkyTel).
 
 ### `loaded` markers and replay
 
@@ -254,6 +257,7 @@ SELECT * FROM staging.import_sir();                       -- MH / SIR
 SELECT * FROM staging.import_itis(
     11.8733125, 43.4648125, 'Europe/Rome', '%', true);    -- ITIS / ITIS
 SELECT * FROM staging.import_airqino2();                  -- CNR / AQ
+SELECT * FROM staging.import_skytel();                    -- SKYTEL / STA
 -- Rebuild without touching staging: add p_replay => true, e.g.
 SELECT * FROM staging.import_sir(p_replay => true);
 ```
@@ -327,6 +331,75 @@ admissible (hence stored) readings, a newer source row that turns the latest
 reading into a value conflict moves the station back to the previous
 admissible position - exactly what a replay yields. No relocation history is
 recorded; raw coordinates stay in staging.
+
+### SkyTel (`staging.import_skytel`)
+
+Provider `SKYTEL` / SkyTel Arezzo, network `STA` / SkyTel Arezzo (from
+`init/03-data.sql`). SkyTel Arezzo is a private organization with, at present,
+a single site in Arezzo; the network level leaves room for further sites.
+`station` is a Weather Underground personal weather station ID and becomes the
+station code; no elevation. `observedat` is UTC (`YYYY-MM-DDTHH:MM:SSZ`),
+temperature Celsius, humidity percent, all instantaneous (maintainer,
+2026-10-11); sensor height not documented: context INSTANT_UNKNOWN_LEVEL.
+
+| Code | Display name (maintainer) | References |
+| --- | --- | --- |
+| IARAREZZ2 | SkyTel - Via Fiorentina 218/A, Arezzo | <https://maps.app.goo.gl/rrXcoAN2YjKgM1kU9>, <https://meteo.skytel.it/>, <https://www.wunderground.com/dashboard/pws/IARAREZZ2> |
+| ITOSCANA327 | Località Stroppiello | <https://maps.app.goo.gl/FZNrCb778ReGbBtx7>, ik5qkk.altervista.org, <https://www.wunderground.com/dashboard/pws/ITOSCANA327> |
+
+The labels are set when the import creates a station (any other code is
+labelled with itself) and never overwrite an existing label. The links are
+recorded here only: the station table has no column for them.
+
+- **Missing-value placeholder**: a row with temperature **and** humidity both
+  exactly 0 is rejected (maintainer decision, 2026-10-11) and stays at
+  `loaded = 0`; a single zero is a valid measurement.
+- **Coordinates**: the same whole-table rule as AirQino (below). The source
+  coordinates of each station differ only in precision (e.g. `43.471638` vs
+  `43.47163773`, well under one metre), so no conflict arises; each station
+  takes the coordinates of its most recent admissible reading.
+- Everything else is imported as delivered: no quality control beyond the
+  catalog's physical bounds.
+
+Import run on 2026-10-11 (development database, after a rehearsal rolled back
+with identical counts):
+
+| Station | Rows | Rejected (0/0) | AIR_TEMP = REL_HUMIDITY | Period (UTC) |
+| --- | ---: | ---: | ---: | --- |
+| IARAREZZ2 | 94,236 | 154 | 94,082 | 2015-08-01 17:56 – 2026-10-10 10:30 |
+| ITOSCANA327 | 85,707 | 22 | 85,685 | 2015-08-10 17:58 – 2026-10-10 10:20 |
+
+Total 359,534 measurements, no invalid values, no duplicates, no conflicts;
+2 stations created; 3,365,229 operational observations afterwards. The
+cadence is about one reading per hour (steps of 1 h ± a few seconds).
+
+Anomalies reported as delivered (imported unchanged, not corrected):
+
+- the 176 rejected 0/0 rows, e.g. IARAREZZ2 on 2016-08-20 from 13:56 to
+  19:58 UTC, physically impossible in August;
+- IARAREZZ2 2016-04-20 14:59 UTC: −29.1 °C (humidity 26 %), an isolated
+  value within the physical bounds but implausible for Arezzo in April;
+- 148 relative humidity values above 0 and below 5 % (147 ITOSCANA327, 1
+  IARAREZZ2), e.g. ITOSCANA327 2015-12-17 17:58 UTC: 0.0 °C, 4.2 %.
+
+**Expected re-import.** The maintainer has requested readings at least every
+10 minutes. Importing a new extract into the same table is safe: new instants
+are inserted, instants already stored with the same value are duplicates,
+and a different value at a stored instant is a `conflict` - never an
+overwrite. If the new extract must **replace** the current one, do it
+deliberately, on explicit maintainer request, in one transaction: delete the
+`STA` observations, replace the content of `staging.meteo_skytel`, then run
+the import (stations and their labels are kept):
+
+```sql
+BEGIN;
+DELETE FROM uhai.meteo_observation o
+    USING uhai.meteo_station s, uhai.meteo_network n
+    WHERE o.fk_meteo_station = s.pkid AND s.fk_meteo_network = n.pkid AND n.code = 'STA';
+-- replace staging.meteo_skytel rows here (keep a copy of the old extract)
+SELECT * FROM staging.import_skytel();
+COMMIT;
+```
 
 ### Decommissioned: aggregated AirQino
 
@@ -443,6 +516,6 @@ From the repository root with the development Docker database available:
 UHAI_TEST_DB=1 .venv/bin/python -m unittest discover -s scripts/tests -v
 ```
 
-`test_import_sir_sql.py`, `test_import_itis_sql.py`
-and `test_import_airqino2_sql.py` create and drop disposable databases from
+`test_import_sir_sql.py`, `test_import_itis_sql.py`,
+`test_import_airqino2_sql.py` and `test_import_skytel_sql.py` create and drop disposable databases from
 the `init/*.sql` files (synthetic data only).

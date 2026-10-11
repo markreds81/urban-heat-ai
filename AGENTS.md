@@ -185,8 +185,8 @@ anything, and keep it up to date when the project's rules change.
   create or relabel them. Init seeds no stations or observations.
 - Supported mappings (details and suspended fields in database/README.md):
   SIR B12101/B13003 at 2 m, B10004 at surface (Pa/100), B11001/B11002 at 10 m,
-  B13011 [1,0,900] (15-min sum, kg m-2 = mm); AirQino2 temperature/humidity
-  (instant, height unknown); ITIS outtemp/outhumidity (instant per the data
+  B13011 [1,0,900] (15-min sum, kg m-2 = mm); AirQino2 and SkyTel
+  temperature/humidity (instant, height unknown); ITIS outtemp/outhumidity (instant per the data
   owner - dataora is the measurement instant -, height unknown:
   INSTANT_UNKNOWN_LEVEL). B13012 fresh snow and all other ITIS columns stay in
   staging until their meaning, unit and interval are documented. Do not map a
@@ -306,3 +306,15 @@ discordant coordinates at the latest instant are counted as
 coordinate_conflicts, and without a resolvable position an existing station
 keeps its geometry while a new one is not created. Two SMART270 instants with disagreeing source rows stay conflicts. Do
 not reimport the old aggregates. See database/README.md.
+
+SkyTel (2026-10-11): staging.meteo_skytel holds instantaneous readings of the
+Weather Underground stations IARAREZZ2 and ITOSCANA327 (UTC, °C, %; maintainer).
+staging.import_skytel() promotes them to SKYTEL / STA with context
+INSTANT_UNKNOWN_LEVEL, maintainer-supplied station labels and the AirQino
+coordinate rule. Rows with temperature and humidity both 0 are missing-value
+placeholders and are rejected; every other value, anomalies included, is
+imported as delivered. Run on 2026-10-11: 179,767 rows loaded, 176 rejected,
+359,534 observations, 2 stations (3,365,229 observations in total). A
+sub-hourly extract (requested: at least every 10 minutes) is expected and
+will probably be reimported; replacing the current one requires an explicit
+maintainer request (procedure in database/README.md).
