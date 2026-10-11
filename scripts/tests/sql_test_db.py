@@ -1,4 +1,4 @@
-"""Disposable PostgreSQL database initialized with database/init/01-schema.sql,
+"""Disposable PostgreSQL database initialized with the database/init/*.sql files,
 for the SQL import tests. Run from the repository root with the development
 Docker database available; never touches the real ``uhai`` data.
 """
@@ -13,7 +13,7 @@ import psycopg
 from psycopg import sql
 
 ROOT = Path(__file__).resolve().parents[2]
-SCHEMA_SQL = ROOT / 'database' / 'init' / '01-schema.sql'
+INIT_SQL_FILES = sorted((ROOT / 'database' / 'init').glob('*.sql'))
 CONFIG = dict(host=os.getenv('PGHOST', '127.0.0.1'), port=os.getenv('PGPORT', os.getenv('UHAI_DB_PORT', '5432')),
               user=os.getenv('PGUSER', 'uhai'),
               password=os.getenv('PGPASSWORD', os.getenv('UHAI_DB_PASSWORD', 'uhai_dev_only')))
@@ -29,7 +29,7 @@ class DisposableDatabase:
         try:
             subprocess.run(['docker', 'compose', 'exec', '-T', 'db', 'psql', '-X', '-q', '-v', 'ON_ERROR_STOP=1',
                             '-U', CONFIG['user'], '-d', self.name],
-                           input=SCHEMA_SQL.read_text(), text=True, capture_output=True, check=True, cwd=ROOT)
+                           input='\n'.join(path.read_text() for path in INIT_SQL_FILES), text=True, capture_output=True, check=True, cwd=ROOT)
         except BaseException:
             self.__exit__(None, None, None)
             raise

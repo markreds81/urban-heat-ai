@@ -1,5 +1,5 @@
 """Contract tests for /api/v1/meteo/* against a disposable database built from
-database/init/01-schema.sql with synthetic rows (see tests/helpers.py).
+the database/init files with synthetic rows (see tests/helpers.py).
 Never run against real meteorological data.
 """
 import os

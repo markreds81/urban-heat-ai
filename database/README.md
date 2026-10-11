@@ -17,15 +17,25 @@ contents, including externally imported layers such as `uhai.comu_geom`.
 
 ## Fresh initialization
 
-Compose mounts only `init/01-schema.sql`. This is the canonical definition of
-PostGIS, schemas, tables, sequences, constraints, indexes, comments and the
-import functions. All application tables start empty, including catalogs.
-No files are imported and no import function is invoked by initialization.
+Compose mounts the whole `init/` directory; PostgreSQL runs its files in name
+order, each in its own transaction. Together they are the canonical
+definition of the database:
 
-During schema modeling, update this file directly; there is no migration
-history. Run it only against an empty database. It does not update an existing
-volume and must not be used to reset an existing database. The one-off
-transition of the existing volume to the long model is described below.
+| File | Contents |
+| --- | --- |
+| `init/01-schema.sql` | PostGIS, UTC database time zone, schemas, tables, sequences, constraints, indexes, comments |
+| `init/02-functions.sql` | Functions and triggers: parsing helpers, plausibility trigger, import functions |
+| `init/03-data.sql` | Fixed reference data, as plain `INSERT INTO`: providers, networks, variables, contexts |
+
+Stations, observations and staging tables start empty. No files are imported
+and no import function is invoked by initialization.
+
+During schema modeling, update these files directly; there is no migration
+history. Run them only against an empty database. They do not update an
+existing volume and must not be used to reset an existing database. To change
+a function on the existing volume, rerun `init/02-functions.sql` (its
+statements are `CREATE OR REPLACE`). The one-off transition of the existing
+volume to the long model is described below.
 Legacy SQL under `backend/tests/fixtures/legacy_sql` is only a regression-test
 fixture, not a supported database upgrade path.
 
@@ -113,11 +123,10 @@ reviewed catalog instead of reintroducing the full BUFR level/timerange model.
 
 ## Variable catalog
 
-Populated only by `staging.ensure_meteo_catalog()` (called by every import),
-from the reviewed definitions in `staging.meteo_variable_definitions()` and
-`staging.meteo_context_definitions()`. It inserts missing entries
-(idempotent) and **fails** if a stored entry differs from its definition:
-changing a unit or bound is a deliberate, reviewed act, never a relabel.
+Fixed reference data loaded by `init/03-data.sql` (variables and contexts).
+The imports only look entries up by code and fail if one is missing. Changing
+a stored unit, bound or context definition is a deliberate, reviewed act on
+the database itself, never a relabel of existing observations.
 
 | Code | Name | Unit | Bounds | Circular |
 | --- | --- | --- | --- | --- |
@@ -251,7 +260,7 @@ SELECT * FROM staging.import_sir(p_replay => true);
 
 ### SIR (`staging.import_sir`)
 
-Provider `MH` / MeteoHub, network `SIR` / SIR Toscana, created on demand.
+Provider `MH` / MeteoHub, network `SIR` / SIR Toscana (from `init/03-data.sql`).
 Only `meteohub` / `sir-toscana` staging stations and the mappings of
 `staging.sir_measurement_mapping()` (variable, unit, level, second level NULL,
 time range) are supported; a mapped variable with a different unit is
@@ -284,7 +293,7 @@ values. The sensor height is not documented: context INSTANT_UNKNOWN_LEVEL
 
 ### AirQino instantaneous (`staging.import_airqino2`)
 
-Provider `CNR` / CNR, network `AQ` / AirQino, created on demand. `smart_id` is
+Provider `CNR` / CNR, network `AQ` / AirQino (from `init/03-data.sql`). `smart_id` is
 the station code; missing stations are created with it as code and display
 name, no elevation. `timestamp_utc` is UTC (`YYYY-MM-DD HH:MM:SS`, optional
 `T`, fraction, `Z`/`+00:00`), independent of the session time zone.
@@ -330,7 +339,8 @@ longer in the init. The raw table remains, unread, as original data.
 
 The development volume held the wide model (`temperature`/`humidity`
 columns). `scripts/transition_meteo_long.py` converted it once, in a single
-transaction; it is not a migration framework and refuses any database not in
+transaction (the script and its test were removed on 2026-10-11 and remain in
+Git history, commit `09f53fb`); it is not a migration framework and refuses any database not in
 that exact wide shape. Steps actually used:
 
 1. Backup (in ignored `data/backups/`):
@@ -347,8 +357,8 @@ Inside the transaction the runner guards the target (database name, wide
 shape, no dependent views/FKs), locks staging and operational tables,
 fingerprints every staging table and the existing source/network/station rows,
 snapshots the wide values, drops the old import functions and
-`uhai.meteo_observation` (RESTRICT, never CASCADE), executes the
-"meteo observation model" block of `init/01-schema.sql` verbatim, replays the
+`uhai.meteo_observation` (RESTRICT, never CASCADE), executed the
+"meteo observation model" block of the then single `init/01-schema.sql`, replays the
 three imports with `p_replay => true`, and commits only if: every wide value
 is reproduced exactly or its absence is explained by a classified
 conflict/invalid outcome; staging and pre-existing catalog rows are unchanged;
@@ -413,6 +423,18 @@ import or replay ran on real data:
    `registered_at`, stations, staging data and `loaded` markers verified
    identical; total observations unchanged (3,005,695); one context per series.
 
+## Init split applied to the existing database (2026-10-11)
+
+The single init file was split into `01-schema.sql`, `02-functions.sql` and
+`03-data.sql`. The fixed catalogs are now plain `INSERT INTO` statements, so
+`staging.ensure_meteo_catalog()`, `staging.meteo_variable_definitions()` and
+`staging.meteo_context_definitions()` were removed, and the imports no longer
+create providers, networks or catalog entries. On the existing volume, in one
+transaction: the stored providers, networks, variables and contexts were
+verified identical to `03-data.sql` (pkids differ in order only; references
+are resolved by code), the three functions were dropped and
+`02-functions.sql` was rerun. No data were modified (3,005,695 observations).
+
 ## Regression tests
 
 From the repository root with the development Docker database available:
@@ -421,6 +443,6 @@ From the repository root with the development Docker database available:
 UHAI_TEST_DB=1 .venv/bin/python -m unittest discover -s scripts/tests -v
 ```
 
-`test_import_sir_sql.py`, `test_import_itis_sql.py`,
-`test_import_airqino2_sql.py` and `test_transition_meteo_long.py` create and
-drop disposable databases from `init/01-schema.sql` (synthetic data only).
+`test_import_sir_sql.py`, `test_import_itis_sql.py`
+and `test_import_airqino2_sql.py` create and drop disposable databases from
+the `init/*.sql` files (synthetic data only).

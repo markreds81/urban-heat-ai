@@ -2,7 +2,7 @@
 ``uhai.meteo_source -> meteo_network -> meteo_station -> meteo_observation``,
 with ``meteo_variable`` (what was measured, in which unit) and
 ``meteo_context`` (temporal processing and measurement level) - see
-database/init/01-schema.sql.
+database/init/01-schema.sql (tables) and 03-data.sql (fixed catalogs).
 
 Values are returned exactly as stored, in the unit of their variable, already
 normalized at import. This layer never converts or relabels them.

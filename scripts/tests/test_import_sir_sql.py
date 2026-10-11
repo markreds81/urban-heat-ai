@@ -115,15 +115,20 @@ class SirImportTest(unittest.TestCase):
                              uhai.meteo_variable v, uhai.meteo_context x
                              WHERE v.code='REL_HUMIDITY' AND x.code='INSTANT_2M' ''')
 
-    def test_catalog_is_idempotent_and_never_relabelled(self):
+    def test_fixed_data_loaded_by_init(self):
         with DisposableDatabase('uhai_sir_test') as db, db.connect() as c:
-            c.execute('SELECT staging.ensure_meteo_catalog()')
-            c.execute('SELECT staging.ensure_meteo_catalog()')
             self.assertEqual(c.execute('SELECT count(*) FROM uhai.meteo_variable').fetchone(), (6,))
             self.assertEqual(c.execute('SELECT count(*) FROM uhai.meteo_context').fetchone(), (6,))
-            c.execute("UPDATE uhai.meteo_variable SET unit='K' WHERE code='AIR_TEMP'")
+            networks = c.execute('''SELECT src.code, n.code FROM uhai.meteo_network n
+                                    JOIN uhai.meteo_source src ON src.pkid = n.fk_meteo_source
+                                    ORDER BY src.code''').fetchall()
+            self.assertEqual(networks, [('CNR', 'AQ'), ('ITIS', 'ITIS'), ('MH', 'SIR'), ('SKYTEL', 'STA')])
+
+    def test_import_requires_its_network(self):
+        with DisposableDatabase('uhai_sir_test') as db, db.connect() as c:
+            c.execute("DELETE FROM uhai.meteo_network WHERE code = 'SIR'")
             with self.assertRaises(psycopg.errors.RaiseException):
-                c.execute('SELECT staging.ensure_meteo_catalog()')
+                c.execute('SELECT * FROM staging.import_sir()')
 
 
 if __name__ == '__main__':

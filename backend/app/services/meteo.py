@@ -151,8 +151,8 @@ def _station_properties(row: dict) -> StationProperties:
 
 
 async def list_variables(conn: AsyncConnection) -> VariablesOut:
-    """The whole operational catalog, in catalog order; empty until an
-    import (or staging.ensure_meteo_catalog()) has populated it."""
+    """The whole operational catalog, in catalog order (loaded by
+    database/init/03-data.sql)."""
     async with conn.cursor() as cur:
         await cur.execute(f'SELECT {_VARIABLE_COLUMNS} FROM uhai.meteo_variable v ORDER BY v.pkid')
         rows = await cur.fetchall()

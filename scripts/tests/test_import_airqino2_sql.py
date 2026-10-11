@@ -13,12 +13,10 @@ CALL = 'SELECT * FROM staging.import_airqino2()'
 class Airqino2ImportTest(unittest.TestCase):
     def test_import(self):
         with DisposableDatabase('uhai_aq2_test') as db, db.connect() as c:
-            c.execute("INSERT INTO uhai.meteo_source(code,display_name) VALUES('CNR','CNR')")
-            c.execute("INSERT INTO uhai.meteo_network(fk_meteo_source,code,display_name) "
-                      "SELECT pkid,'AQ','AirQino' FROM uhai.meteo_source")
+            # Provider CNR / network AQ come from database/init/03-data.sql.
             c.execute("INSERT INTO uhai.meteo_station(fk_meteo_network,code,display_name,geom) "
                       "SELECT pkid,'SMART1','Existing',public.ST_SetSRID(public.ST_MakePoint(11.8,43.4),4326) "
-                      "FROM uhai.meteo_network")
+                      "FROM uhai.meteo_network WHERE code = 'AQ'")
             c.execute("""INSERT INTO staging.meteo_airqino2(smart_id,timestamp_utc,latitude,longitude,temperature,humidity) VALUES
                 ('SMART1','2026-08-01 12:00:00','43.4','11.8','32.2','55'),
                 ('SMART1','2026-08-01T12:00:00Z','43.4','11.8','32.2','55'),   -- identical repetition

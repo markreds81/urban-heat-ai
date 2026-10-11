@@ -3,7 +3,7 @@
 Python 3.11+, FastAPI, Pydantic and Psycopg 3 (async). Reads only the
 operational meteorological tables of the `uhai` schema
 (`meteo_source → meteo_network → meteo_station → meteo_observation`, see
-`database/init/01-schema.sql`); it never reads `staging.*`, never writes, and
+`database/init/`); it never reads `staging.*`, never writes, and
 never converts units. It exposes read endpoints for stations and their
 observations, temporal availability, and a GeoJSON point layer for the
 frontend map. No AI/model code lives here (see "AI module boundary" below).
@@ -394,7 +394,7 @@ UHAI_TEST_DB=1 .venv/bin/python -m unittest discover -s backend/tests -t backend
   points at a closed local port instead of a real server).
 - The other tests are gated by `UHAI_TEST_DB=1`. `tests/helpers.py` creates a
   uniquely named disposable database, applies the canonical
-  `database/init/01-schema.sql` with `psql` (a local client, or the one in the
+  `database/init/*.sql` files with `psql` (a local client, or the one in the
   Compose `db` container), seeds a small synthetic fixture and drops the
   database afterwards. It requires `CREATE DATABASE` permission on the local
   development role. It never touches or asserts against real data.
@@ -403,10 +403,10 @@ The synthetic fixture has two sources, two networks, and three stations -
 two of them sharing the code `S1` in different networks, one without
 elevation - with `AIR_TEMP`/`REL_HUMIDITY` rows at shared and separate
 instants, one `registered_at`, 15-minute `PRECIPITATION` sums (a valid zero
-included) and a `WIND_DIRECTION` value; the catalog is installed with
-`staging.ensure_meteo_catalog()`. Coverage (`test_meteo_api.py`,
+included) and a `WIND_DIRECTION` value; variables and contexts come from
+`database/init/03-data.sql`. Coverage (`test_meteo_api.py`,
 `test_meteo_availability.py`, `test_review_fixes.py`): the catalog-driven
-variable list (and an empty catalog); contexts on observations and layer
+variable list (the fixed catalog of a fresh database); contexts on observations and layer
 features; valid zeros; empty series; station/network/source joins and filters; same code in different
 networks; `null` elevation and `registered_at`; `32.2` returned as `32.2 °C`
 unchanged; per-variable filtering in the layer, history, `/availability`,

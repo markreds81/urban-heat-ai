@@ -13,15 +13,15 @@ Python 3.11+; the single dependency is Psycopg 3. From the repository root:
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -r scripts/requirements.txt
-# The database must match database/init/01-schema.sql; see database/README.md.
+# The database must match database/init/*.sql; see database/README.md.
 .venv/bin/python scripts/import_meteohub.py --validate-only /path/to/export.json
 .venv/bin/python scripts/import_meteohub.py /path/to/export.json
 # Multiple files or shell-expanded paths are accepted:
 .venv/bin/python scripts/import_meteohub.py /path/to/exports/*.json
 ```
 
-A fresh Compose data volume runs database/init/01-schema.sql automatically,
-without loading data. During modeling, no migration history is maintained.
+A fresh Compose data volume runs the database/init/*.sql files automatically,
+loading only the fixed providers/networks/variables/contexts. During modeling, no migration history is maintained.
 Do not rerun initialization against an existing database or delete its volume.
 
 Connection defaults match the development Compose service. Override with
@@ -174,7 +174,7 @@ provider station code. Staging temperatures remain in their original Kelvin unit
 
 ## Long-model transition (one-off, 2026-10-10)
 
-`transition_meteo_long.py` converted the existing development database from
+`transition_meteo_long.py` (removed on 2026-10-11; see Git history) converted the existing development database from
 the wide `uhai.meteo_observation` (`temperature`/`humidity` columns) to the
 long model, replaying the staging imports in one guarded transaction. It
 rolls back unless `--commit` (with `--backup-file`) is given and every check

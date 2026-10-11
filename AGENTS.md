@@ -101,9 +101,11 @@ anything, and keep it up to date when the project's rules change.
   parameters; every query filters the variable first. Each observation
   exposes its context. BUFR context/`reliable` parameters are not API
   parameters. See backend/README.md.
-- During schema modeling, keep one canonical, data-free initialization file:
-  `database/init/01-schema.sql`, including import function definitions. Compose
-  mounts only this file. Do not maintain migrations until the model stabilizes.
+- During schema modeling, keep the canonical initialization in
+  `database/init/`: `01-schema.sql` (tables, sequences, indexes),
+  `02-functions.sql` (functions, triggers, views, procedures) and
+  `03-data.sql` (fixed source/network/variable/context rows as plain
+  `INSERT INTO`, no populating functions). Compose mounts the directory. Do not maintain migrations until the model stabilizes.
   Legacy SQL under backend/tests/fixtures/legacy_sql is test-only reference material,
   not a supported upgrade path.
 
@@ -179,8 +181,8 @@ anything, and keep it up to date when the project's rules change.
 - `uhai.meteo_variable` (code, display_name, unit, description, valid_min/max,
   is_circular) and `uhai.meteo_context` (processing, period_seconds ending at
   observed_at, level_type, level_height in metres) are populated only by
-  `staging.ensure_meteo_catalog()` from reviewed definitions in the init;
-  it refuses to relabel stored entries. Init seeds no data.
+  `database/init/03-data.sql`; imports look them up by code and never
+  create or relabel them. Init seeds no stations or observations.
 - Supported mappings (details and suspended fields in database/README.md):
   SIR B12101/B13003 at 2 m, B10004 at surface (Pa/100), B11001/B11002 at 10 m,
   B13011 [1,0,900] (15-min sum, kg m-2 = mm); AirQino2 temperature/humidity
@@ -196,7 +198,7 @@ anything, and keep it up to date when the project's rules change.
 - `staging.import_airqino` (aggregated AirQino) is decommissioned and
   dropped; never reimport `staging.meteo_airqino`.
 - The development database was rebuilt from staging on 2026-10-10 with
-  `scripts/transition_meteo_long.py` (backup in ignored `data/backups/`):
+  `scripts/transition_meteo_long.py` (removed on 2026-10-11, in Git history; backup in ignored `data/backups/`):
   3,005,695 observations; all wide temperature/humidity values reproduced
   except 4 at two SMART270 instants where source rows disagree. Do not rerun
   promotions unless the user explicitly requests it.
@@ -260,9 +262,10 @@ station `source` and `network` text columns no longer exist. All catalog PKs
 are int4 with explicit owned sequences. Foreign keys prevent deleting referenced
 providers/networks. SIR staging fields remain unchanged.
 
-Fresh initialization seeds no application data, including catalogs. The
-imports create their provider/network (MH/SIR, ITIS/ITIS, CNR/AQ) and the
-variable/context catalog by code, never by hardcoded numeric PKs.
+Fresh initialization seeds only the fixed providers/networks (MH/SIR, SKYTEL/STA,
+ITIS/ITIS, CNR/AQ) and the variable/context catalog (`03-data.sql`). The
+imports resolve them by code, never by hardcoded numeric PKs, and fail if
+they are missing.
 Unexpected database failures abort the transaction.
 
 A network's provider represents the current supplier. Changing it must not

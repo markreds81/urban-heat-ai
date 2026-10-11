@@ -13,7 +13,7 @@ services:
       - "127.0.0.1:${UHAI_DB_PORT:-5432}:5432"
     volumes:
       - postgis_data:/var/lib/postgresql
-      - ./database/init/01-schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./database/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U uhai -d uhai"]
       interval: 5s

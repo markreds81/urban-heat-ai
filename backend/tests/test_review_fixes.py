@@ -57,22 +57,23 @@ class NumericValidationTests(unittest.TestCase):
 
 @unittest.skipUnless(os.getenv('UHAI_TEST_DB'), 'set UHAI_TEST_DB=1 for a disposable PostgreSQL test database')
 class ReadyCurrentSchemaTests(unittest.TestCase):
-    """A freshly initialized database (01-schema.sql, no data at all) is ready."""
+    """A freshly initialized database (database/init: fixed catalogs, no
+    stations or observations) is ready."""
 
     def test_ready_on_empty_current_schema(self):
         with DisposableDatabase(seed=False) as db, TestClient(create_app(db.settings())) as client:
             self.assertEqual(client.get('/ready').json(), {'status': 'ready'})
-            # Fresh initialization seeds no catalog: an empty list, and any
-            # variable code is unknown (422), never a 500.
-            self.assertEqual(client.get('/api/v1/meteo/variables').json(), {'variables': []})
+            # Initialization loads the fixed variable catalog (03-data.sql); a
+            # code outside it is unknown (422), never a 500.
+            codes = [v['code'] for v in client.get('/api/v1/meteo/variables').json()['variables']]
+            self.assertEqual(codes, ['AIR_TEMP', 'REL_HUMIDITY', 'ATM_PRESSURE', 'WIND_SPEED',
+                                     'WIND_DIRECTION', 'PRECIPITATION'])
             response = client.get('/api/v1/meteo/layers/observations', params=dict(
-                variable='REL_HUMIDITY', at='2026-08-01T00:10:00+00:00', max_age_seconds=600))
+                variable='NOT_A_VARIABLE', at='2026-08-01T00:10:00+00:00', max_age_seconds=600))
             self.assertEqual(response.status_code, 422)
 
     def test_catalog_without_observations_gives_empty_results(self):
         with DisposableDatabase(seed=False) as db:
-            with db.connect() as conn:
-                conn.execute('SELECT staging.ensure_meteo_catalog()')
             with TestClient(create_app(db.settings())) as client:
                 response = client.get('/api/v1/meteo/layers/observations', params=dict(
                     variable='REL_HUMIDITY', at='2026-08-01T00:10:00+00:00', max_age_seconds=600))

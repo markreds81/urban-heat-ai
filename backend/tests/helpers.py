@@ -1,8 +1,8 @@
 """Disposable PostgreSQL database with synthetic meteo fixtures for API tests.
 
 A uniquely named database is created and dropped by each test class, and
-initialized with the canonical ``database/init/01-schema.sql`` (the same file
-Compose mounts), applied through ``psql`` because it contains psql
+initialized with the canonical ``database/init/*.sql`` files in name order (the
+same files Compose mounts), applied through ``psql`` because they contain psql
 meta-commands. Requires CREATE DATABASE permission on the local development
 role and is only used when UHAI_TEST_DB=1 (see tests using it). Never touches
 the real ``uhai`` data: only synthetic rows are inserted.
@@ -22,7 +22,7 @@ from psycopg import sql
 from app.config import Settings
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-SCHEMA_SQL = REPO_ROOT / 'database' / 'init' / '01-schema.sql'
+INIT_SQL_FILES = sorted((REPO_ROOT / 'database' / 'init').glob('*.sql'))
 LEGACY_SQL_DIR = Path(__file__).parent / 'fixtures' / 'legacy_sql'
 
 ADMIN_OPTIONS = dict(
@@ -39,9 +39,9 @@ def ts(text: str) -> datetime:
 
 
 def apply_schema(dbname: str) -> None:
-    """Run 01-schema.sql with psql: a local client if available, otherwise
-    the one inside the Compose `db` container (same as scripts/tests)."""
-    script = SCHEMA_SQL.read_text()
+    """Run the database/init files with psql: a local client if available,
+    otherwise the one inside the Compose `db` container (same as scripts/tests)."""
+    script = '\n'.join(path.read_text() for path in INIT_SQL_FILES)
     if shutil.which('psql'):
         command = ['psql', '-X', '-q', '-v', 'ON_ERROR_STOP=1', '-h', ADMIN_OPTIONS['host'],
                    '-p', str(ADMIN_OPTIONS['port']), '-U', ADMIN_OPTIONS['user'], '-d', dbname]
@@ -55,7 +55,7 @@ def apply_schema(dbname: str) -> None:
 
 class DisposableDatabase:
     """
-    ``schema``: whether to apply the current 01-schema.sql (``False`` gives
+    ``schema``: whether to apply the current database/init files (``False`` gives
     an empty database, e.g. for applying legacy fixtures by hand).
 
     ``seed``: whether to insert the synthetic fixture below.
@@ -138,8 +138,7 @@ class DisposableDatabase:
                 if value is not None:
                     measurement(station_id, code, 'INSTANT_2M', observed_at, value, registered_at)
 
-        # The same reviewed catalog the imports install (no hardcoded pkids).
-        conn.execute('SELECT staging.ensure_meteo_catalog()')
+        # Variables and contexts come from database/init/03-data.sql (no hardcoded pkids).
 
         ids = self.ids
         ids['source_a'] = source('SRCA', 'Source A')

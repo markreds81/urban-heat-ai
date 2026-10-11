@@ -466,11 +466,12 @@ station `source` and `network` text columns no longer exist. All catalog PKs
 are int4 with explicit owned sequences. Foreign keys prevent deleting referenced
 providers/networks. SIR staging fields remain unchanged.
 
-Fresh initialization seeds no application data, including catalogs. The
-import functions (`staging.import_sir`, `staging.import_itis`,
-`staging.import_airqino2`) create their provider/network entries and the
-reviewed variable/context catalog on demand, by code - never by hardcoded
-PKs. The former aggregated AirQino import (`staging.import_airqino`) is
+Fresh initialization (`database/init/01-schema.sql` tables,
+`02-functions.sql` functions, `03-data.sql` fixed data) seeds only the
+providers, networks, variables and contexts, as plain `INSERT INTO`
+statements. The import functions (`staging.import_sir`, `staging.import_itis`,
+`staging.import_airqino2`) look them up by code - never by hardcoded PKs - and
+fail if one is missing. The former aggregated AirQino import (`staging.import_airqino`) is
 decommissioned; its raw table is kept only as original data.
 
 A network's provider represents the current supplier. Changing it must not
