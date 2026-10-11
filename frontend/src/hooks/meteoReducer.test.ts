@@ -5,12 +5,17 @@ import {
   canLoadLayer,
   hasDisplayedLayer,
   hasUnappliedChanges,
+  DEFAULT_RADIUS_KM,
   initialMeteoState,
+  isScopeUsable,
   isStationLoaded,
+  layerScopeFromResponse,
   meteoReducer,
+  parseRadiusKm,
   pickInitialVariableCode,
   resolveScope,
   scopesMatch,
+  toGeoScope,
   type AppliedLayerQuery,
   type EffectiveScope,
   type MeteoState,
@@ -26,7 +31,7 @@ const VARIABLES: VariableOut[] = [
 function availability(lastObservedAt: string | null = '2026-08-07T23:55:00Z'): AvailabilityOut {
   return {
     variable: { code: 'AIR_TEMP', display_name: 'Air temperature', unit: '°C', description: null, is_circular: false },
-    filters: { station: null, network: null, source: null, bbox: null },
+    filters: { station: null, network: null, source: null, spatial_mode: 'none', bbox: null, circle: null },
     count: lastObservedAt === null ? 0 : 10,
     first_observed_at: lastObservedAt === null ? null : '2026-08-01T00:00:00Z',
     last_observed_at: lastObservedAt,
@@ -188,6 +193,12 @@ describe('selectors', () => {
     expect(canLoadLayer(badInstant, NETWORK_SCOPE)).toBe(false)
   })
 
+  it('canLoadLayer is blocked while the radius is invalid', () => {
+    const state = readyState()
+    expect(canLoadLayer(state, { kind: 'radius', radiusKm: 30 })).toBe(true)
+    expect(canLoadLayer(state, { kind: 'radius-invalid', message: 'x' })).toBe(false)
+  })
+
   it('canLoadLayer is blocked while the scope is "aoi" but no AOI is currently drawn', () => {
     const state = readyState()
     expect(canLoadLayer(state, NETWORK_SCOPE)).toBe(true)
@@ -198,16 +209,68 @@ describe('selectors', () => {
 
 describe('resolveScope', () => {
   it('is "network" regardless of any AOI when mode is "network"', () => {
-    expect(resolveScope('network', null)).toEqual({ kind: 'network' })
-    expect(resolveScope('network', [11, 43, 12, 44])).toEqual({ kind: 'network' })
+    expect(resolveScope('network', null, '30')).toEqual({ kind: 'network' })
+    expect(resolveScope('network', [11, 43, 12, 44], '30')).toEqual({ kind: 'network' })
   })
 
   it('is "aoi" with the bounding box when mode is "aoi" and an AOI exists', () => {
-    expect(resolveScope('aoi', [11, 43, 12, 44])).toEqual({ kind: 'aoi', bbox: [11, 43, 12, 44] })
+    expect(resolveScope('aoi', [11, 43, 12, 44], '30')).toEqual({ kind: 'aoi', bbox: [11, 43, 12, 44] })
   })
 
   it('is "aoi-missing" when mode is "aoi" but there is no AOI', () => {
-    expect(resolveScope('aoi', null)).toEqual({ kind: 'aoi-missing' })
+    expect(resolveScope('aoi', null, '30')).toEqual({ kind: 'aoi-missing' })
+  })
+
+  it('is "radius" with the parsed radius, whether or not an AOI exists', () => {
+    expect(resolveScope('radius', null, '12.5')).toEqual({ kind: 'radius', radiusKm: 12.5 })
+    expect(resolveScope('radius', [11, 43, 12, 44], ' 30 ')).toEqual({ kind: 'radius', radiusKm: 30 })
+  })
+
+  it('is "radius-invalid" with a message when the radius is unusable', () => {
+    expect(resolveScope('radius', null, '0')).toEqual({ kind: 'radius-invalid', message: 'The radius must be greater than 0 km.' })
+  })
+})
+
+describe('parseRadiusKm', () => {
+  it('accepts positive numbers, decimals included, up to the backend limit', () => {
+    expect(parseRadiusKm('30')).toEqual({ ok: true, radiusKm: 30 })
+    expect(parseRadiusKm('0.25')).toEqual({ ok: true, radiusKm: 0.25 })
+    expect(parseRadiusKm('1000')).toEqual({ ok: true, radiusKm: 1000 })
+  })
+
+  it.each(['', '   ', '0', '-5', 'NaN', 'Infinity', '-Infinity', 'abc', '1000.01'])('rejects %j', (input) => {
+    expect(parseRadiusKm(input).ok).toBe(false)
+  })
+
+  it('defaults the input to 30 km', () => {
+    expect(initialMeteoState.radiusKmInput).toBe('30')
+    expect(DEFAULT_RADIUS_KM).toBe(30)
+  })
+})
+
+describe('scope parameters', () => {
+  it('sends at most one geographic filter, never a leftover one', () => {
+    expect(toGeoScope({ kind: 'network' })).toBeUndefined()
+    expect(toGeoScope({ kind: 'aoi', bbox: [11, 43, 12, 44] })).toEqual({ kind: 'bbox', bbox: [11, 43, 12, 44] })
+    expect(toGeoScope({ kind: 'radius', radiusKm: 10 })).toEqual({ kind: 'radius', radiusKm: 10 })
+  })
+
+  it('treats a missing AOI and an invalid radius as unusable', () => {
+    expect(isScopeUsable({ kind: 'aoi-missing' })).toBe(false)
+    expect(isScopeUsable({ kind: 'radius-invalid', message: 'x' })).toBe(false)
+    expect(isScopeUsable({ kind: 'radius', radiusKm: 1 })).toBe(true)
+  })
+
+  it('describes the applied scope from the backend echo', () => {
+    const none = { network: null, source: null, spatial_mode: 'none' as const, bbox: null, circle: null }
+    expect(layerScopeFromResponse(none)).toEqual({ kind: 'network' })
+    expect(layerScopeFromResponse({ ...none, spatial_mode: 'bbox', bbox: [11, 43, 12, 44] })).toEqual({
+      kind: 'aoi', bbox: [11, 43, 12, 44],
+    })
+    expect(layerScopeFromResponse({
+      ...none, spatial_mode: 'circle',
+      circle: { center: [11.88068, 43.46276], radius_km: 30, crs: 'EPSG:4326' },
+    })).toEqual({ kind: 'radius', radiusKm: 30, center: [11.88068, 43.46276] })
   })
 })
 
@@ -231,6 +294,15 @@ describe('scopesMatch', () => {
 
   it('never matches "aoi-missing" (the AOI that was applied is gone)', () => {
     expect(scopesMatch({ kind: 'aoi', bbox: [11, 43, 12, 44] }, { kind: 'aoi-missing' })).toBe(false)
+  })
+
+  it('matches "radius" scopes only with the same radius', () => {
+    const applied = { kind: 'radius' as const, radiusKm: 30, center: [11.88068, 43.46276] as [number, number] }
+    expect(scopesMatch(applied, { kind: 'radius', radiusKm: 30 })).toBe(true)
+    expect(scopesMatch(applied, { kind: 'radius', radiusKm: 10 })).toBe(false)
+    expect(scopesMatch(applied, { kind: 'radius-invalid', message: 'x' })).toBe(false)
+    expect(scopesMatch(applied, { kind: 'network' })).toBe(false)
+    expect(scopesMatch({ kind: 'network' }, { kind: 'radius', radiusKm: 30 })).toBe(false)
   })
 })
 

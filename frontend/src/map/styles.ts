@@ -23,6 +23,12 @@ export const AOI_SELECTED_STYLE = new Style({
   }),
 })
 
+/** Discreet outline of the applied "Around Arezzo" radius: no fill, so it
+ * never hides the stations or competes with the AOI. */
+export const RADIUS_OUTLINE_STYLE = new Style({
+  stroke: new Stroke({ color: 'rgba(55, 65, 81, 0.85)', width: 1.5, lineDash: [8, 6] }),
+})
+
 /** Style used while the polygon is being digitised. */
 export const AOI_DRAW_STYLE = new Style({
   fill: new Fill({ color: 'rgba(226, 96, 60, 0.12)' }),

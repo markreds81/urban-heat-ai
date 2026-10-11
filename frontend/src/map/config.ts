@@ -15,6 +15,16 @@ export const GEOGRAPHIC_PROJECTION = 'EPSG:4326'
 /** Initial view centre, in EPSG:4326 (lon, lat): central Italy. */
 export const INITIAL_CENTER_LON_LAT: [number, number] = [12.5, 42.5]
 
+/**
+ * Conventional centre of the "Around Arezzo" scope, [longitude, latitude] in
+ * EPSG:4326 - agreed with the maintainer, never the view centre, the browser
+ * position or a municipality centroid. Mirrors backend/app/geo.py's
+ * `AREZZO_CENTER_LON_LAT`, which is authoritative: the applied outline is
+ * drawn from the centre echoed in the layer response, this copy is only
+ * shown to describe the filter before loading.
+ */
+export const AREZZO_CENTER_LON_LAT: [number, number] = [11.88068, 43.46276]
+
 /** Initial zoom level, framing most of the Italian peninsula. */
 export const INITIAL_ZOOM = 6
 

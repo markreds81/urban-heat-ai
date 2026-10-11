@@ -154,9 +154,19 @@ describe('fetchLayerObservations: request construction', () => {
 
     await fetchLayerObservations({
       variableCode: 'AIR_TEMP', at: '2026-08-07T23:55:00Z', maxAgeSeconds: 3600,
-      scope: { bbox: [11, 43, 12, 44] },
+      scope: { kind: 'bbox', bbox: [11, 43, 12, 44] },
     })
-    expect(new URL(fetchMock.mock.calls[1]![0] as URL).searchParams.get('bbox')).toBe('11,43,12,44')
+    const boxed = new URL(fetchMock.mock.calls[1]![0] as URL).searchParams
+    expect(boxed.get('bbox')).toBe('11,43,12,44')
+    expect(boxed.has('radius_km')).toBe(false)
+
+    await fetchLayerObservations({
+      variableCode: 'AIR_TEMP', at: '2026-08-07T23:55:00Z', maxAgeSeconds: 3600,
+      scope: { kind: 'radius', radiusKm: 12.5 },
+    })
+    const circle = new URL(fetchMock.mock.calls[2]![0] as URL).searchParams
+    expect(circle.get('radius_km')).toBe('12.5')
+    expect(circle.has('bbox')).toBe(false)
   })
 })
 
@@ -167,7 +177,7 @@ describe('fetchAvailability: request construction', () => {
     )
     vi.stubGlobal('fetch', fetchMock)
 
-    await fetchAvailability('REL_HUMIDITY', { scope: { bbox: [11, 43, 12, 44] } })
+    await fetchAvailability('REL_HUMIDITY', { scope: { kind: 'bbox', bbox: [11, 43, 12, 44] } })
     const params = new URL(fetchMock.mock.calls[0]![0] as URL).searchParams
     expect(params.get('variable')).toBe('REL_HUMIDITY')
     expect(params.get('bbox')).toBe('11,43,12,44')
@@ -183,7 +193,7 @@ describe('fetchAvailabilityBuckets: request construction', () => {
 
     await fetchAvailabilityBuckets({
       variableCode: 'AIR_TEMP', granularity: 'day', start: '2026-08-01T00:00:00Z', end: '2026-08-08T00:00:00Z',
-      scope: { bbox: [11, 43, 12, 44] },
+      scope: { kind: 'bbox', bbox: [11, 43, 12, 44] },
     })
 
     const params = new URL(fetchMock.mock.calls[0]![0] as URL).searchParams
@@ -210,6 +220,22 @@ describe('fetchInstantAvailability: request construction', () => {
     const params = new URL(fetchMock.mock.calls[0]![0] as URL).searchParams
     expect(params.get('at')).toBe('2026-08-07T23:55:00Z')
     expect(params.get('max_age_seconds')).toBe('900')
+    expect(params.has('bbox')).toBe(false)
+    expect(params.has('radius_km')).toBe(false)
+  })
+
+  it('sends radius_km alone for an "Around Arezzo" scope', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ variable: {}, at: '', max_age_seconds: 0, scope: {}, exact_station_count: 0, window_station_count: 0 }), { status: 200 }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    await fetchInstantAvailability({
+      variableCode: 'AIR_TEMP', at: '2026-08-07T23:55:00Z', maxAgeSeconds: 900, scope: { kind: 'radius', radiusKm: 30 },
+    })
+
+    const params = new URL(fetchMock.mock.calls[0]![0] as URL).searchParams
+    expect(params.get('radius_km')).toBe('30')
     expect(params.has('bbox')).toBe(false)
   })
 })

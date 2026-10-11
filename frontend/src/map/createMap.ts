@@ -15,7 +15,7 @@ import {
   MIN_ZOOM,
 } from './config'
 import { MUNICIPALITY_STYLE } from './municipalities'
-import { AOI_DRAW_STYLE, AOI_STYLE } from './styles'
+import { AOI_DRAW_STYLE, AOI_STYLE, RADIUS_OUTLINE_STYLE } from './styles'
 
 /**
  * Everything the React layer needs to drive the OpenLayers map.
@@ -39,6 +39,10 @@ export interface MapContext {
   meteoLayer: VectorLayer
   municipalitySource: VectorSource
   municipalityLayer: VectorLayer
+  /** Outline of the applied "Around Arezzo" radius (map/radiusLayer.ts):
+   * display only - never hit-tested by map/mapSelection.ts, never edited. */
+  radiusSource: VectorSource
+  radiusLayer: VectorLayer
 }
 
 /** Creates the OpenLayers map and its interactions on the given container. */
@@ -66,9 +70,16 @@ export function createMap(target: HTMLElement): MapContext {
   const municipalitySource = new VectorSource({ wrapX: false })
   const municipalityLayer = new VectorLayer({ source: municipalitySource, style: MUNICIPALITY_STYLE, visible: false })
 
+  const radiusSource = new VectorSource({ wrapX: false })
+  const radiusLayer = new VectorLayer({
+    source: radiusSource,
+    style: RADIUS_OUTLINE_STYLE,
+    properties: { title: 'Around Arezzo radius' },
+  })
+
   const map = new Map({
     target,
-    layers: [baseLayer, municipalityLayer, aoiLayer, meteoLayer],
+    layers: [baseLayer, municipalityLayer, aoiLayer, radiusLayer, meteoLayer],
     view: new View({
       projection: MAP_PROJECTION,
       center: fromLonLat(INITIAL_CENTER_LON_LAT, MAP_PROJECTION),
@@ -86,7 +97,10 @@ export function createMap(target: HTMLElement): MapContext {
   draw.setActive(false)
   map.addInteraction(draw)
 
-  return { map, baseLayer, aoiSource, aoiLayer, draw, meteoSource, meteoLayer, municipalitySource, municipalityLayer }
+  return {
+    map, baseLayer, aoiSource, aoiLayer, draw, meteoSource, meteoLayer, municipalitySource, municipalityLayer,
+    radiusSource, radiusLayer,
+  }
 }
 
 /** Releases the map resources; call it when the container unmounts. */

@@ -4,16 +4,13 @@ import type { AvailabilityCalendarController } from '../../hooks/useAvailability
 import type { EffectiveScope } from '../../hooks/meteoReducer'
 import type { TimeBucketOut } from '../../types/meteo'
 import { formatDurationSeconds, formatUtc, formatUtcDateKey, formatUtcMonth, formatUtcTime, utcDateKey, utcDaysInMonth } from '../../utils/utcTime'
+import { unusableScopeMessage } from '../../utils/scopeDisplay'
 import { colorForValue, computeValueRange, colorForNormalizedValue } from '../../utils/valueScale'
 
 interface DataAvailabilitySectionProps {
   controller: AvailabilityCalendarController
   scope: EffectiveScope
 }
-
-const AOI_MISSING_MESSAGE =
-  'No Area of Interest is currently defined for the "Area of interest" scope - draw one, or switch to ' +
-  '"Entire network", to see data availability.'
 
 function bucketLabel(bucket: TimeBucketOut, timeLabel: string): string {
   const stations = `${bucket.station_count} station${bucket.station_count === 1 ? '' : 's'}`
@@ -74,7 +71,7 @@ function MonthCalendar({ controller, scope }: DataAvailabilitySectionProps) {
       {dailyStatus === 'error' && <p className="status status--error">{dailyError}</p>}
       {dailyStatus === 'idle' && (
         <p className="hint">
-          {scope.kind === 'aoi-missing' ? AOI_MISSING_MESSAGE : 'Select a variable to see data availability.'}
+          {unusableScopeMessage(scope) ?? 'Select a variable to see data availability.'}
         </p>
       )}
 
@@ -126,7 +123,7 @@ function HourGrid({ controller, scope }: DataAvailabilitySectionProps) {
       {hourlyStatus === 'error' && <p className="status status--error">{hourlyError}</p>}
       {hourlyStatus === 'idle' && (
         <p className="hint">
-          {scope.kind === 'aoi-missing' ? AOI_MISSING_MESSAGE : 'Select a variable to see data availability.'}
+          {unusableScopeMessage(scope) ?? 'Select a variable to see data availability.'}
         </p>
       )}
       {hourlyStatus === 'loaded' && (
@@ -177,9 +174,8 @@ function InstantSummary({ controller, scope }: DataAvailabilitySectionProps) {
   if (instantStatus === 'idle') {
     return (
       <p className="hint">
-        {scope.kind === 'aoi-missing'
-          ? AOI_MISSING_MESSAGE
-          : 'Select a variable, and set a reference instant and tolerance, to compare exact vs. within-tolerance stations.'}
+        {unusableScopeMessage(scope) ??
+          'Select a variable, and set a reference instant and tolerance, to compare exact vs. within-tolerance stations.'}
       </p>
     )
   }

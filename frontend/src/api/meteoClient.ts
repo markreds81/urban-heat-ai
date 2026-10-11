@@ -25,9 +25,21 @@ import type {
 /** [minLon, minLat, maxLon, maxLat] in EPSG:4326 - see backend/app/geo.py. */
 export type BoundingBox = [number, number, number, number]
 
-function appendBboxParam(params: URLSearchParams, bbox: BoundingBox | undefined): void {
-  if (bbox) {
-    params.set('bbox', bbox.join(','))
+/**
+ * At most one geographic filter per request - see backend/app/geo.py. The
+ * backend rejects `bbox` and `radius_km` together, so this type cannot
+ * express both. Omit the scope for the entire network.
+ */
+export type GeoScope =
+  | { kind: 'bbox'; bbox: BoundingBox }
+  /** Kilometres from the conventional centre of Arezzo (fixed by the backend). */
+  | { kind: 'radius'; radiusKm: number }
+
+function appendScopeParams(params: URLSearchParams, scope: GeoScope | undefined): void {
+  if (scope?.kind === 'bbox') {
+    params.set('bbox', scope.bbox.join(','))
+  } else if (scope?.kind === 'radius') {
+    params.set('radius_km', String(scope.radiusKm))
   }
 }
 
@@ -41,6 +53,13 @@ const BASE_URL = import.meta.env.VITE_UHAI_API_BASE_URL ?? DEFAULT_BASE_URL
  * it here avoids a pointless round trip. Keep the two in sync.
  */
 export const MAX_AGE_SECONDS_LIMIT = 100 * 365 * 24 * 3600
+
+/**
+ * Mirrors backend/app/geo.py's `MAX_RADIUS_KM`: the "Around Arezzo" filter
+ * is for one city's surroundings, and 1000 km already covers all of Italy.
+ * Keep the two in sync.
+ */
+export const MAX_RADIUS_KM = 1000
 
 export type ApiError =
   | { kind: 'network'; message: string }
@@ -181,17 +200,13 @@ export function fetchVariables(options: RequestOptions = {}): Promise<ApiResult<
   return request<VariablesOut>('/api/v1/meteo/variables', undefined, options)
 }
 
-export interface GeoScope {
-  bbox?: BoundingBox
-}
-
 /** `variableCode` is a code from `/variables` (e.g. `AIR_TEMP`). */
 export function fetchAvailability(
   variableCode: string,
   options: RequestOptions & { scope?: GeoScope } = {},
 ): Promise<ApiResult<AvailabilityOut>> {
   const params = new URLSearchParams({ variable: variableCode })
-  appendBboxParam(params, options.scope?.bbox)
+  appendScopeParams(params, options.scope)
   return request<AvailabilityOut>('/api/v1/meteo/availability', params, options)
 }
 
@@ -211,7 +226,7 @@ export function fetchLayerObservations(
   params.set('variable', query.variableCode)
   params.set('at', query.at)
   params.set('max_age_seconds', String(query.maxAgeSeconds))
-  appendBboxParam(params, query.scope?.bbox)
+  appendScopeParams(params, query.scope)
   return request<LayerFeatureCollection>('/api/v1/meteo/layers/observations', params, options)
 }
 
@@ -233,7 +248,7 @@ export function fetchAvailabilityBuckets(
   params.set('granularity', query.granularity)
   params.set('start', query.start)
   params.set('end', query.end)
-  appendBboxParam(params, query.scope?.bbox)
+  appendScopeParams(params, query.scope)
   return request<AvailabilityBucketsOut>('/api/v1/meteo/availability/buckets', params, options)
 }
 
@@ -253,7 +268,7 @@ export function fetchInstantAvailability(
   params.set('variable', query.variableCode)
   params.set('at', query.at)
   params.set('max_age_seconds', String(query.maxAgeSeconds))
-  appendBboxParam(params, query.scope?.bbox)
+  appendScopeParams(params, query.scope)
   return request<InstantAvailabilityOut>('/api/v1/meteo/availability/instant', params, options)
 }
 

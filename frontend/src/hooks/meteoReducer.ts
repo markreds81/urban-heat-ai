@@ -7,40 +7,119 @@
  * after a reload") are unit-testable without rendering anything (see
  * hooks/meteoReducer.test.ts).
  */
-import { MAX_AGE_SECONDS_LIMIT } from '../api/meteoClient'
-import type { BoundingBox4326 } from '../types/aoi'
-import type { AvailabilityOut, LayerFeature, VariableOut } from '../types/meteo'
+import { MAX_AGE_SECONDS_LIMIT, MAX_RADIUS_KM, type GeoScope } from '../api/meteoClient'
+import type { BoundingBox4326, LonLat } from '../types/aoi'
+import type { AvailabilityOut, AvailabilityScope, LayerFeature, VariableOut } from '../types/meteo'
 import { MAX_AGE_PRESETS, type MaxAgePresetKey } from '../utils/maxAgePresets'
 import { datetimeLocalToUtcIso, utcIsoToDatetimeLocal } from '../utils/utcTime'
 
 export type LoadStatus = 'idle' | 'loading' | 'loaded' | 'error'
 
 /** The user's choice of geographic scope - independent of whether an AOI
- * actually exists right now (see `resolveScope` below, which reconciles the
- * two): picking "Area of interest" is a preserved, deliberate choice, not
- * re-derived from whether an AOI happens to be present at any given render. */
-export type ScopeMode = 'network' | 'aoi'
+ * actually exists right now or the radius typed is valid (see `resolveScope`
+ * below, which reconciles them): picking "Area of interest" or "Around
+ * Arezzo" is a preserved, deliberate choice, not re-derived from whether an
+ * AOI happens to be present at any given render. Switching mode never
+ * discards the drawn AOI or the typed radius. */
+export type ScopeMode = 'network' | 'aoi' | 'radius'
 
-/** The scope actually usable right now. `'aoi-missing'` is `mode === 'aoi'`
- * with no AOI currently drawn - distinct from `'network'` so callers never
- * silently treat "no AOI to scope to" as "the whole network", which would
- * misrepresent what is about to be requested. */
-export type EffectiveScope =
+/** Initial "Around Arezzo" radius, in kilometres. */
+export const DEFAULT_RADIUS_KM = 30
+
+/** A usable scope: what a request can actually be sent for. `radius` is in
+ * kilometres from the conventional centre of Arezzo (fixed by the backend). */
+export type UsableScope =
   | { kind: 'network' }
   | { kind: 'aoi'; bbox: BoundingBox4326 }
+  | { kind: 'radius'; radiusKm: number }
+
+/** The scope actually usable right now, or why not. `'aoi-missing'` is
+ * `mode === 'aoi'` with no AOI currently drawn, `'radius-invalid'` is
+ * `mode === 'radius'` with an unusable radius - both distinct from
+ * `'network'` so callers never silently treat them as "the whole network",
+ * which would misrepresent what is about to be requested. */
+export type EffectiveScope =
+  | UsableScope
   | { kind: 'aoi-missing' }
+  | { kind: 'radius-invalid'; message: string }
 
-/** The scope of an already-applied request - always resolvable (never
- * `'aoi-missing'`: loading is blocked while the scope is unusable, see
+/** The scope of an already-applied request, as echoed by the backend -
+ * always resolvable (loading is blocked while the scope is unusable, see
  * `canLoadLayer`), so every applied query has an unambiguous scope to
- * compare future selections against. */
-export type LayerScope = { kind: 'network' } | { kind: 'aoi'; bbox: BoundingBox4326 }
+ * compare future selections against. `center` is the circle centre the
+ * backend reports ([lon, lat], EPSG:4326). */
+export type LayerScope =
+  | { kind: 'network' }
+  | { kind: 'aoi'; bbox: BoundingBox4326 }
+  | { kind: 'radius'; radiusKm: number; center: LonLat }
 
-export function resolveScope(mode: ScopeMode, aoiBoundingBox: BoundingBox4326 | null): EffectiveScope {
+export type RadiusParseResult = { ok: true; radiusKm: number } | { ok: false; message: string }
+
+/** Validates the "Radius (km)" input exactly as the backend does
+ * (backend/app/geo.py, `validate_radius_km`): positive, finite, at most
+ * `MAX_RADIUS_KM`; decimals allowed. */
+export function parseRadiusKm(input: string): RadiusParseResult {
+  const trimmed = input.trim()
+  if (trimmed === '') {
+    // Number('') is 0: never mistake an empty field for a value.
+    return { ok: false, message: 'Enter a radius in kilometres.' }
+  }
+  const radiusKm = Number(trimmed)
+  if (!Number.isFinite(radiusKm)) {
+    return { ok: false, message: 'The radius must be a finite number.' }
+  }
+  if (radiusKm <= 0) {
+    return { ok: false, message: 'The radius must be greater than 0 km.' }
+  }
+  if (radiusKm > MAX_RADIUS_KM) {
+    return { ok: false, message: `The radius must be at most ${MAX_RADIUS_KM} km.` }
+  }
+  return { ok: true, radiusKm }
+}
+
+export function resolveScope(
+  mode: ScopeMode,
+  aoiBoundingBox: BoundingBox4326 | null,
+  radiusKmInput: string,
+): EffectiveScope {
   if (mode === 'network') {
     return { kind: 'network' }
   }
+  if (mode === 'radius') {
+    const radius = parseRadiusKm(radiusKmInput)
+    return radius.ok ? { kind: 'radius', radiusKm: radius.radiusKm } : { kind: 'radius-invalid', message: radius.message }
+  }
   return aoiBoundingBox ? { kind: 'aoi', bbox: aoiBoundingBox } : { kind: 'aoi-missing' }
+}
+
+export function isScopeUsable(scope: EffectiveScope): scope is UsableScope {
+  return scope.kind !== 'aoi-missing' && scope.kind !== 'radius-invalid'
+}
+
+/** The request parameters of a usable scope: at most one geographic filter,
+ * never a leftover bbox in radius mode or vice versa. */
+export function toGeoScope(scope: UsableScope): GeoScope | undefined {
+  switch (scope.kind) {
+    case 'network':
+      return undefined
+    case 'aoi':
+      return { kind: 'bbox', bbox: scope.bbox }
+    case 'radius':
+      return { kind: 'radius', radiusKm: scope.radiusKm }
+  }
+}
+
+/** The applied scope, described from the backend's own echo - never from
+ * the selector state, which may have changed while the request was in
+ * flight. */
+export function layerScopeFromResponse(scope: AvailabilityScope): LayerScope {
+  if (scope.spatial_mode === 'bbox' && scope.bbox) {
+    return { kind: 'aoi', bbox: scope.bbox }
+  }
+  if (scope.spatial_mode === 'circle' && scope.circle) {
+    return { kind: 'radius', radiusKm: scope.circle.radius_km, center: scope.circle.center }
+  }
+  return { kind: 'network' }
 }
 
 function boundingBoxesEqual(a: BoundingBox4326, b: BoundingBox4326): boolean {
@@ -51,10 +130,18 @@ function boundingBoxesEqual(a: BoundingBox4326, b: BoundingBox4326): boolean {
  * (possibly not yet resolvable) - used to decide whether the applied layer
  * was loaded for a scope that no longer matches the current selection. */
 export function scopesMatch(applied: LayerScope, current: EffectiveScope): boolean {
-  if (current.kind === 'aoi-missing' || applied.kind !== current.kind) {
-    return false
+  switch (current.kind) {
+    case 'network':
+      return applied.kind === 'network'
+    case 'aoi':
+      return applied.kind === 'aoi' && boundingBoxesEqual(applied.bbox, current.bbox)
+    case 'radius':
+      return applied.kind === 'radius' && applied.radiusKm === current.radiusKm
+    default:
+      // 'aoi-missing' / 'radius-invalid': nothing currently reproduces the
+      // applied scope.
+      return false
   }
-  return applied.kind === 'network' || boundingBoxesEqual(applied.bbox, (current as { bbox: BoundingBox4326 }).bbox)
 }
 
 export interface AppliedLayerQuery {
@@ -110,6 +197,9 @@ export interface MeteoState {
    * because the AOI was deleted (that surfaces through `EffectiveScope`
    * turning `'aoi-missing'`, not through silently switching this back). */
   scopeMode: ScopeMode
+  /** "Radius (km)" input of the "Around Arezzo" scope, kept as typed (see
+   * `parseRadiusKm`) and preserved while another mode is selected. */
+  radiusKmInput: string
 
   layerStatus: LoadStatus
   layerError: string | null
@@ -141,6 +231,7 @@ export const initialMeteoState: MeteoState = {
   maxAgeSecondsInput: String(15 * 60),
   maxAgeInputMode: '15m',
   scopeMode: 'network',
+  radiusKmInput: String(DEFAULT_RADIUS_KM),
   layerStatus: 'idle',
   layerError: null,
   isStale: false,
@@ -161,6 +252,7 @@ export type MeteoAction =
   | { type: 'setMaxAgeSeconds'; value: string }
   | { type: 'selectMaxAgePreset'; key: MaxAgePresetKey }
   | { type: 'setScopeMode'; mode: ScopeMode }
+  | { type: 'setRadiusKm'; value: string }
   | { type: 'setLayerVisible'; visible: boolean }
   | { type: 'layerLoading' }
   | { type: 'layerLoaded'; features: LayerFeature[]; appliedQuery: AppliedLayerQuery }
@@ -264,6 +356,9 @@ export function meteoReducer(state: MeteoState, action: MeteoAction): MeteoState
     case 'setScopeMode':
       return { ...state, scopeMode: action.mode }
 
+    case 'setRadiusKm':
+      return { ...state, radiusKmInput: action.value }
+
     case 'setLayerVisible':
       return { ...state, isLayerVisible: action.visible }
 
@@ -304,11 +399,11 @@ export function isStationLoaded(features: LayerFeature[], pkid: number): boolean
 /** Whether the current in-preparation selection is complete and valid
  * enough to send a layer request. Mirrors backend validation bounds
  * (`max_age_seconds`) so obviously invalid input fails locally first.
- * `scope` must already be resolved (`'aoi-missing'` blocks loading - there
- * is nothing meaningful to send, and silently falling back to the whole
- * network would load something the user did not ask for). */
+ * `scope` must already be resolved (`'aoi-missing'`/`'radius-invalid'`
+ * block loading - there is nothing meaningful to send, and silently falling
+ * back to the whole network would load something the user did not ask for). */
 export function canLoadLayer(state: MeteoState, scope: EffectiveScope): boolean {
-  if (scope.kind === 'aoi-missing') {
+  if (!isScopeUsable(scope)) {
     return false
   }
   if (state.selectedVariableCode === null) {

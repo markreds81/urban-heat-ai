@@ -81,7 +81,8 @@ class AvailabilityTests(unittest.TestCase):
 
     def test_scope_filters_and_echo(self):
         body = self._buckets(bbox='10.9,42.9,11.1,43.1').json()
-        self.assertEqual(body['scope'], {'network': None, 'source': None, 'bbox': [10.9, 42.9, 11.1, 43.1]})
+        self.assertEqual(body['scope'], {'network': None, 'source': None, 'spatial_mode': 'bbox',
+                                         'bbox': [10.9, 42.9, 11.1, 43.1], 'circle': None})
         self.assertEqual((body['buckets'][0]['station_count'], body['buckets'][0]['observation_count']), (1, 3))
         beta = self._buckets(network='BETA', source='SRCB').json()
         self.assertEqual(beta['buckets'][0]['station_count'], 1)

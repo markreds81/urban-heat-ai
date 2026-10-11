@@ -12,7 +12,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from .common import GeoJSONFeatureCollection, PaginationMeta
 
@@ -102,13 +102,30 @@ class ObservationSeriesOut(BaseModel):
     observations: list[ObservationOut]
 
 
+class CircleScope(BaseModel):
+    """The "Around Arezzo" circular filter actually applied: stations whose
+    geodesic distance from ``center`` (WGS84 spheroid) is at most
+    ``radius_km``, border included. Not a road distance."""
+    center: tuple[float, float] = Field(
+        description='Conventional centre of Arezzo, [longitude, latitude] in EPSG:4326')
+    radius_km: float = Field(description='Radius in kilometres')
+    crs: Literal['EPSG:4326'] = 'EPSG:4326'
+
+
 class AvailabilityScope(BaseModel):
     """Geographic/station scope actually applied to a request - echoed back
     so a client can never mistake a stale scope selection for the one that
-    produced these particular numbers. ``source``/``network`` are codes."""
+    produced these particular numbers. ``source``/``network`` are codes.
+    ``spatial_mode`` says which geographic filter applied: ``none`` (entire
+    network), ``bbox`` (``bbox`` set) or ``circle`` (``circle`` set)."""
+    # A misspelt field must fail loudly, never be dropped from the echo.
+    model_config = ConfigDict(extra='forbid')
     network: Optional[str] = None
     source: Optional[str] = None
-    bbox: Optional[tuple[float, float, float, float]] = None
+    spatial_mode: Literal['none', 'bbox', 'circle'] = 'none'
+    bbox: Optional[tuple[float, float, float, float]] = Field(
+        None, description='[minLon, minLat, maxLon, maxLat] in EPSG:4326 when spatial_mode is bbox')
+    circle: Optional[CircleScope] = Field(None, description='Applied circle when spatial_mode is circle')
 
 
 class AvailabilityFilters(AvailabilityScope):

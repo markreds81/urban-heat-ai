@@ -69,7 +69,7 @@ backend/
 │   ├── db.py            # psycopg_pool.AsyncConnectionPool lifecycle, readiness check
 │   ├── dependencies.py  # FastAPI Depends() glue (connection, settings)
 │   ├── errors.py        # NotFoundError / ValidationError (no FastAPI import)
-│   ├── geo.py            # bbox parsing/validation
+│   ├── geo.py            # geographic scope: bbox / Around Arezzo radius, SQL predicates
 │   ├── pagination.py     # limit/offset clamping against configured caps
 │   ├── routers/           # HTTP only: query parsing, calls into services
 │   ├── schemas/           # Pydantic response models (GeoJSON + domain)
@@ -100,10 +100,10 @@ All under `/api/v1/meteo`, except health checks:
 | `GET /health` | Process liveness; never touches the database. |
 | `GET /ready` | Database reachability and `uhai` schema compatibility (tables *and* the columns this API queries). 503 on failure, no internal details in the body. |
 | `GET /api/v1/meteo/variables` | Operational variable catalog (`uhai.meteo_variable`): `code`, `display_name`, `unit`, `description`, `is_circular`. Empty until an import populates it. |
-| `GET /api/v1/meteo/stations` | Stations as a GeoJSON `FeatureCollection`, with source and network. Filters: `network`, `source`, `bbox`. Paginated. |
+| `GET /api/v1/meteo/stations` | Stations as a GeoJSON `FeatureCollection`, with source and network. Filters: `network`, `source`, `bbox` or `radius_km`. Paginated. |
 | `GET /api/v1/meteo/stations/{pkid}` | One station as a GeoJSON `Feature`. 404 if unknown. |
 | `GET /api/v1/meteo/stations/{pkid}/observations` | Paginated time series `[start, end)` of one variable at one station. |
-| `GET /api/v1/meteo/availability` | Count and first/last instant of a variable. Filters: `station`, `network`, `source`, `bbox`. |
+| `GET /api/v1/meteo/availability` | Count and first/last instant of a variable. Filters: `station`, `network`, `source`, `bbox` or `radius_km`. |
 | `GET /api/v1/meteo/availability/buckets` | Daily or hourly `[start, end)` distribution (distinct station count + observation count per bucket) of a variable. |
 | `GET /api/v1/meteo/availability/instant` | How many distinct stations have an observation exactly at `at`, and how many within `[at - max_age_seconds, at]` - same selection semantics as the layer, counted instead of returned. |
 | `GET /api/v1/meteo/layers/observations` | GeoJSON layer: at most one (latest, non-future) observation per station for one variable. |
@@ -209,12 +209,13 @@ Layer feature properties (`/layers/observations`):
 ```
 
 `meta` echoes the request actually applied:
-`{"variable": {"code", "display_name", "unit", "description", "is_circular"}, "at", "max_age_seconds", "scope": {"network", "source", "bbox"}}`.
+`{"variable": {"code", "display_name", "unit", "description", "is_circular"}, "at", "max_age_seconds", "scope": {"network", "source", "spatial_mode", "bbox", "circle"}}`
+(see "Geographic scope" below).
 
 ### Layer selection semantics (`/layers/observations`)
 
 Parameters: `variable`, `at`, `max_age_seconds`, and the optional scope
-filters `network`, `source`, `bbox`. For each station, the layer selects the
+filters `network`, `source`, and `bbox` or `radius_km`. For each station, the layer selects the
 single most recent observation of `variable` with
 `observed_at` in the closed interval `[at - max_age_seconds, at]`. It never
 returns a value with `observed_at > at` (no future values), and it never
@@ -250,7 +251,7 @@ without that variable are not returned. An empty range is a valid empty page.
 ### Availability (`/availability`)
 
 Parameters: `variable` and the optional filters `station`, `network`,
-`source`, `bbox`. Returns `{variable, filters, count, first_observed_at,
+`source`, and `bbox` or `radius_km`. Returns `{variable, filters, count, first_observed_at,
 last_observed_at}` over the observations of `variable`;
 both timestamps are `null` when `count` is `0`. The frontend uses
 `last_observed_at` to suggest an initial reference instant.
@@ -263,7 +264,7 @@ selected variable.
 
 **`/availability/buckets`** — `variable`, `granularity` (`day` or `hour`),
 `start`/`end` (both require a UTC offset), and the same optional scope
-filters as the layer (`network`, `source`, `bbox`). `end - start` must be an
+filters as the layer (`network`, `source`, `bbox` or `radius_km`). `end - start` must be an
 exact multiple of one bucket (`granularity=day` → whole days,
 `granularity=hour` → whole hours); the implied bucket count is capped by
 `UHAI_API_MAX_AVAILABILITY_BUCKETS` (default 400) — a request for e.g. a
@@ -300,8 +301,65 @@ parameters exactly. Returns `{exact_station_count, window_station_count}`:
   questions and must not be conflated in the UI.
 
 Both endpoints echo the `variable` and the `scope` (`network`, `source`,
-`bbox`) actually applied, so a client never attributes one request's numbers
-to a different, currently-selected-but-not-yet-applied selection.
+`spatial_mode`, `bbox`, `circle`) actually applied, so a client never
+attributes one request's numbers to a different,
+currently-selected-but-not-yet-applied selection.
+
+### Geographic scope: entire network, bbox, or Around Arezzo
+
+`/stations`, `/availability`, `/availability/buckets`, `/availability/instant`
+and `/layers/observations` accept at most one geographic filter
+(`app/geo.py`, shared by every endpoint):
+
+| Parameters | Scope |
+| --- | --- |
+| neither `bbox` nor `radius_km` | entire network |
+| `bbox=minLon,minLat,maxLon,maxLat` | stations inside the box (EPSG:4326; the frontend's AOI bounding box) |
+| `radius_km=N` | "Around Arezzo": stations within N km of the conventional centre of Arezzo |
+| both | `422` - no implicit precedence |
+
+- **Centre**: longitude **11.88068**, latitude **43.46276**, EPSG:4326
+  (`AREZZO_CENTER_LON_LAT`). A fixed, agreed reference: not the map view,
+  the browser position or a municipality centroid.
+- **`radius_km`**: kilometres, decimals allowed, greater than 0 and at most
+  1000 (`MAX_RADIUS_KM`: the filter is meant for one city's surroundings, and
+  1000 km already covers all of Italy). `0`, negative, NaN, infinite and
+  non-numeric values are a `422`. The frontend applies the same rules.
+- **Computation**: `ST_DWithin(s.geom::geography, <centre>::geography,
+  radius_km * 1000)` with bound parameters - a geodesic distance on the WGS84
+  spheroid, in metres, border included (distance <= radius). Never degrees,
+  never EPSG:3857 units, never the circle's bounding box. It is a
+  straight-line distance, not a road distance.
+- **Combination**: the circle combines with `network`/`source`, the variable,
+  the time window and pagination exactly like `bbox` does. Station detail
+  (`/stations/{pkid}`) and history (`/stations/{pkid}/observations`) ignore
+  it: a station already identified is always readable.
+- **Echo**: every scoped response reports the applied scope as
+  `{"network", "source", "spatial_mode", "bbox", "circle"}`, with
+  `spatial_mode` one of `none`, `bbox`, `circle`. For the circle:
+  `"circle": {"center": [11.88068, 43.46276], "radius_km": 30.0, "crs": "EPSG:4326"}`;
+  otherwise `circle` is `null`. The frontend draws its outline from this echo.
+- **Performance** (real data, 2026-10-11: 419 stations, ~3.4 M
+  observations): the station predicate is evaluated by a sequential scan of
+  the 419 stations (about 1 ms); the cost is dominated by the observation
+  scan on the existing indexes - e.g. overall AIR_TEMP availability within
+  30 km about 140 ms warm, the same as an equivalent bbox (versus about
+  330 ms for the entire network). The existing GiST index on `geom` cannot
+  serve `geom::geography`, and a `geography` expression index is not
+  justified at this size; reconsider it if the station table grows by orders
+  of magnitude.
+
+```bash
+# Stations within 30 km of Arezzo (real data: 43 - SIR 29, AQ 11, STA 2, ITIS 1)
+curl -s 'http://127.0.0.1:8000/api/v1/meteo/stations?radius_km=30&limit=500'
+# The same circle for the layer and its instant summary (both: 35 stations)
+curl -s 'http://127.0.0.1:8000/api/v1/meteo/layers/observations?variable=AIR_TEMP&at=2026-08-01T12:00:00Z&max_age_seconds=3600&radius_km=30'
+curl -s 'http://127.0.0.1:8000/api/v1/meteo/availability/instant?variable=AIR_TEMP&at=2026-08-01T12:00:00Z&max_age_seconds=3600&radius_km=30'
+# Decimal radius combined with a network
+curl -s 'http://127.0.0.1:8000/api/v1/meteo/stations?radius_km=12.5&network=AQ'
+# Rejected (422): both geographic filters
+curl -s 'http://127.0.0.1:8000/api/v1/meteo/stations?radius_km=30&bbox=11,43,12,44'
+```
 
 ### Units and values
 
@@ -341,7 +399,7 @@ UHAI ingestion time.
   never overlap or skip rows.
 - `/layers/observations` has no pagination parameters; instead it enforces
   `UHAI_API_MAX_LAYER_FEATURES` as a hard cap and fails with `422` asking the
-  caller to narrow the request (`network`/`source`/`bbox`) instead of
+  caller to narrow the request (`network`/`source`/`bbox`/`radius_km`) instead of
   silently truncating the map layer. With the current 276-station dataset
   this practically never triggers.
 
@@ -412,7 +470,7 @@ networks; `null` elevation and `registered_at`; `32.2` returned as `32.2 °C`
 unchanged; per-variable filtering in the layer, history, `/availability`,
 buckets and instant counts; exact vs. tolerance selection, inclusive
 boundary and no future values; half-open intervals and pagination; `bbox`
-scope; rejection of legacy/unknown variable codes and invalid input; the
+scope; the "Around Arezzo" circle (`test_meteo_radius.py`: inside/outside/centre, border within 1 mm, decimal and invalid radii, bbox + radius rejected, identical stations across stations/availability/buckets/instant/layer, combination with network/source/variable/tolerance, detail and history unaffected); rejection of legacy/unknown variable codes and invalid input; the
 layer feature cap; `/ready` on an empty current schema (ready) and with a
 missing table or column, or the former wide observation table (503); UTC normalization under a non-UTC session
 time zone. `test_station_display_name.py` still exercises a legacy rename

@@ -3,11 +3,14 @@ import { useState } from 'react'
 import { Download, RefreshCw } from 'lucide-react'
 
 import { hasDisplayedLayer, type ScopeMode } from '../../hooks/meteoReducer'
+import { MAX_RADIUS_KM } from '../../api/meteoClient'
+import { AREZZO_CENTER_LON_LAT } from '../../map/config'
 import { useAvailabilityCalendar } from '../../hooks/useAvailabilityCalendar'
 import type { MeteoLayerController } from '../../hooks/useMeteoLayer'
 import type { AoiSummary } from '../../types/aoi'
 import { describeContext, summarizeContexts } from '../../utils/contextDisplay'
 import { MAX_AGE_PRESETS, type MaxAgePresetKey } from '../../utils/maxAgePresets'
+import { describeAppliedScope } from '../../utils/scopeDisplay'
 import { formatMeasurement } from '../../utils/unitDisplay'
 import { formatUtc } from '../../utils/utcTime'
 import { colorForNormalizedValue } from '../../utils/valueScale'
@@ -134,7 +137,10 @@ function VariableExtent({ controller }: MeteoPanelProps) {
   const { state } = controller
 
   if (controller.effectiveScope.kind === 'aoi-missing') {
-    return <p className="hint">Draw an Area of Interest or select Entire network to see data availability.</p>
+    return <p className="hint">Draw an Area of Interest or choose another scope to see data availability.</p>
+  }
+  if (controller.effectiveScope.kind === 'radius-invalid') {
+    return <p className="hint">Enter a valid radius to see data availability.</p>
   }
   if (state.availabilityStatus === 'loading') {
     return <p className="hint">Loading data extent…</p>
@@ -220,13 +226,14 @@ function TimeControls({ controller }: MeteoPanelProps) {
 }
 
 /**
- * "Entire network" vs. "Area of interest" - the same scope this section's
- * data-availability calendar/summary and the Load/Refresh layer button
- * below apply (see hooks/meteoReducer.ts, `resolveScope`). Deleting or
- * redrawing the AOI while scoped to it is never silent: `effectiveScope`
- * becomes `'aoi-missing'` (blocking loading) or a new bounding box
- * (surfacing as "Changes not applied" once something was already loaded),
- * without this component doing anything special itself.
+ * "Entire network", "Area of interest" or "Around Arezzo" - the same scope
+ * this section's data-availability calendar/summary and the Load/Refresh
+ * layer button below apply (see hooks/meteoReducer.ts, `resolveScope`).
+ * Deleting or redrawing the AOI while scoped to it, or changing the radius,
+ * is never silent: `effectiveScope` becomes unusable (blocking loading) or a
+ * new scope (surfacing as "Changes not applied" once something was already
+ * loaded), without this component doing anything special itself. Switching
+ * mode keeps both the drawn AOI and the typed radius.
  */
 function GeoScopeSelect({ controller, aoi }: { controller: MeteoLayerController; aoi: AoiSummary | null }) {
   const mode = controller.state.scopeMode
@@ -252,6 +259,16 @@ function GeoScopeSelect({ controller, aoi }: { controller: MeteoLayerController;
         />
         Area of interest{!aoi && ' (draw one first)'}
       </label>
+      <label className="radio-option">
+        <input
+          type="radio"
+          name="meteo-geo-scope"
+          checked={mode === 'radius'}
+          onChange={() => controller.selectScopeMode('radius' satisfies ScopeMode)}
+        />
+        Around Arezzo
+      </label>
+      {mode === 'radius' && <RadiusField controller={controller} />}
       {controller.effectiveScope.kind === 'aoi' && (
         <p className="hint">
           Using the AOI bounding box, not an exact filter on the drawn polygon - stations inside the box but
@@ -260,10 +277,46 @@ function GeoScopeSelect({ controller, aoi }: { controller: MeteoLayerController;
       )}
       {controller.effectiveScope.kind === 'aoi-missing' && (
         <p className="status status--error">
-          The Area of interest was removed or is not yet drawn - draw one, or switch to &quot;Entire network&quot;.
+          The Area of interest was removed or is not yet drawn - draw one, or choose another scope.
         </p>
       )}
     </fieldset>
+  )
+}
+
+/** "Around Arezzo" radius, validated as typed (hooks/meteoReducer.ts,
+ * `parseRadiusKm`); an invalid value blocks every request that would use it. */
+function RadiusField({ controller }: MeteoPanelProps) {
+  const scope = controller.effectiveScope
+  const errorMessage = scope.kind === 'radius-invalid' ? scope.message : null
+  const [lon, lat] = AREZZO_CENTER_LON_LAT
+  return (
+    <>
+      <label className="field field--inline">
+        <span className="field__label">Radius (km)</span>
+        <input
+          type="number"
+          className="field__control"
+          min={0}
+          max={MAX_RADIUS_KM}
+          step="any"
+          inputMode="decimal"
+          value={controller.state.radiusKmInput}
+          aria-invalid={errorMessage !== null}
+          aria-describedby={errorMessage ? 'meteo-radius-error' : undefined}
+          onChange={(event) => controller.setRadiusKm(event.target.value)}
+        />
+      </label>
+      {errorMessage && (
+        <p id="meteo-radius-error" className="status status--error" role="alert">
+          {errorMessage}
+        </p>
+      )}
+      <p className="hint">
+        Stations within this straight-line (geodesic) distance of the conventional centre of Arezzo (lon {lon}, lat{' '}
+        {lat}, EPSG:4326), border included - not a road distance.
+      </p>
+    </>
   )
 }
 
@@ -369,7 +422,7 @@ function AppliedSummary({ controller }: MeteoPanelProps) {
       <div className="property">
         <dt className="property__label">Displayed geographic scope</dt>
         <dd className="property__value">
-          {query.scope.kind === 'network' ? 'Entire network' : `AOI bounding box (${query.scope.bbox.map((v) => v.toFixed(3)).join(', ')})`}
+          {describeAppliedScope(query.scope)}
         </dd>
       </div>
     </dl>

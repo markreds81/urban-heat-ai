@@ -152,14 +152,29 @@ detail types. There is still no satellite ingestion and no AI model.
   discarding it or showing a partial result as complete.
 - OpenStreetMap and every AOI tool keep working exactly as before, including
   with the backend stopped.
-- **Geographic scope**: "Entire network" or "Area of interest" (only
-  selectable once an AOI is drawn), applied consistently to the layer *and*
-  to the data-availability calendar/summary below - never to only one of
-  them. The AOI option always uses its **bounding box**, labelled as such
-  (not an exact filter on the drawn polygon). Redrawing or deleting the AOI
-  while it is the active scope is never silent: it surfaces as "Changes not
-  applied" (and blocks reloading if there is no longer an AOI to scope to)
-  until the user explicitly reloads.
+- **Geographic scope**: "Entire network", "Area of interest" (only
+  selectable once an AOI is drawn) or "Around Arezzo", applied consistently
+  to the layer *and* to the data-availability calendar/summary below - never
+  to only one of them. The AOI option always uses its **bounding box**,
+  labelled as such (not an exact filter on the drawn polygon). Redrawing or
+  deleting the AOI while it is the active scope is never silent: it surfaces
+  as "Changes not applied" (and blocks reloading if there is no longer an
+  AOI to scope to) until the user explicitly reloads.
+- **Around Arezzo**: stations within **Radius (km)** (default 30, decimals
+  allowed, greater than 0 and at most 1000) of the conventional centre of
+  Arezzo - longitude 11.88068, latitude 43.46276, EPSG:4326 - border
+  included. The filter is computed by the backend with PostGIS
+  `ST_DWithin` on `geography` (geodesic distance on the WGS84 spheroid, not
+  a road distance; see `backend/README.md`, "Geographic scope"). An invalid
+  radius is reported next to the field and blocks every request using it.
+  Changing the radius or the mode only marks "Changes not applied": the
+  points, the summary ("Within 30 km of Arezzo") and a dashed outline of the
+  circle keep describing the last successful load until Load/Refresh. The
+  outline is drawn from the scope echoed by the backend, as a geodesic
+  circle reprojected explicitly to EPSG:3857; it is indicative (the
+  backend filter is authoritative), cannot be selected or edited, does not
+  intercept clicks, and never moves or zooms the map. Switching between the
+  three modes keeps both the drawn AOI and the typed radius.
 - **Data availability**: a navigable UTC calendar for the displayed month
   (day cells) and, once a day is picked, its 24 UTC hours - both coloured by
   *distinct station count* (never observation count alone), with the same
@@ -314,9 +329,10 @@ stopped; only the meteo panel reports it as unavailable.
    needed.
 5. Back in **Explore**, in "Meteorological observations": pick a variable
    (air temperature in °C by default, or relative humidity in %), and
-   choose a **geographic scope** ("Entire network", or "Area of interest" -
+   choose a **geographic scope** ("Entire network", "Area of interest" -
    only selectable once you have drawn one; it uses the AOI's bounding box,
-   not an exact filter on the polygon).
+   not an exact filter on the polygon - or "Around Arezzo", with a radius in
+   kilometres, 30 by default).
 6. Use **Data availability** to pick a good instant: browse the calendar
    (day cells show distinct station count for that day), click a day to see
    its 24 UTC hours, and click an hour to set the reference instant to its
@@ -367,7 +383,7 @@ stopped; only the meteo panel reports it as unavailable.
   See "What the meteorological observations layer implements" above.
 - A single click resolving against more than one selectable element (a
   station and the AOI) offers an explicit chooser instead of guessing.
-- Geographic scope (entire network / AOI bounding box), a data-availability
+- Geographic scope (entire network / AOI bounding box / Around Arezzo radius), a data-availability
   calendar and hour grid with an exact-vs-tolerance instant summary, and a
   per-station observation history chart - see "What the meteorological
   observations layer implements" above and `backend/README.md`'s "Temporal

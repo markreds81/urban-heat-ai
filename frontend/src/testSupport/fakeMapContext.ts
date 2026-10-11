@@ -43,6 +43,8 @@ export function createFakeMapContext(): FakeMapContext {
   const meteoLayer = new VectorLayer({ source: meteoSource })
   const municipalitySource = new VectorSource()
   const municipalityLayer = new VectorLayer({ source: municipalitySource })
+  const radiusSource = new VectorSource()
+  const radiusLayer = new VectorLayer({ source: radiusSource })
   const draw = new Draw({ source: aoiSource, type: 'Polygon' })
   draw.setActive(false)
 
@@ -89,6 +91,8 @@ export function createFakeMapContext(): FakeMapContext {
     meteoLayer,
     municipalitySource,
     municipalityLayer,
+    radiusSource,
+    radiusLayer,
   } as unknown as MapContext
 
   return {

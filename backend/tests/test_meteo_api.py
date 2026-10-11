@@ -205,6 +205,7 @@ class MeteoApiTests(unittest.TestCase):
         scoped = self._availability(variable='AIR_TEMP', bbox='10.9,42.9,11.1,43.1')
         self.assertEqual(scoped['count'], 3)
         self.assertEqual(scoped['filters']['bbox'], [10.9, 42.9, 11.1, 43.1])
+        self.assertEqual((scoped['filters']['spatial_mode'], scoped['filters']['circle']), ('bbox', None))
 
     def test_availability_with_no_matching_data_has_null_extent(self):
         body = self._availability(variable='AIR_TEMP', network='NOPE')
@@ -266,7 +267,8 @@ class MeteoApiTests(unittest.TestCase):
         body = self._layer(network='ALPHA', source='SRCA').json()
         self.assertEqual({f['properties']['station_display_name'] for f in body['features']},
                          {'Station Alpha', 'Station Beta'})
-        self.assertEqual(body['meta']['scope'], {'network': 'ALPHA', 'source': 'SRCA', 'bbox': None})
+        self.assertEqual(body['meta']['scope'], {'network': 'ALPHA', 'source': 'SRCA', 'spatial_mode': 'none',
+                                                 'bbox': None, 'circle': None})
         self.assertEqual(body['meta']['variable']['unit'], '°C')
         boxed = self._layer(bbox='11.5,43.5,12.5,44.5').json()
         self.assertEqual([f['properties']['station_display_name'] for f in boxed['features']], ['Station Gamma'])

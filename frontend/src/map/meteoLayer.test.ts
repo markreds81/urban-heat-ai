@@ -40,7 +40,7 @@ function sampleCollection(): LayerFeatureCollection {
       variable: { code: 'AIR_TEMP', display_name: 'Air temperature', unit: '°C', description: null, is_circular: false },
       at: '2026-08-07T23:55:00Z',
       max_age_seconds: 3600,
-      scope: { network: null, source: null, bbox: null },
+      scope: { network: null, source: null, spatial_mode: 'none', bbox: null, circle: null },
     },
   }
 }

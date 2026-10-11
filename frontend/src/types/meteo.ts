@@ -61,14 +61,30 @@ export interface StationRef {
   network: NetworkRef
 }
 
+/** The "Around Arezzo" circular filter actually applied: stations whose
+ * geodesic distance (WGS84) from `center` is at most `radius_km`, border
+ * included. Not a road distance. */
+export interface CircleScope {
+  /** Conventional centre of Arezzo, [longitude, latitude] in EPSG:4326. */
+  center: [number, number]
+  /** Kilometres. */
+  radius_km: number
+  crs: 'EPSG:4326'
+}
+
 /** Station/geographic scope actually applied to a request - echoed back so
  * a client never attributes one request's numbers to a different,
- * currently-selected-but-not-yet-applied scope. `network`/`source` are codes. */
+ * currently-selected-but-not-yet-applied scope. `network`/`source` are codes.
+ * `spatial_mode` says which geographic filter applied: none (entire
+ * network), `bbox`, or `circle`. */
 export interface AvailabilityScope {
   network: string | null
   source: string | null
-  /** [minLon, minLat, maxLon, maxLat] in EPSG:4326, or `null` for no geographic scope. */
+  spatial_mode: 'none' | 'bbox' | 'circle'
+  /** [minLon, minLat, maxLon, maxLat] in EPSG:4326 when `spatial_mode` is `bbox`. */
   bbox: [number, number, number, number] | null
+  /** The applied circle when `spatial_mode` is `circle`. */
+  circle: CircleScope | null
 }
 
 export interface AvailabilityFilters extends AvailabilityScope {

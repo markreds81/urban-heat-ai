@@ -22,9 +22,10 @@ import math
 from psycopg import AsyncConnection
 
 from ..errors import NotFoundError, ValidationError
+from ..geo import AREZZO_CENTER_LON_LAT, ENTIRE_NETWORK, SpatialScope, spatial_predicates
 from ..schemas.common import GeoJSONFeature, GeoJSONPoint, PaginationMeta
 from ..schemas.meteo import (
-    AvailabilityBucketsOut, AvailabilityFilters, AvailabilityOut, AvailabilityScope, ContextOut,
+    AvailabilityBucketsOut, AvailabilityFilters, AvailabilityOut, AvailabilityScope, CircleScope, ContextOut,
     InstantAvailabilityOut, LayerFeatureCollection, LayerFeatureProperties, LayerQueryMeta, NetworkRef,
     ObservationOut, ObservationSeriesOut, SourceRef, StationFeatureCollection, StationProperties, StationRef,
     TimeBucketOut, VariableOut, VariablesOut,
@@ -109,12 +110,13 @@ def _validate_max_age_seconds(max_age_seconds: float) -> None:
 
 
 def _scope_predicates(params: list, *, network: str | None, source: str | None,
-                       bbox: tuple[float, float, float, float] | None) -> list[str]:
+                       spatial: SpatialScope) -> list[str]:
     """Station-scope predicates shared by every endpoint that filters
     stations - appends to `params` in the same order as the returned
     predicates. `network`/`source` are codes; a network code is unique only
     within its source, so `network` alone may match networks of several
-    sources (combine it with `source` to identify exactly one)."""
+    sources (combine it with `source` to identify exactly one). The
+    geographic part comes from app.geo, identical for every endpoint."""
     predicates = []
     if network is not None:
         predicates.append('n.code = %s')
@@ -122,11 +124,17 @@ def _scope_predicates(params: list, *, network: str | None, source: str | None,
     if source is not None:
         predicates.append('src.code = %s')
         params.append(source)
-    if bbox is not None:
-        min_lon, min_lat, max_lon, max_lat = bbox
-        predicates.append('s.geom && ST_MakeEnvelope(%s, %s, %s, %s, 4326)')
-        params.extend([min_lon, min_lat, max_lon, max_lat])
+    predicates.extend(spatial_predicates(params, spatial))
     return predicates
+
+
+def _scope_out(network: str | None, source: str | None, spatial: SpatialScope) -> AvailabilityScope:
+    """The scope echoed in responses: what was actually applied."""
+    circle = None
+    if spatial.radius_km is not None:
+        circle = CircleScope(center=AREZZO_CENTER_LON_LAT, radius_km=spatial.radius_km)
+    return AvailabilityScope(network=network, source=source, spatial_mode=spatial.mode,
+                             bbox=spatial.bbox, circle=circle)
 
 
 def _station_point(geom_json: str) -> GeoJSONPoint:
@@ -161,10 +169,10 @@ async def list_variables(conn: AsyncConnection) -> VariablesOut:
 
 async def list_stations(
     conn: AsyncConnection, *, network: str | None, source: str | None,
-    bbox: tuple[float, float, float, float] | None, limit: int, offset: int,
+    spatial: SpatialScope = ENTIRE_NETWORK, limit: int, offset: int,
 ) -> StationFeatureCollection:
     params: list = []
-    predicates = ['TRUE', *_scope_predicates(params, network=network, source=source, bbox=bbox)]
+    predicates = ['TRUE', *_scope_predicates(params, network=network, source=source, spatial=spatial)]
     query = f'''
         SELECT {_STATION_COLUMNS}
         FROM uhai.meteo_station s
@@ -254,12 +262,12 @@ async def get_station_observations(
 
 async def get_availability(
     conn: AsyncConnection, *, variable_code: str, station_pkid: int | None, network: str | None,
-    source: str | None = None, bbox: tuple[float, float, float, float] | None = None,
+    source: str | None = None, spatial: SpatialScope = ENTIRE_NETWORK,
 ) -> AvailabilityOut:
     variable = await _resolve_variable(conn, variable_code)
     params: list = [variable.pkid]
     predicates = ['o.fk_meteo_variable = %s',
-                  *_scope_predicates(params, network=network, source=source, bbox=bbox)]
+                  *_scope_predicates(params, network=network, source=source, spatial=spatial)]
     if station_pkid is not None:
         predicates.append('o.fk_meteo_station = %s')
         params.append(station_pkid)
@@ -276,7 +284,7 @@ async def get_availability(
         row = await cur.fetchone()
     return AvailabilityOut(
         variable=variable.out,
-        filters=AvailabilityFilters(station=station_pkid, network=network, source=source, bbox=bbox),
+        filters=AvailabilityFilters(station=station_pkid, **_scope_out(network, source, spatial).model_dump()),
         count=row['count'], first_observed_at=row['first_observed_at'], last_observed_at=row['last_observed_at'],
     )
 
@@ -295,7 +303,7 @@ def _window_predicates(variable: ResolvedVariable, params: list, at: datetime, m
 async def get_layer_observations(
     conn: AsyncConnection, *, variable_code: str, at: datetime, max_age_seconds: float,
     network: str | None, source: str | None,
-    bbox: tuple[float, float, float, float] | None, max_features: int,
+    spatial: SpatialScope = ENTIRE_NETWORK, max_features: int,
 ) -> LayerFeatureCollection:
     at = require_utc(at, 'at')
     _validate_max_age_seconds(max_age_seconds)
@@ -303,7 +311,7 @@ async def get_layer_observations(
 
     params: list = []
     predicates = _window_predicates(variable, params, at, max_age_seconds)
-    predicates.extend(_scope_predicates(params, network=network, source=source, bbox=bbox))
+    predicates.extend(_scope_predicates(params, network=network, source=source, spatial=spatial))
 
     # Latest observation of the variable per station; (station, variable,
     # observed_at) is unique, so the choice is deterministic.
@@ -325,7 +333,7 @@ async def get_layer_observations(
     if len(rows) > max_features:
         raise ValidationError(
             f'layer would return more than {max_features} features; '
-            'narrow the request with network/source/bbox filters')
+            'narrow the request with network/source/bbox/radius_km filters')
 
     features = []
     for row in rows:
@@ -344,7 +352,7 @@ async def get_layer_observations(
     return LayerFeatureCollection(
         features=features,
         meta=LayerQueryMeta(variable=variable.out, at=at, max_age_seconds=max_age_seconds,
-                             scope=AvailabilityScope(network=network, source=source, bbox=bbox)),
+                             scope=_scope_out(network, source, spatial)),
     )
 
 
@@ -353,7 +361,7 @@ _GRANULARITY_INTERVALS: dict[str, timedelta] = {'day': timedelta(days=1), 'hour'
 
 async def get_availability_buckets(
     conn: AsyncConnection, *, variable_code: str, granularity: str, start: datetime, end: datetime,
-    network: str | None, source: str | None, bbox: tuple[float, float, float, float] | None, max_buckets: int,
+    network: str | None, source: str | None, spatial: SpatialScope = ENTIRE_NETWORK, max_buckets: int,
 ) -> AvailabilityBucketsOut:
     """Daily/hourly `[start, end)` distribution for the calendar and hour
     grid (see backend/README.md): one query, aggregated in the database -
@@ -382,7 +390,7 @@ async def get_availability_buckets(
     # own WHERE clause (variable, range, then every scope predicate).
     params: list = [start, end, bucket_interval, bucket_interval, bucket_interval, start, variable.pkid, start, end]
     predicates = ['o.fk_meteo_variable = %s', 'o.observed_at >= %s', 'o.observed_at < %s']
-    predicates.extend(_scope_predicates(params, network=network, source=source, bbox=bbox))
+    predicates.extend(_scope_predicates(params, network=network, source=source, spatial=spatial))
 
     query = f'''
         WITH bucket_series AS (
@@ -418,14 +426,14 @@ async def get_availability_buckets(
     ]
     return AvailabilityBucketsOut(
         variable=variable.out, granularity=granularity, start=start, end=end,
-        scope=AvailabilityScope(network=network, source=source, bbox=bbox),
+        scope=_scope_out(network, source, spatial),
         buckets=buckets,
     )
 
 
 async def get_instant_availability(
     conn: AsyncConnection, *, variable_code: str, at: datetime, max_age_seconds: float,
-    network: str | None, source: str | None, bbox: tuple[float, float, float, float] | None,
+    network: str | None, source: str | None, spatial: SpatialScope = ENTIRE_NETWORK,
 ) -> InstantAvailabilityOut:
     """How many distinct stations match the same selection `/layers/
     observations` would use, without fetching every feature: exactly at
@@ -439,7 +447,7 @@ async def get_instant_availability(
 
     params: list = [at]
     predicates = _window_predicates(variable, params, at, max_age_seconds)
-    predicates.extend(_scope_predicates(params, network=network, source=source, bbox=bbox))
+    predicates.extend(_scope_predicates(params, network=network, source=source, spatial=spatial))
 
     query = f'''
         SELECT
@@ -456,6 +464,6 @@ async def get_instant_availability(
 
     return InstantAvailabilityOut(
         variable=variable.out, at=at, max_age_seconds=max_age_seconds,
-        scope=AvailabilityScope(network=network, source=source, bbox=bbox),
+        scope=_scope_out(network, source, spatial),
         exact_station_count=row['exact_station_count'], window_station_count=row['window_station_count'],
     )

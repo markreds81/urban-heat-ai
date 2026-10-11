@@ -9,7 +9,7 @@ from typing import Literal, Optional
 from fastapi import APIRouter, Depends, Query
 
 from ..dependencies import get_conn, get_settings
-from ..geo import parse_bbox
+from ..geo import AREZZO_CENTER_LON_LAT, MAX_RADIUS_KM, parse_spatial_scope
 from ..pagination import clamp_pagination
 from ..schemas.common import GeoJSONFeature
 from ..schemas.meteo import (
@@ -24,7 +24,11 @@ router = APIRouter(prefix='/api/v1/meteo', tags=['meteo'])
 _VARIABLE_DOC = 'Operational variable code from /api/v1/meteo/variables (e.g. AIR_TEMP)'
 _NETWORK_DOC = 'Exact network code match (unique only within a source; combine with source to identify one network)'
 _SOURCE_DOC = 'Exact source (provider) code match'
-_BBOX_DOC = 'minLon,minLat,maxLon,maxLat in EPSG:4326'
+_BBOX_DOC = 'minLon,minLat,maxLon,maxLat in EPSG:4326; mutually exclusive with radius_km'
+_RADIUS_DOC = (
+    f'Keep only stations within this geodesic distance, in kilometres (border included; not a road distance), '
+    f'of the conventional centre of Arezzo, lon {AREZZO_CENTER_LON_LAT[0]} / lat {AREZZO_CENTER_LON_LAT[1]} '
+    f'(EPSG:4326). Greater than 0, at most {MAX_RADIUS_KM:g}; mutually exclusive with bbox')
 
 
 @router.get('/variables', response_model=VariablesOut)
@@ -38,14 +42,15 @@ async def list_stations(
     network: Optional[str] = Query(None, description=_NETWORK_DOC),
     source: Optional[str] = Query(None, description=_SOURCE_DOC),
     bbox: Optional[str] = Query(None, description=_BBOX_DOC),
+    radius_km: Optional[float] = Query(None, description=_RADIUS_DOC),
     limit: Optional[int] = Query(None, ge=1),
     offset: Optional[int] = Query(None, ge=0),
     conn=Depends(get_conn), settings=Depends(get_settings),
 ) -> StationFeatureCollection:
     resolved_limit, resolved_offset = clamp_pagination(limit, offset, settings)
-    bbox_tuple = parse_bbox(bbox) if bbox is not None else None
+    spatial = parse_spatial_scope(bbox, radius_km)
     return await services.list_stations(
-        conn, network=network, source=source, bbox=bbox_tuple, limit=resolved_limit, offset=resolved_offset)
+        conn, network=network, source=source, spatial=spatial, limit=resolved_limit, offset=resolved_offset)
 
 
 @router.get('/stations/{pkid}', response_model=GeoJSONFeature[StationProperties])
@@ -76,11 +81,12 @@ async def availability(
     network: Optional[str] = Query(None, description=_NETWORK_DOC),
     source: Optional[str] = Query(None, description=_SOURCE_DOC),
     bbox: Optional[str] = Query(None, description=_BBOX_DOC),
+    radius_km: Optional[float] = Query(None, description=_RADIUS_DOC),
     conn=Depends(get_conn),
 ) -> AvailabilityOut:
-    bbox_tuple = parse_bbox(bbox) if bbox is not None else None
+    spatial = parse_spatial_scope(bbox, radius_km)
     return await services.get_availability(
-        conn, variable_code=variable, station_pkid=station, network=network, source=source, bbox=bbox_tuple)
+        conn, variable_code=variable, station_pkid=station, network=network, source=source, spatial=spatial)
 
 
 @router.get('/availability/buckets', response_model=AvailabilityBucketsOut)
@@ -92,12 +98,13 @@ async def availability_buckets(
     network: Optional[str] = Query(None, description=_NETWORK_DOC),
     source: Optional[str] = Query(None, description=_SOURCE_DOC),
     bbox: Optional[str] = Query(None, description=_BBOX_DOC),
+    radius_km: Optional[float] = Query(None, description=_RADIUS_DOC),
     conn=Depends(get_conn), settings=Depends(get_settings),
 ) -> AvailabilityBucketsOut:
-    bbox_tuple = parse_bbox(bbox) if bbox is not None else None
+    spatial = parse_spatial_scope(bbox, radius_km)
     return await services.get_availability_buckets(
         conn, variable_code=variable, granularity=granularity, start=start, end=end,
-        network=network, source=source, bbox=bbox_tuple, max_buckets=settings.max_availability_buckets)
+        network=network, source=source, spatial=spatial, max_buckets=settings.max_availability_buckets)
 
 
 @router.get('/availability/instant', response_model=InstantAvailabilityOut)
@@ -110,12 +117,13 @@ async def availability_instant(
     network: Optional[str] = Query(None, description=_NETWORK_DOC),
     source: Optional[str] = Query(None, description=_SOURCE_DOC),
     bbox: Optional[str] = Query(None, description=_BBOX_DOC),
+    radius_km: Optional[float] = Query(None, description=_RADIUS_DOC),
     conn=Depends(get_conn),
 ) -> InstantAvailabilityOut:
-    bbox_tuple = parse_bbox(bbox) if bbox is not None else None
+    spatial = parse_spatial_scope(bbox, radius_km)
     return await services.get_instant_availability(
         conn, variable_code=variable, at=at, max_age_seconds=max_age_seconds,
-        network=network, source=source, bbox=bbox_tuple)
+        network=network, source=source, spatial=spatial)
 
 
 @router.get('/layers/observations', response_model=LayerFeatureCollection)
@@ -128,9 +136,10 @@ async def layer_observations(
     network: Optional[str] = Query(None, description=_NETWORK_DOC),
     source: Optional[str] = Query(None, description=_SOURCE_DOC),
     bbox: Optional[str] = Query(None, description=_BBOX_DOC),
+    radius_km: Optional[float] = Query(None, description=_RADIUS_DOC),
     conn=Depends(get_conn), settings=Depends(get_settings),
 ) -> LayerFeatureCollection:
-    bbox_tuple = parse_bbox(bbox) if bbox is not None else None
+    spatial = parse_spatial_scope(bbox, radius_km)
     return await services.get_layer_observations(
         conn, variable_code=variable, at=at, max_age_seconds=max_age_seconds,
-        network=network, source=source, bbox=bbox_tuple, max_features=settings.max_layer_features)
+        network=network, source=source, spatial=spatial, max_features=settings.max_layer_features)

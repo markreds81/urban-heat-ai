@@ -15,9 +15,11 @@ import { useMapSelection } from '../../hooks/useMapSelection'
 import { useMeteoLayer } from '../../hooks/useMeteoLayer'
 import { createFakeMapContext, fakeStationFeature, type FakeMapContext } from '../../testSupport/fakeMapContext'
 import type {
-  AvailabilityOut, ContextOut, InstantAvailabilityOut, LayerFeatureCollection, LayerFeatureProperties, VariablesOut,
+  AvailabilityOut, AvailabilityScope, ContextOut, InstantAvailabilityOut, LayerFeatureCollection,
+  LayerFeatureProperties, VariablesOut,
 } from '../../types/meteo'
-import type { ApiResult, LayerQuery } from '../../api/meteoClient'
+import type { ApiResult, GeoScope, LayerQuery } from '../../api/meteoClient'
+import { AREZZO_CENTER_LON_LAT } from '../../map/config'
 import { UNSCALED_COLOR } from '../../utils/valueScale'
 import { Sidebar, type SidebarTabId } from './Sidebar'
 
@@ -50,6 +52,21 @@ const VARIABLES: VariablesOut = { variables: [TEMPERATURE, HUMIDITY, WIND_DIRECT
 
 const SOURCE = { pkid: 6, code: 'MH', display_name: 'MeteoHub' }
 
+/** The scope echo of the real backend for the request's scope. */
+function echoScope(scope: GeoScope | undefined): AvailabilityScope {
+  const none = { network: null, source: null, spatial_mode: 'none' as const, bbox: null, circle: null }
+  if (scope?.kind === 'bbox') {
+    return { ...none, spatial_mode: 'bbox', bbox: scope.bbox }
+  }
+  if (scope?.kind === 'radius') {
+    return {
+      ...none, spatial_mode: 'circle',
+      circle: { center: AREZZO_CENTER_LON_LAT, radius_km: scope.radiusKm, crs: 'EPSG:4326' },
+    }
+  }
+  return none
+}
+
 const CONTEXT_2M: ContextOut = {
   code: 'INSTANT_2M', processing: 'instant', period_seconds: null, level_type: 'height_above_ground', level_height: 2,
   description: 'Instantaneous value at 2 m above ground',
@@ -58,7 +75,7 @@ const NETWORK = { pkid: 6, code: 'SIR', display_name: 'SIR Toscana' }
 
 const AVAILABILITY: AvailabilityOut = {
   variable: TEMPERATURE,
-  filters: { station: null, network: null, source: null, bbox: null },
+  filters: { station: null, ...echoScope(undefined) },
   count: 10,
   first_observed_at: '2026-08-01T00:00:00Z',
   last_observed_at: '2026-08-07T23:55:00Z',
@@ -79,7 +96,7 @@ function layerCollection(features: LayerFeatureCollection['features'], query: La
       variable: VARIABLE_BY_CODE[query.variableCode]!,
       at: query.at,
       max_age_seconds: query.maxAgeSeconds,
-      scope: { network: null, source: null, bbox: query.scope?.bbox ?? null },
+      scope: echoScope(query.scope),
     },
   }
 }
@@ -229,7 +246,7 @@ function armBuckets({ day, hour }: { day?: RawBucket[]; hour?: RawBucket[] }) {
     data: {
       variable: VARIABLE_BY_CODE[query.variableCode]!, granularity: query.granularity,
       start: query.start, end: query.end,
-      scope: { network: null, source: null, bbox: query.scope?.bbox ?? null },
+      scope: echoScope(query.scope),
       buckets: query.granularity === 'day' ? (day ?? []) : (hour ?? []),
     },
   }))
@@ -256,7 +273,7 @@ beforeEach(() => {
     data: {
       variable: VARIABLE_BY_CODE[query.variableCode]!, granularity: query.granularity,
       start: query.start, end: query.end,
-      scope: { network: null, source: null, bbox: query.scope?.bbox ?? null },
+      scope: echoScope(query.scope),
       buckets: [],
     },
   }))
@@ -264,7 +281,7 @@ beforeEach(() => {
     ok: true,
     data: {
       variable: VARIABLE_BY_CODE[query.variableCode]!, at: query.at, max_age_seconds: query.maxAgeSeconds,
-      scope: { network: null, source: null, bbox: query.scope?.bbox ?? null },
+      scope: echoScope(query.scope),
       exact_station_count: 0, window_station_count: 0,
     },
   }))
@@ -712,7 +729,7 @@ describe('Data availability: instant summary correctness', () => {
               ok: true,
               data: {
                 variable: AVAILABILITY.variable, at: query.at, max_age_seconds: query.maxAgeSeconds,
-                scope: { network: null, source: null, bbox: null },
+                scope: echoScope(undefined),
                 exact_station_count: n, window_station_count: n,
               },
             }),
@@ -762,7 +779,7 @@ describe('Geographic scope', () => {
     fireEvent.click(aoiRadio)
 
     await waitFor(() =>
-      expect(vi.mocked(fetchAvailabilityBuckets).mock.calls.some(([q]) => q.scope?.bbox !== undefined)).toBe(true),
+      expect(vi.mocked(fetchAvailabilityBuckets).mock.calls.some(([q]) => q.scope?.kind === 'bbox')).toBe(true),
     )
     expect(screen.getByText(/AOI bounding box, not an exact filter/i)).toBeInTheDocument()
   })
@@ -996,7 +1013,7 @@ describe('Geographic scope: AOI deletion never silently falls back to the whole 
         ok: true,
         data: {
           variable: AVAILABILITY.variable, at: capturedAt, max_age_seconds: 0,
-          scope: { network: null, source: null, bbox: [11, 43, 12, 44] },
+          scope: echoScope({ kind: 'bbox', bbox: [11, 43, 12, 44] }),
           exact_station_count: 42, window_station_count: 42,
         },
       })
@@ -1022,7 +1039,7 @@ describe('Geographic scope: AOI deletion never silently falls back to the whole 
     fireEvent.click(screen.getByRole('tab', { name: 'Explore' }))
 
     await waitFor(() =>
-      expect(vi.mocked(fetchAvailabilityBuckets).mock.calls.some(([q]) => q.scope?.bbox !== undefined)).toBe(true),
+      expect(vi.mocked(fetchAvailabilityBuckets).mock.calls.some(([q]) => q.scope?.kind === 'bbox')).toBe(true),
     )
     expect(screen.queryByText(/No Area of Interest is currently defined/i)).not.toBeInTheDocument()
     expect(screen.getByRole('radio', { name: /area of interest/i })).toBeChecked()
@@ -1043,7 +1060,7 @@ describe('Geographic scope: AOI deletion never silently falls back to the whole 
     await waitFor(() => expect(fetchAvailabilityBuckets).toHaveBeenCalled())
     expect(screen.queryByText(/No Area of Interest is currently defined/i)).not.toBeInTheDocument()
     const lastCall = vi.mocked(fetchAvailabilityBuckets).mock.calls.at(-1)![0]
-    expect(lastCall.scope?.bbox).toBeUndefined()
+    expect(lastCall.scope).toBeUndefined()
   })
 })
 
@@ -1074,7 +1091,7 @@ describe('Data extent when the AOI is missing', () => {
     expect(fetchAvailability).not.toHaveBeenCalled()
     expect(screen.queryByText('Loading data extent…')).not.toBeInTheDocument()
     expect(screen.queryByText(/observations, from/)).not.toBeInTheDocument()
-    expect(screen.getByText(/Draw an Area of Interest or select Entire network to see data availability/)).toBeInTheDocument()
+    expect(screen.getByText(/Draw an Area of Interest or choose another scope to see data availability/)).toBeInTheDocument()
     if (pending) {
       expect(signal?.aborted).toBe(true)
       await act(async () => resolveAvailability({ ok: true, data: AVAILABILITY }))
@@ -1248,5 +1265,180 @@ describe('Measurement context and circular variables', () => {
     const colours = fake.context.meteoSource.getFeatures().map((feature) =>
       ((feature.getStyle() as Style).getImage() as CircleStyle).getFill()?.getColor())
     expect(colours).toEqual([UNSCALED_COLOR, UNSCALED_COLOR])
+  })
+})
+
+describe('Geographic scope: Around Arezzo', () => {
+  const radiusInput = () => screen.getByLabelText('Radius (km)') as HTMLInputElement
+  const appliedScope = () =>
+    screen.getByText('Displayed geographic scope').closest('.property')!.querySelector('.property__value')!.textContent
+  const lastBucketsScope = () => vi.mocked(fetchAvailabilityBuckets).mock.calls.at(-1)![0].scope
+  /** Width of the drawn outline in map units (EPSG:3857), or null without one. */
+  const outlineWidth = (fake: FakeMapContext) => {
+    const features = fake.context.radiusSource.getFeatures()
+    if (features.length === 0) {
+      return null
+    }
+    const extent = features[0]!.getGeometry()!.getExtent()
+    return extent[2]! - extent[0]!
+  }
+
+  async function selectAroundArezzo() {
+    await waitForReadyToLoad()
+    fireEvent.click(screen.getByRole('radio', { name: /around arezzo/i }))
+  }
+
+  it('offers a 30 km radius, and keeps both the radius and the AOI while switching modes', async () => {
+    const fake = renderHarness()
+    drawAoi(fake)
+    fireEvent.click(screen.getByRole('tab', { name: 'Explore' }))
+    await selectAroundArezzo()
+    expect(radiusInput().value).toBe('30')
+
+    fireEvent.change(radiusInput(), { target: { value: '12.5' } })
+    fireEvent.click(screen.getByRole('radio', { name: /area of interest/i }))
+    expect(screen.queryByLabelText('Radius (km)')).not.toBeInTheDocument()
+    await waitFor(() => expect(lastBucketsScope()).toEqual({ kind: 'bbox', bbox: expect.any(Array) }))
+
+    fireEvent.click(screen.getByRole('radio', { name: /entire network/i }))
+    await waitFor(() => expect(lastBucketsScope()).toBeUndefined())
+
+    fireEvent.click(screen.getByRole('radio', { name: /around arezzo/i }))
+    expect(radiusInput().value).toBe('12.5')
+    // The AOI is still there: selectable as a scope, and deletable.
+    expect(screen.getByRole('radio', { name: /area of interest/i })).toBeEnabled()
+    expect(screen.getByRole('button', { name: /delete aoi/i })).toBeInTheDocument()
+  })
+
+  it('does not require an AOI, and sends only radius_km to every availability request', async () => {
+    renderHarness()
+    vi.mocked(fetchAvailability).mockClear()
+    vi.mocked(fetchInstantAvailability).mockClear()
+    await selectAroundArezzo()
+    fireEvent.change(screen.getByLabelText('Reference instant (UTC)'), { target: { value: '2026-08-03T10:00' } })
+
+    await waitFor(() => expect(lastBucketsScope()).toEqual({ kind: 'radius', radiusKm: 30 }))
+    await waitFor(() =>
+      expect(vi.mocked(fetchInstantAvailability).mock.calls.at(-1)![0].scope).toEqual({ kind: 'radius', radiusKm: 30 }),
+    )
+    expect(vi.mocked(fetchAvailability).mock.calls.at(-1)![1]?.scope).toEqual({ kind: 'radius', radiusKm: 30 })
+    expect(screen.getByRole('button', { name: /load layer/i })).toBeEnabled()
+  })
+
+  it('keeps the 30 km layer and outline until Refresh, while availability already follows 10 km', async () => {
+    const fake = renderHarness()
+    await selectAroundArezzo()
+    const viewBefore = [fake.context.map.getView().getCenter(), fake.context.map.getView().getZoom()]
+    mockLayerResponse([stationFeature(1, 'Station A', 30)])
+    fireEvent.click(screen.getByRole('button', { name: /load layer/i }))
+    await waitFor(() => expect(screen.getByText(/1 station shown/i)).toBeInTheDocument())
+    expect(vi.mocked(fetchLayerObservations).mock.calls[0]![0].scope).toEqual({ kind: 'radius', radiusKm: 30 })
+    expect(appliedScope()).toBe('Within 30 km of Arezzo')
+    const width30 = outlineWidth(fake)
+    expect(width30).not.toBeNull()
+
+    fireEvent.change(radiusInput(), { target: { value: '10' } })
+    expect(screen.getByText('Changes not applied')).toBeInTheDocument()
+    await waitFor(() => expect(lastBucketsScope()).toEqual({ kind: 'radius', radiusKm: 10 }))
+    expect(fetchLayerObservations).toHaveBeenCalledTimes(1)
+    expect(appliedScope()).toBe('Within 30 km of Arezzo')
+    expect(screen.getByText(/1 station shown/i)).toBeInTheDocument()
+    expect(outlineWidth(fake)).toBe(width30)
+
+    mockLayerResponse([])
+    fireEvent.click(screen.getByRole('button', { name: /refresh layer/i }))
+    await waitFor(() => expect(appliedScope()).toBe('Within 10 km of Arezzo'))
+    expect(screen.queryByText('Changes not applied')).not.toBeInTheDocument()
+    expect(outlineWidth(fake)!).toBeCloseTo(width30! / 3, -2)
+    // The view is never moved or zoomed by the filter.
+    expect([fake.context.map.getView().getCenter(), fake.context.map.getView().getZoom()]).toEqual(viewBefore)
+
+    // Back to another scope: the outline disappears once that load applies.
+    fireEvent.click(screen.getByRole('radio', { name: /entire network/i }))
+    expect(outlineWidth(fake)).not.toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /refresh layer/i }))
+    await waitFor(() => expect(appliedScope()).toBe('Entire network'))
+    expect(outlineWidth(fake)).toBeNull()
+  })
+
+  it('never lets a late 30 km response overwrite the 10 km results', async () => {
+    renderHarness()
+    await selectAroundArezzo()
+
+    // Layer: the 30 km load is still in flight when the radius becomes
+    // 10 km. When it lands it is described as what it is - 30 km, with
+    // "Changes not applied" - while availability already follows 10 km.
+    const late = armDeferredLayerResponse()
+    fireEvent.click(screen.getByRole('button', { name: /load layer/i }))
+    fireEvent.change(radiusInput(), { target: { value: '10' } })
+    await waitFor(() => expect(lastBucketsScope()).toEqual({ kind: 'radius', radiusKm: 10 }))
+    await act(async () => late.resolveWith([stationFeature(1, 'Station A', 30), stationFeature(3, 'Station C', 31)]))
+    expect(appliedScope()).toBe('Within 30 km of Arezzo')
+    expect(screen.getByText('Changes not applied')).toBeInTheDocument()
+    expect(lastBucketsScope()).toEqual({ kind: 'radius', radiusKm: 10 })
+    mockLayerResponse([stationFeature(2, 'Station B', 25)])
+    fireEvent.click(screen.getByRole('button', { name: /refresh layer/i }))
+    await waitFor(() => expect(appliedScope()).toBe('Within 10 km of Arezzo'))
+    expect(screen.getByText(/1 station shown/i)).toBeInTheDocument()
+
+    // Instant summary: a 30 km answer arriving after the 10 km one is ignored.
+    const deferred: Array<(count: number) => void> = []
+    vi.mocked(fetchInstantAvailability).mockImplementation(
+      (query) =>
+        new Promise((resolve) => {
+          deferred.push((count) =>
+            resolve({
+              ok: true,
+              data: {
+                variable: AVAILABILITY.variable, at: query.at, max_age_seconds: query.maxAgeSeconds,
+                scope: echoScope(query.scope), exact_station_count: count, window_station_count: count,
+              },
+            }),
+          )
+        }),
+    )
+    fireEvent.change(radiusInput(), { target: { value: '30' } })
+    await waitFor(() => expect(deferred).toHaveLength(1))
+    fireEvent.change(radiusInput(), { target: { value: '10' } })
+    await waitFor(() => expect(deferred).toHaveLength(2))
+    await act(async () => deferred[1]!(2))
+    await waitFor(() => expect(screen.getAllByText('2 stations')).toHaveLength(2))
+    await act(async () => deferred[0]!(42))
+    expect(screen.queryByText('42 stations')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['', 'Enter a radius in kilometres.'],
+    ['0', 'The radius must be greater than 0 km.'],
+    ['-3', 'The radius must be greater than 0 km.'],
+    ['1500', 'The radius must be at most 1000 km.'],
+  ])('rejects %j next to the field and sends nothing with it', async (value, message) => {
+    renderHarness()
+    await selectAroundArezzo()
+    await waitFor(() => expect(lastBucketsScope()).toEqual({ kind: 'radius', radiusKm: 30 }))
+    vi.mocked(fetchAvailabilityBuckets).mockClear()
+    vi.mocked(fetchInstantAvailability).mockClear()
+    vi.mocked(fetchAvailability).mockClear()
+
+    fireEvent.change(radiusInput(), { target: { value } })
+    expect(screen.getByRole('alert')).toHaveTextContent(message)
+    expect(radiusInput()).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByRole('button', { name: /load layer/i })).toBeDisabled()
+    expect(screen.getAllByText(/Invalid "Around Arezzo" radius/).length).toBeGreaterThan(0)
+    expect(fetchAvailabilityBuckets).not.toHaveBeenCalled()
+    expect(fetchInstantAvailability).not.toHaveBeenCalled()
+    expect(fetchAvailability).not.toHaveBeenCalled()
+
+    fireEvent.change(radiusInput(), { target: { value: '5' } })
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    await waitFor(() => expect(lastBucketsScope()).toEqual({ kind: 'radius', radiusKm: 5 }))
+  })
+
+  it('leaves station selection working with the outline on the map', async () => {
+    const fake = renderHarness()
+    await selectAroundArezzo()
+    await loadStationA(fake)
+    expect(fake.context.radiusSource.getFeatures()).toHaveLength(1)
+    expect(screen.getByRole('tab', { name: 'Details' })).toHaveAttribute('aria-selected', 'true')
   })
 })

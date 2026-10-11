@@ -137,8 +137,14 @@ anything, and keep it up to date when the project's rules change.
   (`hooks/useAvailabilityCalendar.ts`), reacting to the in-preparation
   selection, never the applied layer.
 - Geographic scope (`hooks/meteoReducer.ts`'s `ScopeMode`/`resolveScope`):
-  "Entire network" or "Area of interest" (AOI bounding box, only selectable
-  once one exists), applied identically to the layer and to availability.
+  "Entire network", "Area of interest" (AOI bounding box, only selectable
+  once one exists) or "Around Arezzo" (`radius_km`, default 30, geodesic
+  `ST_DWithin` from the fixed centre lon 11.88068 / lat 43.46276 EPSG:4326 in
+  `backend/app/geo.py`, mirrored in `frontend/src/map/config.ts`; never
+  replace that centre), applied identically to the layer and to
+  availability. `bbox` and `radius_km` together are a 422. Responses echo
+  the applied scope (`spatial_mode`, `bbox`, `circle`); the map outline of the
+  circle follows the applied layer, not the typed radius.
   Redrawing/deleting the AOI while scoped to it surfaces as "Changes not
   applied" (or blocks loading if the scope becomes unusable), never silently.
 - Station observation history in Details (`hooks/useStationObservations.ts`,

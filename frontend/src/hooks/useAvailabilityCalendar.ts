@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
-import {
-  describeApiError, fetchAvailabilityBuckets, fetchInstantAvailability, type GeoScope,
-} from '../api/meteoClient'
+import { describeApiError, fetchAvailabilityBuckets, fetchInstantAvailability } from '../api/meteoClient'
 import type { InstantAvailabilityOut, TimeBucketOut } from '../types/meteo'
 import { createLatestRequestGuard } from '../utils/latestRequest'
 import {
@@ -10,7 +8,7 @@ import {
   utcMonthEndIso, utcMonthOf, utcMonthStartIso, type UtcMonth,
 } from '../utils/utcTime'
 import { useFetchState } from './asyncFetchState'
-import type { EffectiveScope, LoadStatus } from './meteoReducer'
+import { isScopeUsable, toGeoScope, type EffectiveScope, type LoadStatus } from './meteoReducer'
 
 export interface AvailabilityCalendarController {
   visibleMonth: UtcMonth
@@ -34,10 +32,6 @@ export interface AvailabilityCalendarController {
   instant: InstantAvailabilityOut | null
   instantStatus: LoadStatus
   instantError: string | null
-}
-
-function scopeParam(scope: EffectiveScope): GeoScope | undefined {
-  return scope.kind === 'aoi' ? { bbox: scope.bbox } : undefined
 }
 
 /**
@@ -74,12 +68,12 @@ export function useAvailabilityCalendar(params: {
   const scopeKey = JSON.stringify(params.scope)
   const scope = useMemo(() => params.scope, [scopeKey])
   // `'aoi-missing'` means "Area of interest" is the selected mode but there
-  // is currently no AOI to scope to - never silently fall back to the whole
-  // network here: no request must go out at all until the user draws one
-  // or switches back to "Entire network" explicitly (see MeteoLayerSection's
-  // GeoScopeSelect, and the identical rule in hooks/useMeteoLayer.ts's own
-  // `loadAvailability`).
-  const scopeUsable = scope.kind !== 'aoi-missing'
+  // is currently no AOI to scope to, `'radius-invalid'` that the typed
+  // radius is unusable - never silently fall back to the whole network
+  // here: no request must go out at all until the scope is usable again
+  // (see MeteoLayerSection's GeoScopeSelect, and the identical rule in
+  // hooks/useMeteoLayer.ts's own `loadAvailability`).
+  const scopeUsable = isScopeUsable(scope)
 
   const [visibleMonth, setVisibleMonth] = useState<UtcMonth>(() => utcMonthOf())
   const [selectedDay, setSelectedDay] = useState<string | null>(null)
@@ -133,7 +127,7 @@ export function useAvailabilityCalendar(params: {
     // fetched under the old scope can never repopulate the UI (see
     // `scopeUsable` above and its call sites in this file).
     const token = dailyGuard.start()
-    if (!variableCode || !scopeUsable) {
+    if (!variableCode || !isScopeUsable(scope)) {
       return undefined
     }
     const controller = new AbortController()
@@ -142,7 +136,7 @@ export function useAvailabilityCalendar(params: {
       {
         variableCode, granularity: 'day',
         start: utcMonthStartIso(visibleMonth), end: utcMonthEndIso(visibleMonth),
-        scope: scopeParam(scope),
+        scope: toGeoScope(scope),
       },
       { signal: controller.signal },
     ).then((result) => {
@@ -156,7 +150,7 @@ export function useAvailabilityCalendar(params: {
       }
     })
     return controller
-  }, [variableCode, visibleMonth, scope, scopeUsable, dailyGuard, dispatchDaily])
+  }, [variableCode, visibleMonth, scope, dailyGuard, dispatchDaily])
 
   useEffect(() => {
     const controller = loadDaily()
@@ -171,7 +165,7 @@ export function useAvailabilityCalendar(params: {
 
   const loadHourly = useCallback(() => {
     const token = hourlyGuard.start()
-    if (!variableCode || !selectedDay || !scopeUsable) {
+    if (!variableCode || !selectedDay || !isScopeUsable(scope)) {
       return undefined
     }
     const controller = new AbortController()
@@ -180,7 +174,7 @@ export function useAvailabilityCalendar(params: {
       {
         variableCode, granularity: 'hour',
         start: utcDayStartIso(selectedDay), end: utcDayEndIso(selectedDay),
-        scope: scopeParam(scope),
+        scope: toGeoScope(scope),
       },
       { signal: controller.signal },
     ).then((result) => {
@@ -194,7 +188,7 @@ export function useAvailabilityCalendar(params: {
       }
     })
     return controller
-  }, [variableCode, selectedDay, scope, scopeUsable, hourlyGuard, dispatchHourly])
+  }, [variableCode, selectedDay, scope, hourlyGuard, dispatchHourly])
 
   useEffect(() => {
     const controller = loadHourly()
@@ -213,13 +207,13 @@ export function useAvailabilityCalendar(params: {
 
   const loadInstant = useCallback(() => {
     const token = instantGuard.start()
-    if (!variableCode || atIso === null || !hasValidMaxAge || !scopeUsable) {
+    if (!variableCode || atIso === null || !hasValidMaxAge || !isScopeUsable(scope)) {
       return undefined
     }
     const controller = new AbortController()
     dispatchInstant({ type: 'loading' })
     void fetchInstantAvailability(
-      { variableCode, at: atIso, maxAgeSeconds, scope: scopeParam(scope) },
+      { variableCode, at: atIso, maxAgeSeconds, scope: toGeoScope(scope) },
       { signal: controller.signal },
     ).then((result) => {
       if (!instantGuard.isCurrent(token)) {
@@ -232,7 +226,7 @@ export function useAvailabilityCalendar(params: {
       }
     })
     return controller
-  }, [variableCode, atIso, maxAgeSeconds, hasValidMaxAge, scope, scopeUsable, instantGuard, dispatchInstant])
+  }, [variableCode, atIso, maxAgeSeconds, hasValidMaxAge, scope, instantGuard, dispatchInstant])
 
   useEffect(() => {
     const controller = loadInstant()

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef } from 'react'
 import { describeApiError, fetchAvailability, fetchLayerObservations, fetchVariables } from '../api/meteoClient'
 import type { MapContext } from '../map/createMap'
 import { applyMeteoFeatures, setMeteoSelectionStyle } from '../map/meteoLayer'
+import { clearRadiusOutline, showRadiusOutline } from '../map/radiusLayer'
 import type { BoundingBox4326 } from '../types/aoi'
 import type { LayerFeature } from '../types/meteo'
 import type { MaxAgePresetKey } from '../utils/maxAgePresets'
@@ -15,18 +16,21 @@ import {
   canLoadLayer,
   hasUnappliedChanges,
   initialMeteoState,
+  isScopeUsable,
   isStationLoaded,
+  layerScopeFromResponse,
   meteoReducer,
   resolveScope,
+  toGeoScope,
 } from './meteoReducer'
 
 export interface MeteoLayerController {
   state: MeteoState
   /** The geographic scope actually usable right now, from `state.scopeMode`
-   * reconciled against whether an AOI currently exists (see
-   * `meteoReducer.ts`, `resolveScope`) - read this instead of
-   * `state.scopeMode` alone to know whether "Area of interest" is actually
-   * selectable/usable this render. */
+   * reconciled against whether an AOI currently exists and whether the
+   * typed radius is valid (see `meteoReducer.ts`, `resolveScope`) - read
+   * this instead of `state.scopeMode` alone to know whether the selected
+   * scope is actually usable this render. */
   effectiveScope: EffectiveScope
   /** The selected station's feature from the applied load (EPSG:4326). */
   selectedStation: LayerFeature | null
@@ -38,6 +42,8 @@ export interface MeteoLayerController {
   setMaxAgeSeconds: (value: string) => void
   selectMaxAgePreset: (key: MaxAgePresetKey) => void
   selectScopeMode: (mode: ScopeMode) => void
+  /** "Around Arezzo" radius input, in kilometres, as typed. */
+  setRadiusKm: (value: string) => void
   setLayerVisible: (visible: boolean) => void
   loadLayer: () => void
   retryVariables: () => void
@@ -70,7 +76,7 @@ export function useMeteoLayer(
   // haven't changed - memoizing on its JSON gives a reference that only
   // actually changes when the resolved scope's content does, so effects/
   // callbacks below can honestly depend on `effectiveScope` itself.
-  const rawEffectiveScope = resolveScope(state.scopeMode, aoiBoundingBox)
+  const rawEffectiveScope = resolveScope(state.scopeMode, aoiBoundingBox, state.radiusKmInput)
   const effectiveScopeKey = JSON.stringify(rawEffectiveScope)
   const effectiveScope = useMemo(() => rawEffectiveScope, [effectiveScopeKey])
 
@@ -118,7 +124,7 @@ export function useMeteoLayer(
       // variable can never repopulate the availability (same rule as
       // hooks/useAvailabilityCalendar.ts's `scopeUsable`).
       const token = availabilityGuard.start()
-      if (scope.kind === 'aoi-missing') {
+      if (!isScopeUsable(scope)) {
         availabilityAbortRef.current = null
         dispatch({ type: 'availabilityUnavailable' })
         return
@@ -128,7 +134,7 @@ export function useMeteoLayer(
       dispatch({ type: 'availabilityLoading' })
       void fetchAvailability(code, {
         signal: controller.signal,
-        scope: scope.kind === 'aoi' ? { bbox: scope.bbox } : undefined,
+        scope: toGeoScope(scope),
       }).then((result) => {
         if (!availabilityGuard.isCurrent(token)) {
           return
@@ -189,14 +195,36 @@ export function useMeteoLayer(
     dispatch({ type: 'setScopeMode', mode })
   }, [])
 
+  const setRadiusKm = useCallback((value: string) => {
+    dispatch({ type: 'setRadiusKm', value })
+  }, [])
+
   const setLayerVisible = useCallback((visible: boolean) => {
     dispatch({ type: 'setLayerVisible', visible })
   }, [])
 
   // Background layer visibility mirrors state onto the OpenLayers layer.
+  // The radius outline describes this layer's scope, so it follows it.
   useEffect(() => {
     context?.meteoLayer.setVisible(state.isLayerVisible)
+    context?.radiusLayer.setVisible(state.isLayerVisible)
   }, [context, state.isLayerVisible])
+
+  // The outline shows the scope of the *applied* layer (from the response
+  // echo), never the radius being typed: it changes only after a successful
+  // load, together with the points it describes. The view is never moved.
+  // `appliedScope` is a new object only when a load succeeds.
+  const appliedScope = state.appliedQuery?.scope ?? null
+  useEffect(() => {
+    if (!context) {
+      return
+    }
+    if (appliedScope?.kind === 'radius') {
+      showRadiusOutline(context.radiusSource, appliedScope.center, appliedScope.radiusKm)
+    } else {
+      clearRadiusOutline(context.radiusSource)
+    }
+  }, [context, appliedScope])
 
   const selectedStation = useMemo(() => {
     if (mapSelection.selected?.kind !== 'station') {
@@ -227,7 +255,7 @@ export function useMeteoLayer(
 
   const loadLayer = useCallback(() => {
     const scope = effectiveScope
-    if (!context || !canLoadLayer(state, scope) || state.selectedVariableCode === null || scope.kind === 'aoi-missing') {
+    if (!context || !canLoadLayer(state, scope) || state.selectedVariableCode === null || !isScopeUsable(scope)) {
       return
     }
     const atIso = datetimeLocalToUtcIso(state.atInput)
@@ -244,7 +272,7 @@ export function useMeteoLayer(
     dispatch({ type: 'layerLoading' })
 
     void fetchLayerObservations(
-      { variableCode, at: atIso, maxAgeSeconds, scope: scope.kind === 'aoi' ? { bbox: scope.bbox } : undefined },
+      { variableCode, at: atIso, maxAgeSeconds, scope: toGeoScope(scope) },
       { signal: controller.signal },
     ).then((result) => {
       if (!layerGuard.isCurrent(token)) {
@@ -293,7 +321,7 @@ export function useMeteoLayer(
           isCircular: collection.meta.variable.is_circular,
           at: collection.meta.at,
           maxAgeSeconds: collection.meta.max_age_seconds,
-          scope,
+          scope: layerScopeFromResponse(collection.meta.scope),
         },
       })
     })
@@ -319,6 +347,7 @@ export function useMeteoLayer(
     setMaxAgeSeconds,
     selectMaxAgePreset,
     selectScopeMode,
+    setRadiusKm,
     setLayerVisible,
     loadLayer,
     retryVariables,
