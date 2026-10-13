@@ -534,6 +534,8 @@ $$;
 COMMENT ON FUNCTION staging.import_itis(float8, float8, text, text, boolean, boolean) IS 'Promote ITIS outtemp (AIR_TEMP) and outhumidity (REL_HUMIDITY), context INSTANT_UNKNOWN_LEVEL (instantaneous, height not documented). Local dataora converted with the supplied IANA timezone; ambiguous/nonexistent times rejected. p_replay = true rereads every row and leaves loaded untouched.';
 
 -- AirQino instantaneous readings (CNR / AQ). smart_id is the station code.
+-- Sensors are installed about 4 m above ground (maintainer, 2026-10-13):
+-- context INSTANT_4M.
 --
 -- Station position (creation and coordinate updates authorized by the
 -- maintainer) is derived from the WHOLE staging table, never from the rows
@@ -575,7 +577,7 @@ BEGIN
     IF NOT FOUND THEN
         RAISE EXCEPTION 'Provider CNR / network AQ not found; load database/init/03-data.sql';
     END IF;
-    SELECT pkid INTO STRICT context_id FROM uhai.meteo_context WHERE code = 'INSTANT_UNKNOWN_LEVEL';
+    SELECT pkid INTO STRICT context_id FROM uhai.meteo_context WHERE code = 'INSTANT_4M';
     PERFORM staging.create_meteo_import_tables();
 
     -- timestamp_utc is explicitly UTC, independent of the session time zone.
@@ -666,7 +668,7 @@ BEGIN
     -- resolvable position) stays pending: invalid, or a conflict.
     INSERT INTO pg_temp.meteo_import_measurement
         (row_ref, selected, station_code, station_pkid, variable_code, context_code, observed_at, value, status)
-    SELECT m.row_ctid::text, m.selected, m.station_code, st.pkid, m.variable_code, 'INSTANT_UNKNOWN_LEVEL',
+    SELECT m.row_ctid::text, m.selected, m.station_code, st.pkid, m.variable_code, 'INSTANT_4M',
            m.event_time, m.value,
            CASE WHEN m.value IS NULL THEN 'invalid'
                 WHEN m.selected AND st.pkid IS NULL THEN CASE WHEN m.valid THEN 'conflict' ELSE 'invalid' END END
@@ -707,7 +709,7 @@ BEGIN
     RETURN NEXT;
 END;
 $$;
-COMMENT ON FUNCTION staging.import_airqino2(boolean) IS 'Promote instantaneous AirQino temperature (AIR_TEMP) and relative humidity (REL_HUMIDITY), context INSTANT_UNKNOWN_LEVEL, provider CNR / network AQ. Station position from the most recent non-ambiguous admissible reading of the whole staging table. p_replay = true rereads every row and leaves loaded untouched.';
+COMMENT ON FUNCTION staging.import_airqino2(boolean) IS 'Promote instantaneous AirQino temperature (AIR_TEMP) and relative humidity (REL_HUMIDITY), context INSTANT_4M (sensors about 4 m above ground), provider CNR / network AQ. Station position from the most recent non-ambiguous admissible reading of the whole staging table. p_replay = true rereads every row and leaves loaded untouched.';
 
 -- SkyTel Arezzo instantaneous readings (SKYTEL / STA). station (a Weather
 -- Underground PWS ID) is the station code; observedat is UTC, temperature
@@ -716,6 +718,9 @@ COMMENT ON FUNCTION staging.import_airqino2(boolean) IS 'Promote instantaneous A
 -- follows the same whole-table rule as staging.import_airqino2: the most
 -- recent non-ambiguous admissible reading, so coordinates that differ only
 -- in precision never conflict and replays converge.
+-- One statement, no work tables (as staging.import_sir), with the rules of
+-- the shared helpers used by staging.import_airqino2. ctid identifies a raw
+-- row only within this locked call; it is never used to order observations.
 CREATE OR REPLACE FUNCTION staging.import_skytel(p_replay boolean DEFAULT false)
 RETURNS TABLE (rows_read bigint, rows_loaded bigint, rows_rejected bigint,
     measurements_inserted bigint, measurements_duplicate bigint, measurements_invalid bigint,
@@ -726,8 +731,8 @@ LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog, pg_temp
 DECLARE
     network_id int4;
     context_id int4;
-    promoted record;
-    conflict record;
+    conflict_messages text[];
+    conflict_message text;
 BEGIN
     IF p_replay IS NULL THEN
         RAISE EXCEPTION 'p_replay must be true or false';
@@ -740,145 +745,191 @@ BEGIN
     IF NOT FOUND THEN
         RAISE EXCEPTION 'Provider SKYTEL / network STA not found; load database/init/03-data.sql';
     END IF;
-    SELECT pkid INTO STRICT context_id FROM uhai.meteo_context WHERE code = 'INSTANT_UNKNOWN_LEVEL';
-    PERFORM staging.create_meteo_import_tables();
+    SELECT pkid INTO context_id FROM uhai.meteo_context WHERE code = 'INSTANT_UNKNOWN_LEVEL';
+    IF context_id IS NULL OR (SELECT count(*) FROM uhai.meteo_variable
+                              WHERE code IN ('AIR_TEMP', 'REL_HUMIDITY')) <> 2 THEN
+        RAISE EXCEPTION 'Unknown operational variable or context code; load database/init/03-data.sql';
+    END IF;
 
-    -- observedat is explicitly UTC, independent of the session time zone.
-    DROP TABLE IF EXISTS pg_temp.sk_import_row;
-    CREATE TEMP TABLE sk_import_row ON COMMIT DROP AS
-    SELECT t.ctid AS row_ctid, (p_replay OR t.loaded = 0) AS selected,
-           nullif(btrim(t.station), '') AS station_code,
-           staging.parse_timestamp(regexp_replace(btrim(t.observedat), '(Z|\+00:00)$', '')) AT TIME ZONE 'UTC'
-               AS event_time,
-           staging.parse_float8(t.lat) AS lat, staging.parse_float8(t.lon) AS lon,
-           t.temperature, t.humidity
-    FROM staging.meteo_skytel t;
-    ALTER TABLE pg_temp.sk_import_row ADD COLUMN rejected boolean;
-    -- Temperature and humidity both exactly zero is a missing-value
-    -- placeholder (maintainer decision, 2026-10-11): the row is rejected and
-    -- stays pending. A single zero is a valid measurement.
-    UPDATE pg_temp.sk_import_row SET rejected =
-        station_code IS NULL OR length(station_code) > 100 OR event_time IS NULL
-        OR lat IS NULL OR lon IS NULL OR NOT (lat BETWEEN -90 AND 90 AND lon BETWEEN -180 AND 180)
-        OR (staging.is_absent_measurement(temperature) AND staging.is_absent_measurement(humidity))
-        OR (staging.parse_float8(temperature) = 0 AND staging.parse_float8(humidity) = 0);
-    UPDATE pg_temp.sk_import_row SET rejected = rejected IS NOT FALSE;
-
-    -- Every available measurement of the source (loaded or not), with the
-    -- same validity and conflict rules staging.promote_meteo_measurements applies.
-    DROP TABLE IF EXISTS pg_temp.sk_measurement;
-    CREATE TEMP TABLE sk_measurement ON COMMIT DROP AS
-    SELECT r.row_ctid, r.selected, r.station_code, r.event_time, r.lat, r.lon,
-           v.variable_code, mv.pkid AS variable_pkid, p.value,
-           (p.value IS NOT NULL AND (mv.valid_min IS NULL OR p.value >= mv.valid_min)
-            AND (mv.valid_max IS NULL OR p.value <= mv.valid_max)) AS valid,
-           false AS conflicting
-    FROM pg_temp.sk_import_row r
-    CROSS JOIN LATERAL (VALUES ('AIR_TEMP', r.temperature), ('REL_HUMIDITY', r.humidity)) v(variable_code, raw)
-    CROSS JOIN LATERAL (SELECT staging.parse_float8(v.raw) AS value) p
-    JOIN uhai.meteo_variable mv ON mv.code = v.variable_code
-    WHERE NOT r.rejected AND NOT staging.is_absent_measurement(v.raw);
-    UPDATE pg_temp.sk_measurement m SET conflicting = true
-        FROM (SELECT station_code, variable_pkid, event_time FROM pg_temp.sk_measurement WHERE valid
-              GROUP BY station_code, variable_pkid, event_time HAVING count(DISTINCT value) > 1) a
-        WHERE m.valid AND m.station_code = a.station_code AND m.variable_pkid = a.variable_pkid
-          AND m.event_time = a.event_time;
-    UPDATE pg_temp.sk_measurement m SET conflicting = true
-        FROM uhai.meteo_station st, uhai.meteo_observation o
-        WHERE m.valid AND NOT m.conflicting
-          AND st.fk_meteo_network = network_id AND st.code = m.station_code
-          AND o.fk_meteo_station = st.pkid AND o.fk_meteo_variable = m.variable_pkid
-          AND o.observed_at = m.event_time
-          AND (o.value <> m.value OR o.fk_meteo_context <> context_id);
-
-    -- One position per station code; lat/lon of an instant are used only
-    -- when all its admissible readings agree (positions = 1).
-    DROP TABLE IF EXISTS pg_temp.sk_position;
-    CREATE TEMP TABLE sk_position ON COMMIT DROP AS
-    WITH admissible AS (
-        SELECT min(station_code) AS station_code, min(event_time) AS event_time,
+    WITH source_row AS (
+        -- observedat is explicitly UTC, independent of the session time zone.
+        SELECT t.ctid AS row_ctid, (p_replay OR t.loaded = 0) AS selected,
+               nullif(btrim(t.station), '') AS station_code,
+               staging.parse_timestamp(regexp_replace(btrim(t.observedat), '(Z|\+00:00)$', ''))
+                   AT TIME ZONE 'UTC' AS observed_at,
+               staging.parse_float8(t.lat) AS lat, staging.parse_float8(t.lon) AS lon,
+               t.temperature, t.humidity
+        FROM staging.meteo_skytel t
+    ), checked_row AS (
+        -- Temperature and humidity both exactly zero is a missing-value
+        -- placeholder (maintainer decision, 2026-10-11): the row is rejected
+        -- and stays pending. A single zero is a valid measurement, also when
+        -- the other value is absent or unparsable.
+        SELECT r.*,
+               (r.station_code IS NULL OR length(r.station_code) > 100 OR r.observed_at IS NULL
+                OR r.lat IS NULL OR r.lon IS NULL
+                OR NOT (r.lat BETWEEN -90 AND 90 AND r.lon BETWEEN -180 AND 180)
+                OR (staging.is_absent_measurement(r.temperature) AND staging.is_absent_measurement(r.humidity))
+                OR (staging.parse_float8(r.temperature) = 0 AND staging.parse_float8(r.humidity) = 0) IS TRUE
+               ) IS NOT FALSE AS rejected
+        FROM source_row r
+    ), measurement AS (
+        -- Every available measurement of the source (pending or not): rows
+        -- outside this run are used only for source conflicts and positions.
+        SELECT r.row_ctid, r.selected, r.station_code, r.observed_at, r.lat, r.lon,
+               v.pkid AS variable_pkid, p.value,
+               (p.value > '-Infinity'::float8 AND p.value < 'Infinity'::float8
+                AND (v.valid_min IS NULL OR p.value >= v.valid_min)
+                AND (v.valid_max IS NULL OR p.value <= v.valid_max)) IS TRUE AS valid
+        FROM checked_row r
+        CROSS JOIN LATERAL (VALUES ('AIR_TEMP', r.temperature), ('REL_HUMIDITY', r.humidity)) m(variable_code, raw)
+        JOIN uhai.meteo_variable v ON v.code = m.variable_code
+        CROSS JOIN LATERAL (SELECT staging.parse_float8(m.raw) AS value) p
+        WHERE NOT r.rejected AND NOT staging.is_absent_measurement(m.raw)
+    ), source_conflict AS (
+        -- Source rows (loaded or not) disagreeing on one identity: no row wins.
+        SELECT station_code, variable_pkid, observed_at
+        FROM measurement WHERE valid
+        GROUP BY station_code, variable_pkid, observed_at
+        HAVING count(DISTINCT value) > 1
+    ), compared AS (
+        -- conflicting: a valid value that disagrees with the source or with
+        -- the stored observation (value or context); never overwritten.
+        SELECT m.*, st.pkid AS station_pkid, o.fk_meteo_station IS NOT NULL AS stored,
+               (m.valid AND (sc.station_code IS NOT NULL
+                             OR o.value <> m.value OR o.fk_meteo_context <> context_id)) IS TRUE AS conflicting
+        FROM measurement m
+        LEFT JOIN source_conflict sc
+          ON sc.station_code = m.station_code AND sc.variable_pkid = m.variable_pkid
+         AND sc.observed_at = m.observed_at
+        LEFT JOIN uhai.meteo_station st ON st.fk_meteo_network = network_id AND st.code = m.station_code
+        LEFT JOIN uhai.meteo_observation o
+          ON o.fk_meteo_station = st.pkid AND o.fk_meteo_variable = m.variable_pkid
+         AND o.observed_at = m.observed_at
+    ), admissible AS (
+        -- One position per station code; lat/lon of an instant are used only
+        -- when all its admissible readings agree (positions = 1).
+        SELECT min(station_code) AS station_code, min(observed_at) AS observed_at,
                min(lat) AS lat, min(lon) AS lon
-        FROM pg_temp.sk_measurement
+        FROM compared
         GROUP BY row_ctid
-        HAVING bool_or(valid AND NOT conflicting) AND NOT bool_or(valid AND conflicting)
+        HAVING bool_or(valid AND NOT conflicting) AND NOT bool_or(conflicting)
     ), per_instant AS (
-        SELECT station_code, event_time, count(DISTINCT (lat, lon)) AS positions,
+        SELECT station_code, observed_at, count(DISTINCT (lat, lon)) AS positions,
                min(lat) AS lat, min(lon) AS lon
-        FROM admissible GROUP BY station_code, event_time
+        FROM admissible GROUP BY station_code, observed_at
     ), latest AS (
-        SELECT DISTINCT ON (station_code) station_code, event_time, positions
-        FROM per_instant ORDER BY station_code, event_time DESC
+        SELECT DISTINCT ON (station_code) station_code, observed_at, positions
+        FROM per_instant ORDER BY station_code, observed_at DESC
     ), resolved AS (
-        SELECT DISTINCT ON (station_code) station_code, event_time, lat, lon
-        FROM per_instant WHERE positions = 1 ORDER BY station_code, event_time DESC
-    )
-    SELECT l.station_code, l.event_time AS latest_time, l.positions > 1 AS latest_conflict,
-           r.event_time AS position_time, r.lat, r.lon
-    FROM latest l LEFT JOIN resolved r USING (station_code);
-
-    -- Readable labels supplied by the maintainer (2026-10-11); any other
-    -- station is labelled with its code. Existing labels are never changed.
-    WITH label (station_code, display_name) AS (VALUES
-        ('IARAREZZ2', 'SkyTel - Via Fiorentina 218/A, Arezzo'),
-        ('ITOSCANA327', 'Località Stroppiello')
-    ), created AS (
+        SELECT DISTINCT ON (station_code) station_code, observed_at, lat, lon
+        FROM per_instant WHERE positions = 1 ORDER BY station_code, observed_at DESC
+    ), station_position AS (
+        SELECT l.station_code, l.observed_at AS latest_time, l.positions > 1 AS latest_conflict,
+               r.observed_at AS position_time, r.lat, r.lon
+        FROM latest l LEFT JOIN resolved r USING (station_code)
+    ), candidate AS (
+        -- A measurement of a station that does not exist and cannot be
+        -- created (no resolvable position) stays pending as a conflict.
+        SELECT c.*,
+               CASE WHEN NOT c.valid THEN 'invalid'
+                    WHEN c.conflicting THEN 'conflict'
+                    WHEN c.stored THEN 'duplicate'
+                    WHEN c.station_pkid IS NULL AND p.position_time IS NULL THEN 'conflict'
+               END AS status
+        FROM compared c
+        LEFT JOIN station_position p ON p.station_code = c.station_code
+        WHERE c.selected
+    ), series_conflict AS (
+        -- One context per station/variable series: the stored series (one row
+        -- suffices, the rule holds for all of them) must use this context.
+        SELECT s.station_pkid, s.variable_pkid
+        FROM (SELECT DISTINCT station_pkid, variable_pkid FROM candidate
+              WHERE status IS NULL AND station_pkid IS NOT NULL) s
+        CROSS JOIN LATERAL (SELECT o.fk_meteo_context FROM uhai.meteo_observation o
+                            WHERE o.fk_meteo_station = s.station_pkid
+                              AND o.fk_meteo_variable = s.variable_pkid LIMIT 1) stored_series
+        WHERE stored_series.fk_meteo_context <> context_id
+    ), classified AS (
+        SELECT c.row_ctid, c.station_code, c.station_pkid, c.variable_pkid, c.observed_at, c.value,
+               COALESCE(c.status, CASE
+                   WHEN x.station_pkid IS NOT NULL THEN 'conflict'
+                   -- Identical repetitions in the source: insert once, count the rest.
+                   WHEN row_number() OVER (PARTITION BY c.station_code, c.variable_pkid, c.observed_at,
+                                                        c.status IS NULL AND x.station_pkid IS NULL
+                                           ORDER BY c.row_ctid) > 1 THEN 'duplicate'
+                   ELSE 'inserted' END) AS status
+        FROM candidate c
+        LEFT JOIN series_conflict x ON x.station_pkid = c.station_pkid AND x.variable_pkid = c.variable_pkid
+    ), new_station AS (
+        -- Only stations that receive an observation are created: no orphans.
+        -- Readable labels supplied by the maintainer (2026-10-11); any other
+        -- station is labelled with its code. Existing labels are never changed.
         INSERT INTO uhai.meteo_station (fk_meteo_network, code, display_name, geom)
         SELECT network_id, p.station_code, coalesce(l.display_name, p.station_code),
                public.ST_SetSRID(public.ST_MakePoint(p.lon, p.lat), 4326)
-        FROM pg_temp.sk_position p
-        LEFT JOIN label l ON l.station_code = p.station_code
-        WHERE p.position_time IS NOT NULL
-          AND NOT EXISTS (SELECT 1 FROM uhai.meteo_station st
-                          WHERE st.fk_meteo_network = network_id AND st.code = p.station_code)
-          AND EXISTS (SELECT 1 FROM pg_temp.sk_measurement m
-                      WHERE m.station_code = p.station_code AND m.selected AND m.valid AND NOT m.conflicting)
+        FROM station_position p
+        LEFT JOIN (VALUES
+            ('IARAREZZ2', 'SkyTel - Via Fiorentina 218/A, Arezzo'),
+            ('ITOSCANA327', 'Località Stroppiello')
+        ) l(station_code, display_name) ON l.station_code = p.station_code
+        WHERE p.station_code IN (SELECT station_code FROM classified
+                                 WHERE status = 'inserted' AND station_pkid IS NULL)
         ORDER BY p.station_code
-        RETURNING pkid
+        RETURNING pkid, code
+    ), inserted AS (
+        INSERT INTO uhai.meteo_observation
+            (fk_meteo_station, fk_meteo_variable, fk_meteo_context, observed_at, value, registered_at)
+        SELECT COALESCE(c.station_pkid, ns.pkid), c.variable_pkid, context_id, c.observed_at, c.value, NULL
+        FROM classified c LEFT JOIN new_station ns ON ns.code = c.station_code
+        WHERE c.status = 'inserted'
+        ORDER BY 1, 2, 4
+        RETURNING 1
+    ), moved AS (
+        -- Existing stations follow their resolved position; stations created
+        -- above already have it.
+        UPDATE uhai.meteo_station st
+            SET geom = public.ST_SetSRID(public.ST_MakePoint(p.lon, p.lat), 4326)
+            FROM station_position p
+            WHERE st.fk_meteo_network = network_id AND st.code = p.station_code
+              AND p.position_time IS NOT NULL
+              AND (public.ST_X(st.geom) IS DISTINCT FROM p.lon OR public.ST_Y(st.geom) IS DISTINCT FROM p.lat)
+            RETURNING 1
+    ), marked AS (
+        -- A row is loaded only when every available measurement in it was
+        -- inserted or identical; any invalid or conflicting one keeps it pending.
+        UPDATE staging.meteo_skytel t SET loaded = t.loaded + 1
+            FROM (SELECT row_ctid FROM classified GROUP BY row_ctid
+                  HAVING bool_and(status IN ('inserted', 'duplicate'))) c
+            WHERE NOT p_replay AND t.ctid = c.row_ctid
+            RETURNING 1
     )
-    INSERT INTO pg_temp.meteo_import_new_station SELECT pkid FROM created;
-
-    -- A selected measurement of a station that could not be created (no
-    -- resolvable position) stays pending: invalid, or a conflict.
-    INSERT INTO pg_temp.meteo_import_measurement
-        (row_ref, selected, station_code, station_pkid, variable_code, context_code, observed_at, value, status)
-    SELECT m.row_ctid::text, m.selected, m.station_code, st.pkid, m.variable_code, 'INSTANT_UNKNOWN_LEVEL',
-           m.event_time, m.value,
-           CASE WHEN m.value IS NULL THEN 'invalid'
-                WHEN m.selected AND st.pkid IS NULL THEN CASE WHEN m.valid THEN 'conflict' ELSE 'invalid' END END
-    FROM pg_temp.sk_measurement m
-    LEFT JOIN uhai.meteo_station st ON st.fk_meteo_network = network_id AND st.code = m.station_code;
-
-    promoted := staging.promote_meteo_measurements();
-    stations_inserted := staging.finish_meteo_new_stations();
-
-    UPDATE uhai.meteo_station st
-        SET geom = public.ST_SetSRID(public.ST_MakePoint(p.lon, p.lat), 4326)
-        FROM pg_temp.sk_position p
-        WHERE st.fk_meteo_network = network_id AND st.code = p.station_code AND p.position_time IS NOT NULL
-          AND (public.ST_X(st.geom) IS DISTINCT FROM p.lon OR public.ST_Y(st.geom) IS DISTINCT FROM p.lat);
-    GET DIAGNOSTICS coordinates_updated = ROW_COUNT;
-
-    SELECT count(*) INTO coordinate_conflicts FROM pg_temp.sk_position WHERE latest_conflict;
-    FOR conflict IN SELECT * FROM pg_temp.sk_position WHERE latest_conflict ORDER BY station_code LOOP
-        RAISE WARNING 'SkyTel station %: discordant coordinates at %; %', conflict.station_code, conflict.latest_time,
-            CASE WHEN conflict.position_time IS NULL
-                 THEN 'no resolvable position: existing geometry kept, a new station is not created'
-                 ELSE format('using the position observed at %s', conflict.position_time) END;
+    SELECT r.rows_read, (SELECT count(*) FROM marked), r.rows_rejected,
+           k.inserted, k.duplicate, k.invalid, k.conflict, 0,
+           (SELECT count(*) FROM new_station), (SELECT count(*) FROM moved),
+           q.conflicts, q.messages
+    INTO rows_read, rows_loaded, rows_rejected,
+         measurements_inserted, measurements_duplicate, measurements_invalid, measurements_conflict,
+         measurements_unsupported, stations_inserted, coordinates_updated, coordinate_conflicts,
+         conflict_messages
+    FROM (SELECT count(*) AS rows_read, count(*) FILTER (WHERE rejected) AS rows_rejected
+          FROM checked_row WHERE selected) r,
+         (SELECT count(*) FILTER (WHERE status = 'inserted') AS inserted,
+                 count(*) FILTER (WHERE status = 'duplicate') AS duplicate,
+                 count(*) FILTER (WHERE status = 'invalid') AS invalid,
+                 count(*) FILTER (WHERE status = 'conflict') AS conflict
+          FROM classified) k,
+         (SELECT count(*) AS conflicts,
+                 array_agg(format('SkyTel station %s: discordant coordinates at %s; %s',
+                                  station_code, latest_time,
+                                  CASE WHEN position_time IS NULL
+                                       THEN 'no resolvable position: existing geometry kept, a new station is not created'
+                                       ELSE format('using the position observed at %s', position_time) END)
+                           ORDER BY station_code) AS messages
+          FROM station_position WHERE latest_conflict) q;
+    FOREACH conflict_message IN ARRAY coalesce(conflict_messages, '{}') LOOP
+        RAISE WARNING '%', conflict_message;
     END LOOP;
-
-    SELECT count(*), count(*) FILTER (WHERE rejected), 0
-        INTO rows_read, rows_rejected, measurements_unsupported
-        FROM pg_temp.sk_import_row WHERE selected;
-    rows_loaded := 0;
-    IF NOT p_replay THEN
-        UPDATE staging.meteo_skytel t SET loaded = loaded + 1
-            FROM staging.complete_meteo_import_rows() c WHERE t.ctid = c.row_ref::tid;
-        GET DIAGNOSTICS rows_loaded = ROW_COUNT;
-    END IF;
-    measurements_inserted := promoted.measurements_inserted;
-    measurements_duplicate := promoted.measurements_duplicate;
-    measurements_invalid := promoted.measurements_invalid;
-    measurements_conflict := promoted.measurements_conflict;
     RETURN NEXT;
 END;
 $$;

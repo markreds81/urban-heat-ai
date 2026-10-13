@@ -500,8 +500,9 @@ be interpreted as rewriting historical import provenance; record that provenance
 separately. An automated historical import log is not yet implemented.
 
 The operational observations were rebuilt in the long model on 2026-10-10
-from the staging tables (SIR, ITIS, AirQino instantaneous). See
-SkyTel Arezzo (2 stations, instantaneous hourly readings) was imported on
-2026-10-11 with `staging.import_skytel`. See
-`database/README.md` for the source mappings, the measurement contexts, the
+from the staging tables (SIR, ITIS, AirQino instantaneous). AirQino
+observations use context INSTANT_4M since 2026-10-13 (sensors about 4 m above
+ground). SkyTel Arezzo (2 stations, instantaneous readings every 5 minutes) was
+imported with `staging.import_skytel` on 2026-10-13, replacing the hourly
+extract of 2026-10-11. See `database/README.md` for the source mappings, the measurement contexts, the
 `loaded`/replay policy, the transition procedure and its verified counts.

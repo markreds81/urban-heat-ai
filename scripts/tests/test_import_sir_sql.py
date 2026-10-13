@@ -136,7 +136,7 @@ class SirImportTest(unittest.TestCase):
     def test_fixed_data_loaded_by_init(self):
         with DisposableDatabase('uhai_sir_test') as db, db.connect() as c:
             self.assertEqual(c.execute('SELECT count(*) FROM uhai.meteo_variable').fetchone(), (6,))
-            self.assertEqual(c.execute('SELECT count(*) FROM uhai.meteo_context').fetchone(), (6,))
+            self.assertEqual(c.execute('SELECT count(*) FROM uhai.meteo_context').fetchone(), (7,))
             networks = c.execute('''SELECT src.code, n.code FROM uhai.meteo_network n
                                     JOIN uhai.meteo_source src ON src.pkid = n.fk_meteo_source
                                     ORDER BY src.code''').fetchall()

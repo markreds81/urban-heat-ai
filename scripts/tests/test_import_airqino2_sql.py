@@ -36,9 +36,9 @@ class Airqino2ImportTest(unittest.TestCase):
                                          measurements_unsupported=0, stations_inserted=1, coordinates_updated=1,
                                          coordinate_conflicts=0))
             rows = long_rows(c)
-            self.assertIn(('SMART1', 'AIR_TEMP', 'INSTANT_UNKNOWN_LEVEL', '2026-08-01 12:00', 32.2), rows)
-            self.assertIn(('SMART1', 'AIR_TEMP', 'INSTANT_UNKNOWN_LEVEL', '2026-08-01 08:00', 0.0), rows)
-            self.assertIn(('SMART1', 'REL_HUMIDITY', 'INSTANT_UNKNOWN_LEVEL', '2026-08-01 11:00', 55.0), rows)
+            self.assertIn(('SMART1', 'AIR_TEMP', 'INSTANT_4M', '2026-08-01 12:00', 32.2), rows)
+            self.assertIn(('SMART1', 'AIR_TEMP', 'INSTANT_4M', '2026-08-01 08:00', 0.0), rows)
+            self.assertIn(('SMART1', 'REL_HUMIDITY', 'INSTANT_4M', '2026-08-01 11:00', 55.0), rows)
             self.assertNotIn('2026-08-01 09:00', [r[3] for r in rows if r[1] == 'AIR_TEMP'])
             self.assertEqual(c.execute('''SELECT code, display_name, public.ST_X(geom), public.ST_Y(geom)
                                           FROM uhai.meteo_station ORDER BY code''').fetchall(),

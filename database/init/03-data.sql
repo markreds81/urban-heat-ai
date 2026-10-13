@@ -64,6 +64,8 @@ INSERT INTO uhai.meteo_context (code, processing, period_seconds, level_type, le
     ('INSTANT_UNKNOWN_LEVEL', 'instant', NULL, 'unknown', NULL,
         'Instantaneous value; sensor height not documented by the source'),
     ('UNSPECIFIED', 'unknown', NULL, 'unknown', NULL,
-        'Temporal processing (instantaneous or interval statistic) and sensor height not documented by the source');
+        'Temporal processing (instantaneous or interval statistic) and sensor height not documented by the source'),
+    ('INSTANT_4M', 'instant', NULL, 'height_above_ground', 4,
+        'Instantaneous value at about 4 m above ground (approximate installation height stated by the network operator)');
 
 COMMIT;

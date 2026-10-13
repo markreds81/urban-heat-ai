@@ -146,6 +146,7 @@ the database itself, never a relabel of existing observations.
 | SUM_900S_SURFACE | sum | 900 s ending at `observed_at` | ground/water surface |
 | INSTANT_UNKNOWN_LEVEL | instant | - | not documented |
 | UNSPECIFIED | not documented | - | not documented (defined, currently unused) |
+| INSTANT_4M | instant | - | about 4 m above ground (approximate installation height; AirQino) |
 
 Not added (no source data with a verified meaning): WIND_GUST,
 SOLAR_RADIATION, GLOBAL_RADIATION (a distinct second radiation variable would
@@ -174,8 +175,8 @@ interval); maintainer confirmations recorded below.
 | SIR B13011, level 1, [1,0,900] | PRECIPITATION | kg m-2 | none (1 kg m-2 of water = 1 mm) | sum over the 900 s ending at `observed_at` | supported |
 | SIR B13012, level 1, [1,0,900] | - | m | - | fresh snow depth "accumulated" over 900 s | **suspended** |
 | SIR other variables/levels/time ranges | - | - | - | - | unsupported (none present today) |
-| AirQino2 `temperature` | AIR_TEMP | °C (maintainer) | none | instant (maintainer, 2026-10-09); height not documented | supported |
-| AirQino2 `humidity` | REL_HUMIDITY | % (maintainer) | none | same (INSTANT_UNKNOWN_LEVEL) | supported |
+| AirQino2 `temperature` | AIR_TEMP | °C (maintainer) | none | instant (maintainer, 2026-10-09); about 4 m above ground (maintainer, 2026-10-13; INSTANT_4M) | supported |
+| AirQino2 `humidity` | REL_HUMIDITY | % (maintainer) | none | same (INSTANT_4M) | supported |
 | SkyTel `temperature` | AIR_TEMP | °C (maintainer, 2026-10-11) | none | instant (maintainer); height not documented (INSTANT_UNKNOWN_LEVEL) | supported |
 | SkyTel `humidity` | REL_HUMIDITY | % (maintainer) | none | INSTANT_UNKNOWN_LEVEL | supported |
 | ITIS `outtemp` | AIR_TEMP | °C (data owner, 2026-10-08) | none | instant (`dataora` is the measurement instant); height not documented (INSTANT_UNKNOWN_LEVEL) | supported |
@@ -207,15 +208,17 @@ Notes:
 
 ## Import functions
 
-Each import is an explicit call; initialization never invokes one. ITIS,
-AirQino and SkyTel share the same set-based steps over temporary work tables
+Each import is an explicit call; initialization never invokes one. ITIS and
+AirQino share the same set-based steps over temporary work tables
 (`staging.create_meteo_import_tables`, `staging.promote_meteo_measurements`,
 `staging.finish_meteo_new_stations`, `staging.complete_meteo_import_rows`):
 every staging row is unpivoted into one candidate measurement per supported
-field (`CROSS JOIN LATERAL`). `staging.import_sir` applies the same rules in a
-single SQL statement without work tables (one measurement per SIR staging row,
-station codes computed per staging station), because the temporary-table
-version did not complete in two hours on 10.8 million rows. The rules are:
+field (`CROSS JOIN LATERAL`). `staging.import_sir` and `staging.import_skytel`
+apply the same rules in a single SQL statement without work tables (SIR: one
+measurement per staging row, station codes computed per staging station),
+because the temporary-table version did not complete in two hours on 10.8
+million SIR rows; they create only stations that receive an observation.
+The rules are:
 
 - absent value (NULL, blank, literal `NULL`): no measurement;
 - unparsable text, NaN, ±Infinity or outside the variable bounds: `invalid`;
@@ -305,8 +308,9 @@ Provider `CNR` / CNR, network `AQ` / AirQino (from `init/03-data.sql`). `smart_i
 the station code; missing stations are created with it as code and display
 name, no elevation. `timestamp_utc` is UTC (`YYYY-MM-DD HH:MM:SS`, optional
 `T`, fraction, `Z`/`+00:00`), independent of the session time zone.
-Temperature is Celsius and humidity percent (maintainer, 2026-10-09), context
-INSTANT_UNKNOWN_LEVEL.
+Temperature is Celsius and humidity percent (maintainer, 2026-10-09). The
+sensors are installed about 4 m above ground (maintainer, 2026-10-13): context
+INSTANT_4M (INSTANT_UNKNOWN_LEVEL until then; see "AirQino sensor height").
 
 Coordinates (creation and updates authorized by the maintainer) are derived
 from the **whole** staging table on every call - loaded rows included - never
@@ -357,7 +361,9 @@ recorded here only: the station table has no column for them.
 
 - **Missing-value placeholder**: a row with temperature **and** humidity both
   exactly 0 is rejected (maintainer decision, 2026-10-11) and stays at
-  `loaded = 0`; a single zero is a valid measurement.
+  `loaded = 0`; a single zero is a valid measurement, also when the other
+  value is absent or unparsable (such a row was rejected by mistake until
+  2026-10-13; the extract loaded on 2026-10-13 contains none).
 - **Coordinates**: the same whole-table rule as AirQino (below). The source
   coordinates of each station differ only in precision (e.g. `43.471638` vs
   `43.47163773`, well under one metre), so no conflict arises; each station
@@ -365,29 +371,34 @@ recorded here only: the station table has no column for them.
 - Everything else is imported as delivered: no quality control beyond the
   catalog's physical bounds.
 
-Import run on 2026-10-11 (development database, after a rehearsal rolled back
-with identical counts):
+Import run on 2026-10-13 (development database, after rehearsals rolled
+back with identical counts). It replaces the hourly extract imported on
+2026-10-11 (179,767 rows loaded, 176 rejected, 359,534 measurements), whose
+`STA` observations and staging rows had been removed beforehand by the
+maintainer; the stations and their labels were kept.
 
-| Station | Rows | Rejected (0/0) | AIR_TEMP = REL_HUMIDITY | Period (UTC) |
-| --- | ---: | ---: | ---: | --- |
-| IARAREZZ2 | 94,236 | 154 | 94,082 | 2015-08-01 17:56 – 2026-10-10 10:30 |
-| ITOSCANA327 | 85,707 | 22 | 85,685 | 2015-08-10 17:58 – 2026-10-10 10:20 |
+| Station | Rows | Rejected (0/0) | AIR_TEMP | REL_HUMIDITY | Period (UTC) |
+| --- | ---: | ---: | ---: | ---: | --- |
+| IARAREZZ2 | 1,106,396 | 711 | 1,105,685 | 1,105,685 | 2015-08-01 17:49 – 2026-10-12 20:29 |
+| ITOSCANA327 | 1,016,327 | 233 | 1,016,088 | 1,016,094 | 2015-08-10 17:33 – 2026-10-12 20:14 |
 
-Total 359,534 measurements, no invalid values, no duplicates, no conflicts;
-2 stations created; 3,365,229 operational observations afterwards. The
-cadence is about one reading per hour (steps of 1 h ± a few seconds).
+Total 4,243,552 measurements, no invalid values, no duplicates, no
+conflicts, no coordinate change; 2,121,779 rows loaded; 17,302,567
+operational observations afterwards; 5 min 25 s. The cadence is one reading
+every 5 minutes (median step 5 min; 10th-90th percentile 4 min 58 s - 5 min
+2 s).
 
 Anomalies reported as delivered (imported unchanged, not corrected):
 
-- the 176 rejected 0/0 rows, e.g. IARAREZZ2 on 2016-08-20 from 13:56 to
-  19:58 UTC, physically impossible in August;
-- IARAREZZ2 2016-04-20 14:59 UTC: −29.1 °C (humidity 26 %), an isolated
-  value within the physical bounds but implausible for Arezzo in April;
-- 148 relative humidity values above 0 and below 5 % (147 ITOSCANA327, 1
-  IARAREZZ2), e.g. ITOSCANA327 2015-12-17 17:58 UTC: 0.0 °C, 4.2 %.
+- the 944 rejected 0/0 rows;
+- 6 ITOSCANA327 rows on 2025-12-02 from 13:14 to 13:38 UTC without
+  temperature and with humidity 1.0 % (only REL_HUMIDITY is stored);
+- IARAREZZ2 2016-04-20 13:58 and 14:03 UTC: −29.1 °C, within the physical
+  bounds but implausible for Arezzo in April;
+- 1,797 relative humidity values above 0 and below 5 % (1,794 ITOSCANA327,
+  3 IARAREZZ2).
 
-**Expected re-import.** The maintainer has requested readings at least every
-10 minutes. Importing a new extract into the same table is safe: new instants
+**Re-import.** Importing a new extract into the same table is safe: new instants
 are inserted, instants already stored with the same value are duplicates,
 and a different value at a stored instant is a `conflict` - never an
 overwrite. If the new extract must **replace** the current one, do it
@@ -447,8 +458,8 @@ Result (committed 2026-10-10T14:16Z):
 
 | Network | Variable | Context | Observations | Stations | Period (UTC) |
 | --- | --- | --- | ---: | ---: | --- |
-| CNR/AQ | AIR_TEMP | INSTANT_UNKNOWN_LEVEL | 499,010 | 11 | 2026-06-01 – 2026-08-31 |
-| CNR/AQ | REL_HUMIDITY | INSTANT_UNKNOWN_LEVEL | 499,010 | 11 | 2026-06-01 – 2026-08-31 |
+| CNR/AQ | AIR_TEMP | INSTANT_UNKNOWN_LEVEL (INSTANT_4M since 2026-10-13) | 499,010 | 11 | 2026-06-01 – 2026-08-31 |
+| CNR/AQ | REL_HUMIDITY | INSTANT_UNKNOWN_LEVEL (idem) | 499,010 | 11 | 2026-06-01 – 2026-08-31 |
 | ITIS/ITIS | AIR_TEMP | UNSPECIFIED (INSTANT_UNKNOWN_LEVEL since the correction below) | 640,221 | 1 | 2013-12-31 – 2026-10-06 |
 | ITIS/ITIS | REL_HUMIDITY | UNSPECIFIED (idem) | 640,245 | 1 | 2013-12-31 – 2026-10-06 |
 | MH/SIR | AIR_TEMP | INSTANT_2M | 163,976 | 264 | 2026-08-01 – 2026-08-07 |
@@ -499,6 +510,18 @@ import or replay ran on real data:
    INSTANT_UNKNOWN_LEVEL, resolved by codes. Values, timestamps,
    `registered_at`, stations, staging data and `loaded` markers verified
    identical; total observations unchanged (3,005,695); one context per series.
+
+## AirQino sensor height (2026-10-13)
+
+The maintainer stated that the AirQino sensors are installed about 4 m above
+ground. In one transaction on the development database: context `INSTANT_4M`
+(instant, `height_above_ground`, 4 m; also in `init/03-data.sql`) was added;
+the 998,020 CNR/AQ observations (499,010 AIR_TEMP + 499,010 REL_HUMIDITY, 11
+stations) were moved from INSTANT_UNKNOWN_LEVEL to INSTANT_4M, resolved by
+codes; `staging.import_airqino2` was reinstalled with the new context. Values,
+timestamps, `registered_at` and stations verified identical; total
+observations unchanged (13,059,015); one context per series. The height is
+approximate and applies to the whole network, not a per-station survey.
 
 ## Init split applied to the existing database (2026-10-11)
 
