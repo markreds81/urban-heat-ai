@@ -215,8 +215,10 @@ anything, and keep it up to date when the project's rules change.
   never infer units from observed values.
 - Keep the small reviewed catalog in `scripts/catalogs/` separate from importer
   logic; store only units/variables actually needed, not the whole Table B.
-- Units are normalized in `uhai.meteo_unit`; variables reference them through
-  `fk_meteo_unit`. `wmo_fxy` is generated from the preserved `Bxxxxx` code.
+- Staging units are normalized in `staging.sir_unit`; `staging.sir_variable`
+  references them through `fk_sir_unit`. `wmo_fxy` is generated from the
+  preserved `Bxxxxx` code. Operational units are the `unit` text column of
+  `uhai.meteo_variable` (see "Meteo long model").
 - Preserve decoded MeteoHub values in their original WMO units. Do not apply
   BUFR binary scale/reference transforms or display-unit conversions on import.
 - Unsupported descriptors or conflicting existing units must fail explicitly;

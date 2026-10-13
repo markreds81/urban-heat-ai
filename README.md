@@ -265,11 +265,16 @@ and the verified source mappings.
 ## Import MeteoHub observations
 
 The [Python importer](scripts/README.md) loads MeteoHub v0.1 JSON Lines into
-the meteorological tables, with streaming reads, atomic transactions per file
-and duplicate detection. Original values, full levels and time ranges are
-preserved. A small verified WMO Table B catalog supplies variable names and
-normalized unit associations, without converting stored values. See the
-[importer documentation](scripts/README.md).
+the staging tables (`staging.sir_*`), with streaming reads, atomic
+transactions per file and duplicate detection. Original values, full levels
+and time ranges are preserved. A small verified WMO Table B catalog supplies
+variable names and normalized unit associations, without converting stored
+values. See the [importer documentation](scripts/README.md).
+
+The importer does not touch the operational `uhai` tables read by the API.
+New staging rows are promoted separately, with unit conversion and the
+verified variable/context mappings, by `SELECT * FROM staging.import_sir();`
+(see [database/README.md](database/README.md)).
 
 ## Install and run the frontend
 
