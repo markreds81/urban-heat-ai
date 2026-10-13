@@ -207,11 +207,15 @@ Notes:
 
 ## Import functions
 
-Each import is an explicit call; initialization never invokes one. All three
-share the same set-based steps (`staging.create_meteo_import_tables`,
-`staging.promote_meteo_measurements`, `staging.finish_meteo_new_stations`,
-`staging.complete_meteo_import_rows`): every staging row is unpivoted into one
-candidate measurement per supported field (`CROSS JOIN LATERAL`), then:
+Each import is an explicit call; initialization never invokes one. ITIS,
+AirQino and SkyTel share the same set-based steps over temporary work tables
+(`staging.create_meteo_import_tables`, `staging.promote_meteo_measurements`,
+`staging.finish_meteo_new_stations`, `staging.complete_meteo_import_rows`):
+every staging row is unpivoted into one candidate measurement per supported
+field (`CROSS JOIN LATERAL`). `staging.import_sir` applies the same rules in a
+single SQL statement without work tables (one measurement per SIR staging row,
+station codes computed per staging station), because the temporary-table
+version did not complete in two hours on 10.8 million rows. The rules are:
 
 - absent value (NULL, blank, literal `NULL`): no measurement;
 - unparsable text, NaN, ±Infinity or outside the variable bounds: `invalid`;

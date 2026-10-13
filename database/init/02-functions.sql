@@ -239,6 +239,10 @@ $$;
 -- stations_inserted / coordinates_updated: station catalog changes;
 -- coordinate_conflicts: stations whose most recent admissible reading has
 --   discordant coordinates (AirQino and SkyTel; see staging.import_airqino2).
+-- One statement, no work tables: staging rows are classified and promoted in
+-- a single pass, with the same rules as the shared helpers above (used by the
+-- other importers). Each SIR staging row carries exactly one measurement, so
+-- a row is loaded when its measurement is inserted or a duplicate.
 CREATE OR REPLACE FUNCTION staging.import_sir(p_replay boolean DEFAULT false)
 RETURNS TABLE (rows_read bigint, rows_loaded bigint, rows_rejected bigint,
     measurements_inserted bigint, measurements_duplicate bigint, measurements_invalid bigint,
@@ -248,7 +252,6 @@ LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog, pg_temp
     SET client_min_messages = warning AS $$
 DECLARE
     network_id int4;
-    promoted record;
 BEGIN
     IF p_replay IS NULL THEN
         RAISE EXCEPTION 'p_replay must be true or false';
@@ -262,86 +265,152 @@ BEGIN
     IF NOT FOUND THEN
         RAISE EXCEPTION 'Provider MH / network SIR not found; load database/init/03-data.sql';
     END IF;
-    PERFORM staging.create_meteo_import_tables();
-
-    DROP TABLE IF EXISTS pg_temp.sir_import_row;
-    CREATE TEMP TABLE sir_import_row ON COMMIT DROP AS
-    SELECT o.pkid AS row_pkid, (p_replay OR o.loaded = 0) AS selected,
-           o.observed_at, o.value, s.display_name, s.elevation, s.geom,
-           -- Synthetic code: MD5 of the EPSG:4326 point EWKB in fixed XDR byte
-           -- order (no official identifier exists in the extract).
-           'SIR-' || md5(encode(public.ST_AsEWKB(s.geom, 'XDR'), 'hex')) AS station_code,
-           map.variable_code, map.context_code, map.divisor, map.offset_value,
-           (s.source = 'meteohub' AND s.network = 'sir-toscana' AND map.variable_code IS NOT NULL) AS supported,
-           u.code IS NOT DISTINCT FROM map.unit_code AS unit_ok,
-           (NOT isfinite(o.observed_at) OR public.ST_IsEmpty(s.geom)
-            OR NOT (public.ST_X(s.geom) BETWEEN -180 AND 180)
-            OR NOT (public.ST_Y(s.geom) BETWEEN -90 AND 90)) AS rejected
-    FROM staging.sir_observation o
-    JOIN staging.sir_station s ON s.pkid = o.fk_sir_station
-    JOIN staging.sir_variable v ON v.pkid = o.fk_sir_variable
-    LEFT JOIN staging.sir_unit u ON u.pkid = v.fk_sir_unit
-    LEFT JOIN staging.sir_measurement_mapping() map
-      ON map.sir_code = v.code
-     AND o.level_type IS NOT DISTINCT FROM map.level_type
-     AND o.level_value IS NOT DISTINCT FROM map.level_value
-     AND o.level_type2 IS NULL AND o.level_value2 IS NULL
-     AND o.timerange IS NOT DISTINCT FROM map.timerange;
-
-    -- Collocated staging stations with different metadata, or an existing
-    -- operational station with other metadata: resolve manually.
-    UPDATE pg_temp.sir_import_row r SET rejected = true
-    WHERE r.supported AND NOT r.rejected AND (
-        r.station_code IN (SELECT station_code FROM pg_temp.sir_import_row WHERE supported
-                           GROUP BY station_code
-                           HAVING count(DISTINCT format('%s|%s', display_name, elevation)) > 1)
-        OR EXISTS (SELECT 1 FROM uhai.meteo_station st
-                   WHERE st.fk_meteo_network = network_id AND st.code = r.station_code
-                     AND (public.ST_AsEWKB(st.geom, 'XDR') IS DISTINCT FROM public.ST_AsEWKB(r.geom, 'XDR')
-                          OR st.elevation IS DISTINCT FROM r.elevation
-                          OR st.display_name IS DISTINCT FROM r.display_name)));
-
-    WITH needed AS (
-        SELECT DISTINCT ON (r.station_code) r.station_code, r.display_name, r.elevation, r.geom
-        FROM pg_temp.sir_import_row r
-        WHERE r.selected AND r.supported AND NOT r.rejected AND r.unit_ok
-          AND NOT EXISTS (SELECT 1 FROM uhai.meteo_station st
-                          WHERE st.fk_meteo_network = network_id AND st.code = r.station_code)
-        ORDER BY r.station_code
-    ), created AS (
-        INSERT INTO uhai.meteo_station (fk_meteo_network, code, display_name, elevation, geom)
-        SELECT network_id, station_code, display_name, elevation, geom FROM needed ORDER BY station_code
-        RETURNING pkid
-    )
-    INSERT INTO pg_temp.meteo_import_new_station SELECT pkid FROM created;
-
-    INSERT INTO pg_temp.meteo_import_measurement
-        (row_ref, selected, station_code, station_pkid, variable_code, context_code, observed_at, value, status)
-    SELECT r.row_pkid::text, r.selected, r.station_code, st.pkid, r.variable_code, r.context_code, r.observed_at,
-           CASE WHEN r.unit_ok THEN r.value / r.divisor + r.offset_value END,
-           CASE WHEN NOT r.unit_ok THEN 'invalid' END
-    FROM pg_temp.sir_import_row r
-    LEFT JOIN uhai.meteo_station st ON st.fk_meteo_network = network_id AND st.code = r.station_code
-    WHERE r.supported AND NOT r.rejected;
-
-    promoted := staging.promote_meteo_measurements();
-    stations_inserted := staging.finish_meteo_new_stations();
-    coordinates_updated := 0;
-    coordinate_conflicts := 0;
-
-    SELECT count(*), count(*) FILTER (WHERE supported AND rejected), count(*) FILTER (WHERE NOT supported)
-        INTO rows_read, rows_rejected, measurements_unsupported
-        FROM pg_temp.sir_import_row WHERE selected;
-    rows_loaded := 0;
-    IF NOT p_replay THEN
-        UPDATE staging.sir_observation o SET loaded = loaded + 1
-            FROM staging.complete_meteo_import_rows() c WHERE o.pkid = c.row_ref::int8;
-        GET DIAGNOSTICS rows_loaded = ROW_COUNT;
+    IF EXISTS (SELECT 1 FROM staging.sir_measurement_mapping() map
+               LEFT JOIN uhai.meteo_variable v ON v.code = map.variable_code
+               LEFT JOIN uhai.meteo_context c ON c.code = map.context_code
+               WHERE v.pkid IS NULL OR c.pkid IS NULL) THEN
+        RAISE EXCEPTION 'Unknown operational variable or context code; load database/init/03-data.sql';
     END IF;
-    measurements_inserted := promoted.measurements_inserted;
-    measurements_duplicate := promoted.measurements_duplicate;
-    measurements_invalid := promoted.measurements_invalid;
-    measurements_conflict := promoted.measurements_conflict;
+
+    WITH station AS (
+        -- Per staging station (not per row): synthetic code, MD5 of the
+        -- EPSG:4326 point EWKB in fixed XDR byte order (no official
+        -- identifier exists in the extract).
+        SELECT s.pkid, s.display_name, s.elevation, s.geom,
+               'SIR-' || md5(encode(public.ST_AsEWKB(s.geom, 'XDR'), 'hex')) AS station_code,
+               (s.source = 'meteohub' AND s.network = 'sir-toscana') AS in_network,
+               (public.ST_IsEmpty(s.geom)
+                OR NOT (public.ST_X(s.geom) BETWEEN -180 AND 180)
+                OR NOT (public.ST_Y(s.geom) BETWEEN -90 AND 90)) AS bad_geom
+        FROM staging.sir_station s
+    ), ambiguous AS (
+        -- Collocated network stations with different metadata: resolve manually.
+        SELECT station_code FROM station WHERE in_network
+        GROUP BY station_code
+        HAVING count(DISTINCT format('%s|%s', display_name, elevation)) > 1
+    ), station_checked AS (
+        SELECT st.*, op.pkid AS station_pkid,
+               (st.bad_geom OR a.station_code IS NOT NULL
+                -- An existing operational station with other metadata.
+                OR (op.pkid IS NOT NULL
+                    AND (public.ST_AsEWKB(op.geom, 'XDR') IS DISTINCT FROM public.ST_AsEWKB(st.geom, 'XDR')
+                         OR op.elevation IS DISTINCT FROM st.elevation
+                         OR op.display_name IS DISTINCT FROM st.display_name))) AS rejected
+        FROM station st
+        LEFT JOIN ambiguous a ON a.station_code = st.station_code
+        LEFT JOIN uhai.meteo_station op
+          ON op.fk_meteo_network = network_id AND op.code = st.station_code
+    ), measurement AS (
+        -- Every staging row (pending or not): rows outside this run are used
+        -- only to detect source rows that disagree on one identity.
+        SELECT o.pkid AS row_pkid, (p_replay OR o.loaded = 0) AS selected, o.observed_at,
+               sc.pkid AS sir_station_pkid, sc.station_code, sc.station_pkid,
+               (sc.in_network AND map.variable_code IS NOT NULL) AS supported,
+               (sc.rejected OR NOT isfinite(o.observed_at)) AS rejected,
+               v.pkid AS variable_pkid, c.pkid AS context_pkid, conv.value,
+               (conv.value > '-Infinity'::float8 AND conv.value < 'Infinity'::float8
+                AND (v.valid_min IS NULL OR conv.value >= v.valid_min)
+                AND (v.valid_max IS NULL OR conv.value <= v.valid_max)) IS TRUE AS valid
+        FROM staging.sir_observation o
+        JOIN station_checked sc ON sc.pkid = o.fk_sir_station
+        JOIN staging.sir_variable sv ON sv.pkid = o.fk_sir_variable
+        LEFT JOIN staging.sir_unit u ON u.pkid = sv.fk_sir_unit
+        LEFT JOIN staging.sir_measurement_mapping() map
+          ON map.sir_code = sv.code
+         AND o.level_type IS NOT DISTINCT FROM map.level_type
+         AND o.level_value IS NOT DISTINCT FROM map.level_value
+         AND o.level_type2 IS NULL AND o.level_value2 IS NULL
+         AND o.timerange IS NOT DISTINCT FROM map.timerange
+        LEFT JOIN uhai.meteo_variable v ON v.code = map.variable_code
+        LEFT JOIN uhai.meteo_context c ON c.code = map.context_code
+        -- value_uhai = value / divisor + offset_value; a mapped variable with
+        -- another unit has no value and is invalid.
+        CROSS JOIN LATERAL (SELECT CASE WHEN u.code IS NOT DISTINCT FROM map.unit_code
+                                        THEN o.value / map.divisor + map.offset_value END AS value) conv
+    ), source_conflict AS (
+        -- Source rows (loaded or not) disagreeing on one identity: no row wins.
+        SELECT station_code, variable_pkid, observed_at
+        FROM measurement WHERE supported AND NOT rejected AND valid
+        GROUP BY station_code, variable_pkid, observed_at
+        HAVING count(DISTINCT value) > 1 OR count(DISTINCT context_pkid) > 1
+    ), candidate AS (
+        SELECT m.*,
+               CASE WHEN NOT m.valid THEN 'invalid'
+                    WHEN sc.station_code IS NOT NULL THEN 'conflict'
+                    WHEN o.pkid IS NOT NULL THEN
+                         CASE WHEN o.value = m.value AND o.fk_meteo_context = m.context_pkid
+                              THEN 'duplicate' ELSE 'conflict' END
+               END AS status
+        FROM measurement m
+        LEFT JOIN source_conflict sc
+          ON sc.station_code = m.station_code AND sc.variable_pkid = m.variable_pkid
+         AND sc.observed_at = m.observed_at
+        LEFT JOIN uhai.meteo_observation o
+          ON o.fk_meteo_station = m.station_pkid AND o.fk_meteo_variable = m.variable_pkid
+         AND o.observed_at = m.observed_at
+        WHERE m.selected AND m.supported AND NOT m.rejected
+    ), series_conflict AS (
+        -- One context per station/variable series: the stored series (one row
+        -- suffices, the rule holds for all of them) and this run must agree.
+        SELECT s.station_code, s.variable_pkid
+        FROM (SELECT station_code, station_pkid, variable_pkid, min(context_pkid) AS context_pkid,
+                     count(DISTINCT context_pkid) AS contexts
+              FROM candidate WHERE status IS NULL
+              GROUP BY station_code, station_pkid, variable_pkid) s
+        LEFT JOIN LATERAL (SELECT o.fk_meteo_context FROM uhai.meteo_observation o
+                           WHERE o.fk_meteo_station = s.station_pkid
+                             AND o.fk_meteo_variable = s.variable_pkid LIMIT 1) stored ON true
+        WHERE s.contexts > 1 OR stored.fk_meteo_context <> s.context_pkid
+    ), classified AS (
+        SELECT c.row_pkid, c.sir_station_pkid, c.station_code, c.station_pkid, c.variable_pkid,
+               c.context_pkid, c.observed_at, c.value,
+               COALESCE(c.status, CASE
+                   WHEN x.station_code IS NOT NULL THEN 'conflict'
+                   -- Identical repetitions in the source: insert once, count the rest.
+                   WHEN row_number() OVER (PARTITION BY c.station_code, c.variable_pkid, c.observed_at,
+                                                        c.status IS NULL AND x.station_code IS NULL
+                                           ORDER BY c.row_pkid) > 1 THEN 'duplicate'
+                   ELSE 'inserted' END) AS status
+        FROM candidate c
+        LEFT JOIN series_conflict x ON x.station_code = c.station_code AND x.variable_pkid = c.variable_pkid
+    ), new_station AS (
+        -- Only stations that receive an observation are created: no orphans.
+        INSERT INTO uhai.meteo_station (fk_meteo_network, code, display_name, elevation, geom)
+        SELECT network_id, st.station_code, st.display_name, st.elevation, st.geom
+        FROM (SELECT DISTINCT ON (station_code) station_code, sir_station_pkid FROM classified
+              WHERE status = 'inserted' AND station_pkid IS NULL ORDER BY station_code, sir_station_pkid) n
+        JOIN station st ON st.pkid = n.sir_station_pkid
+        ORDER BY st.station_code
+        RETURNING pkid, code
+    ), inserted AS (
+        INSERT INTO uhai.meteo_observation
+            (fk_meteo_station, fk_meteo_variable, fk_meteo_context, observed_at, value, registered_at)
+        SELECT COALESCE(c.station_pkid, ns.pkid), c.variable_pkid, c.context_pkid, c.observed_at, c.value, NULL
+        FROM classified c LEFT JOIN new_station ns ON ns.code = c.station_code
+        WHERE c.status = 'inserted'
+        ORDER BY 1, 2, 4
+        RETURNING 1
+    ), marked AS (
+        UPDATE staging.sir_observation o SET loaded = o.loaded + 1
+        FROM classified c
+        WHERE NOT p_replay AND o.pkid = c.row_pkid AND c.status IN ('inserted', 'duplicate')
+        RETURNING 1
+    )
+    SELECT r.rows_read, (SELECT count(*) FROM marked), r.rows_rejected,
+           k.inserted, k.duplicate, k.invalid, k.conflict, r.unsupported,
+           (SELECT count(*) FROM new_station), 0, 0
+    INTO rows_read, rows_loaded, rows_rejected,
+         measurements_inserted, measurements_duplicate, measurements_invalid, measurements_conflict,
+         measurements_unsupported, stations_inserted, coordinates_updated, coordinate_conflicts
+    FROM (SELECT count(*) AS rows_read,
+                 count(*) FILTER (WHERE supported AND rejected) AS rows_rejected,
+                 count(*) FILTER (WHERE NOT supported) AS unsupported
+          FROM measurement WHERE selected) r,
+         (SELECT count(*) FILTER (WHERE status = 'inserted') AS inserted,
+                 count(*) FILTER (WHERE status = 'duplicate') AS duplicate,
+                 count(*) FILTER (WHERE status = 'invalid') AS invalid,
+                 count(*) FILTER (WHERE status = 'conflict') AS conflict
+          FROM classified) k;
     RETURN NEXT;
 END;
 $$;

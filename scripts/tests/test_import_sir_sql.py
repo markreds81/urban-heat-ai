@@ -115,6 +115,24 @@ class SirImportTest(unittest.TestCase):
                              uhai.meteo_variable v, uhai.meteo_context x
                              WHERE v.code='REL_HUMIDITY' AND x.code='INSTANT_2M' ''')
 
+    def test_collocated_source_rows_repeat_or_conflict(self):
+        with DisposableDatabase('uhai_sir_test') as db, db.connect() as c:
+            seed(c)
+            # A second staging station at the same point shares the synthetic code.
+            c.execute("""INSERT INTO staging.sir_station(source,network,display_name,elevation,geom)
+                         SELECT source,network,display_name,elevation,geom FROM staging.sir_station""")
+            c.execute('DELETE FROM staging.sir_observation WHERE pkid > 2')
+            c.execute('''INSERT INTO staging.sir_observation
+                         (fk_sir_station,fk_sir_variable,observed_at,value,level_type,level_value,timerange)
+                         SELECT 2,fk_sir_variable,observed_at,value + (fk_sir_variable - 1),
+                                level_type,level_value,timerange FROM staging.sir_observation''')
+            # Identical AIR_TEMP repeated: inserted once; REL_HUMIDITY 55 vs 56: no row wins.
+            result = run_import(c, 'SELECT * FROM staging.import_sir()')
+            self.assertEqual((result['measurements_inserted'], result['measurements_duplicate'],
+                              result['measurements_conflict'], result['rows_loaded'],
+                              result['stations_inserted']), (1, 1, 2, 2, 1))
+            self.assertEqual([r[1] for r in long_rows(c)], ['AIR_TEMP'])
+
     def test_fixed_data_loaded_by_init(self):
         with DisposableDatabase('uhai_sir_test') as db, db.connect() as c:
             self.assertEqual(c.execute('SELECT count(*) FROM uhai.meteo_variable').fetchone(), (6,))
