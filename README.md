@@ -239,6 +239,8 @@ urban-heat-ai/
 │   └── tests/
 ├── database/            # initialization SQL and database documentation
 ├── scripts/             # MeteoHub importer and tests
+├── ml/                  # Offline ML pipeline, configuration and tests
+├── notebooks/           # Interactive analyses with independent Python dependencies
 ├── docker-compose.yaml  # persistent development PostGIS service (+ optional backend profile)
 ├── AGENTS.md            # guidelines for AI agents working on this repository
 ├── README.md
@@ -519,3 +521,10 @@ in [ml/README.md](ml/README.md). Synthetic integration checks pass.
 The Vault provides territorial rasters; the requested 7 August scene and QA/MTL
 were acquired separately from public storage. The first spatial holdout RMSE
 is 2.5710 °C (training-median baseline 5.1171 °C); see the method and report. One scene cannot establish temporal generalization.
+
+## Interactive analysis notebooks
+
+Exploration and experiment diagnostics live in [notebooks/](notebooks/README.md),
+separate from the ML pipeline. They have their own `requirements.txt` and use
+an optional `.venv-notebooks` environment. Existing data and report locations
+remain unchanged.

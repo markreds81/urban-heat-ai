@@ -349,3 +349,13 @@ explicit maintainer request (procedure in database/README.md).
 - Do not use the existing Celsius derivatives; the sampled conversion is incorrect.
 - Preserve all original inputs. Generated datasets/reports belong in ignored
   `data/reports/`; single-scene spatial validation proves no temporal generalization.
+
+## Interactive analysis boundary — 2026-10-25
+
+- Keep all analysis notebooks in root `notebooks/`, including the playground;
+  do not put notebooks or interactive-tool requirements in `ml/`.
+- `notebooks/requirements.txt` declares the independent interactive environment;
+  use optional `.venv-notebooks/`. Pipeline dependencies remain in `ml/`.
+- Notebook paths must resolve from the repository root or `notebooks/`.
+- Preserve existing experiment outputs; new diagnostic exports belong in ignored
+  `data/reports/`. QGIS and territorial source data remain in the Vault.

@@ -230,3 +230,11 @@ rurale richiedono ancora un'analisi di sensibilità; le date del DTM e delle
 elaborazioni delle sorgenti non sono documentate completamente. Il precedente
 errore di conversione in Celsius resta confinato nei file di prova del Vault,
 che non vengono utilizzati.
+
+## Analisi interattive
+
+I notebook sono separati dalla pipeline ML e si trovano nella directory
+`notebooks/` alla radice del repository. Consultare [le istruzioni dedicate](../notebooks/README.md)
+per installare l'ambiente indipendente e aprire la diagnosi del primo esperimento.
+Le dipendenze della pipeline restano in `ml/requirements.txt` e
+`ml/requirements.lock.txt`.
