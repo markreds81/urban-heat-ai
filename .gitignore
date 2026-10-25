@@ -55,3 +55,10 @@ coverage/
 # Local database exports
 *.dump
 *.backup
+
+# Local ML environment and asset paths
+.venv-ml/
+ml/suhi-scene.local.json
+
+# Automatic Jupyter notebook checkpoints
+.ipynb_checkpoints/

@@ -52,7 +52,9 @@ GeoJSON point layer onto the OpenLayers map, and inspect one station's
 observation on click. The sidebar is organized as two tabs, **Explore**
 (layer management) and **Details** (whatever is currently selected on the
 map), prepared to grow into a general Web GIS shell for future layer and
-detail types. There is still no satellite ingestion and no AI model.
+detail types. There is no automatic satellite acquisition. An offline single-scene SUHI ML
+prototype is implemented in `ml/suhi_ml.py`; the 7 August 2026 scene has been
+acquired with QA and a first model has been fitted with spatial holdout. See [method and run instructions](ml/README.md).
 
 ### Sidebar organization: Explore and Details tabs
 
@@ -409,9 +411,11 @@ stopped; only the meteo panel reports it as unavailable.
 - Automatic acquisition and Web GIS display of climate/environmental observations.
 - Land Surface Temperature processing and, only afterwards and with an explicit
   methodology, urban heat island indicators.
-- Machine learning / AI models, once data and methodology are defined.
+- Validated multi-date AI models and temporal evaluation; the initial offline
+  single-scene pipeline is implemented with a first real-scene spatial evaluation.
 
-No algorithm, indicator or model is claimed or validated at this stage.
+No validated operational model is claimed. The offline exploratory single-scene
+model and its limitations are documented in ml/README.md.
 
 ## License and data attribution
 
@@ -506,3 +510,12 @@ ground). SkyTel Arezzo (2 stations, instantaneous readings every 5 minutes) was
 imported with `staging.import_skytel` on 2026-10-13, replacing the hourly
 extract of 2026-10-11. See `database/README.md` for the source mappings, the measurement contexts, the
 `loaded`/replay policy, the transition procedure and its verified counts.
+
+## Offline single-scene SUHI prototype
+
+The reproducible Python pipeline for QA-filtered rural LST, SUHI, Parquet
+export and spatially held-out Random Forest/baseline comparison is described
+in [ml/README.md](ml/README.md). Synthetic integration checks pass.
+The Vault provides territorial rasters; the requested 7 August scene and QA/MTL
+were acquired separately from public storage. The first spatial holdout RMSE
+is 2.5710 °C (training-median baseline 5.1171 °C); see the method and report. One scene cannot establish temporal generalization.

@@ -328,3 +328,24 @@ by a 5-minute extract, imported on 2026-10-13 with the single-statement
 import_skytel: 2,121,779 rows loaded, 944 rejected, 4,243,552 observations,
 2 stations (17,302,567 observations in total). Replacing it again requires an
 explicit maintainer request (procedure in database/README.md).
+
+## Offline single-scene SUHI prototype — 2026-10-25
+
+- `ml/suhi_ml.py` is an offline module with no FastAPI imports or DB writes.
+- See `ml/README.md` for verified data paths and QA requirements.
+- Keep the QGIS project and its existing territorial datasets in the UHAI
+  Obsidian Vault; use those originals for subsequent analyses through
+  ignored `ml/suhi-scene.local.json`. Do not copy them into the repository
+  unless the maintainer explicitly changes this decision.
+- The 7 August 2026 Landsat L2SP scene and QA/MTL were acquired separately
+  from public Planetary Computer storage; originals are in ignored
+  `data/raw/landsat-20260807/`. The Vault 31 July trial is unused.
+- The first spatial holdout run is in `data/reports/suhi-20260807-run01/`,
+  with max ST uncertainty 3 K (2 K yielded no rural samples), 1000 m blocks,
+  300 m separation and a seed-fixed 20,000-row fitting cap.
+- Direct ML dependencies are declared in `ml/requirements.txt`; exact tested
+  versions, including transitive dependencies, are in `ml/requirements.lock.txt`;
+  check with `python -m unittest discover -s ml/tests -p test_suhi_ml.py -v`.
+- Do not use the existing Celsius derivatives; the sampled conversion is incorrect.
+- Preserve all original inputs. Generated datasets/reports belong in ignored
+  `data/reports/`; single-scene spatial validation proves no temporal generalization.

@@ -1,0 +1,89 @@
+{
+  "scene_date": "2026-08-07",
+  "expected_dtm_shape": [
+    3976,
+    3151
+  ],
+  "max_st_uncertainty": 3.0,
+  "min_feature_coverage": 0.99,
+  "min_rural_fraction": 0.95,
+  "min_rural_pixels": 100,
+  "block_size": 1000,
+  "buffer_distance": 300,
+  "seed": 42,
+  "assets": {
+    "worldcover": {
+      "path": null,
+      "source": null,
+      "product_id": null,
+      "acquired_at": null,
+      "licence": null,
+      "units": "class_code"
+    },
+    "distance_to_builtup": {
+      "path": null,
+      "source": null,
+      "product_id": null,
+      "acquired_at": null,
+      "licence": null,
+      "units": "metre"
+    },
+    "dtm": {
+      "path": null,
+      "source": null,
+      "product_id": null,
+      "acquired_at": null,
+      "licence": null,
+      "units": "metre"
+    },
+    "rural_mask": {
+      "path": null,
+      "source": null,
+      "product_id": null,
+      "acquired_at": null,
+      "licence": null,
+      "units": "binary"
+    },
+    "st_b10": {
+      "path": null,
+      "source": null,
+      "product_id": null,
+      "acquired_at": null,
+      "licence": null,
+      "units": "DN"
+    },
+    "qa_pixel": {
+      "path": null,
+      "source": null,
+      "product_id": null,
+      "acquired_at": null,
+      "licence": null,
+      "units": "bitmask"
+    },
+    "qa_radsat": {
+      "path": null,
+      "source": null,
+      "product_id": null,
+      "acquired_at": null,
+      "licence": null,
+      "units": "bitmask"
+    },
+    "st_qa": {
+      "path": null,
+      "source": null,
+      "product_id": null,
+      "acquired_at": null,
+      "licence": null,
+      "units": "DN"
+    },
+    "mtl": {
+      "path": null,
+      "source": null,
+      "product_id": null,
+      "acquired_at": null,
+      "licence": null,
+      "units": "metadata"
+    }
+  },
+  "max_training_samples": 20000
+}
