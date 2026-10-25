@@ -1,9 +1,11 @@
 import Map from 'ol/Map'
 import View from 'ol/View'
 import Draw from 'ol/interaction/Draw'
+import type ImageLayer from 'ol/layer/Image'
 import TileLayer from 'ol/layer/Tile'
 import VectorLayer from 'ol/layer/Vector'
 import { fromLonLat } from 'ol/proj'
+import type ImageStatic from 'ol/source/ImageStatic'
 import OSM from 'ol/source/OSM'
 import VectorSource from 'ol/source/Vector'
 
@@ -15,6 +17,7 @@ import {
   MIN_ZOOM,
 } from './config'
 import { MUNICIPALITY_STYLE } from './municipalities'
+import { createSuhiLayer } from './suhiLayer'
 import { AOI_DRAW_STYLE, AOI_STYLE, RADIUS_OUTLINE_STYLE } from './styles'
 
 /**
@@ -43,6 +46,9 @@ export interface MapContext {
    * display only - never hit-tested by map/mapSelection.ts, never edited. */
   radiusSource: VectorSource
   radiusLayer: VectorLayer
+  /** SUHI spatial-test raster overlay (map/suhiLayer.ts): display only,
+   * drawn above the base map and below every vector layer. */
+  suhiLayer: ImageLayer<ImageStatic>
 }
 
 /** Creates the OpenLayers map and its interactions on the given container. */
@@ -77,9 +83,11 @@ export function createMap(target: HTMLElement): MapContext {
     properties: { title: 'Around Arezzo radius' },
   })
 
+  const suhiLayer = createSuhiLayer()
+
   const map = new Map({
     target,
-    layers: [baseLayer, municipalityLayer, aoiLayer, radiusLayer, meteoLayer],
+    layers: [baseLayer, suhiLayer, municipalityLayer, aoiLayer, radiusLayer, meteoLayer],
     view: new View({
       projection: MAP_PROJECTION,
       center: fromLonLat(INITIAL_CENTER_LON_LAT, MAP_PROJECTION),
@@ -99,7 +107,7 @@ export function createMap(target: HTMLElement): MapContext {
 
   return {
     map, baseLayer, aoiSource, aoiLayer, draw, meteoSource, meteoLayer, municipalitySource, municipalityLayer,
-    radiusSource, radiusLayer,
+    radiusSource, radiusLayer, suhiLayer,
   }
 }
 

@@ -9,6 +9,7 @@ import { useGisMap } from './hooks/useGisMap'
 import { useMapSelection } from './hooks/useMapSelection'
 import { useMunicipalities } from './hooks/useMunicipalities'
 import { useMeteoLayer } from './hooks/useMeteoLayer'
+import { useSuhiTestLayers } from './hooks/useSuhiTestLayers'
 
 export default function App() {
   const { containerRef, context } = useGisMap()
@@ -22,6 +23,7 @@ export default function App() {
   const aoi = useAoiMap(context, mapSelection)
   const meteo = useMeteoLayer(context, mapSelection, aoi.aoi?.boundingBox ?? null)
   const municipalities = useMunicipalities(context, mapSelection)
+  const suhi = useSuhiTestLayers(context)
   const geolocation = useGeolocation(context)
 
   return (
@@ -46,6 +48,7 @@ export default function App() {
           onBaseLayerVisibleChange={aoi.setBaseLayerVisible}
           municipalities={municipalities}
           meteo={meteo}
+          suhi={suhi}
           mapSelection={mapSelection}
           aoi={aoi.aoi}
         />

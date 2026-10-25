@@ -16,8 +16,8 @@ from fastapi.responses import JSONResponse
 
 from . import db
 from .config import Settings
-from .errors import NotFoundError, ValidationError
-from .routers import health, meteo, municipalities
+from .errors import ArtifactError, NotFoundError, ValidationError
+from .routers import health, meteo, municipalities, suhi
 
 logger = logging.getLogger('uhai.api')
 
@@ -54,6 +54,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def _invalid(request: Request, exc: ValidationError) -> JSONResponse:
         return JSONResponse(status_code=422, content={'detail': str(exc)})
 
+    @app.exception_handler(ArtifactError)
+    async def _artifact(request: Request, exc: ArtifactError) -> JSONResponse:
+        return JSONResponse(status_code=500, content={'detail': str(exc)})
+
     @app.exception_handler(Exception)
     async def _unhandled(request: Request, exc: Exception) -> JSONResponse:
         logger.exception('unhandled error while serving %s %s', request.method, request.url.path)
@@ -62,6 +66,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(health.router)
     app.include_router(meteo.router)
     app.include_router(municipalities.router)
+    app.include_router(suhi.router)
     return app
 
 

@@ -165,6 +165,11 @@ async function readErrorDetail(response: Response): Promise<{ detail: string } |
   return { detail: `request failed with status ${response.status}` }
 }
 
+/** Absolute URL of a backend path, e.g. for an image an OpenLayers source loads itself. */
+export function apiUrl(path: string): string {
+  return new URL(path, BASE_URL).toString()
+}
+
 export async function request<T>(path: string, params: URLSearchParams | undefined, options: RequestOptions): Promise<ApiResult<T>> {
   const url = new URL(path, BASE_URL)
   if (params) {

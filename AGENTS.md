@@ -359,3 +359,21 @@ explicit maintainer request (procedure in database/README.md).
 - Notebook paths must resolve from the repository root or `notebooks/`.
 - Preserve existing experiment outputs; new diagnostic exports belong in ignored
   `data/reports/`. QGIS and territorial source data remain in the Vault.
+
+## SUHI spatial-test layers — 2026-10-25
+
+- `ml/export_suhi_test_layers.py` rasterizes only the spatial-test pixels of a
+  completed run (observed SUHI, Random Forest prediction, error = predicted −
+  observed) from report.json/dataset.parquet/predictions.parquet; it never
+  loads model.joblib, predicts the full scene or retrains. Grid/CRS come from
+  report.json; dataset row/col are full-scene indices (verified offset).
+- Output: `data/reports/suhi-20260807-test-layers/` (ignored): float64
+  GeoTIFFs (EPSG:32632, NaN NoData), display-only EPSG:3857 PNGs, metadata.json
+  without local paths. Never overwrite an export; write a new directory.
+- Backend `/api/v1/suhi/test-layers` serves these files read-only from
+  `UHAI_SUHI_LAYERS_DIR` with fixed file names; no ML or DB at request time.
+- Frontend: `map/suhiLayer.ts`, `hooks/useSuhiTestLayers.ts`,
+  `components/sidebar/SuhiTestLayerSection.tsx`. Keep observed/predicted on one
+  colour scale, the error on a symmetric diverging scale, and label colour
+  saturation as distinct from data filtering.
+

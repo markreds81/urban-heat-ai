@@ -238,3 +238,59 @@ I notebook sono separati dalla pipeline ML e si trovano nella directory
 per installare l'ambiente indipendente e aprire la diagnosi del primo esperimento.
 Le dipendenze della pipeline restano in `ml/requirements.txt` e
 `ml/requirements.lock.txt`.
+
+## Layer del test spaziale per il frontend
+
+`ml/export_suhi_test_layers.py` ricostruisce, sui **soli pixel del test spaziale**,
+tre raster del run completato: SUHI osservata (derivata da Landsat), SUHI stimata
+dalla Random Forest ed errore del modello, definito come **predetto − osservato**
+(positivo = il modello sovrastima). Legge soltanto `report.json`,
+`dataset.parquet` e `predictions.parquet`; non carica `model.joblib`, non produce
+predizioni sull'intera scena e non riaddestra nulla. Non dipende da FastAPI né
+dal database.
+
+```bash
+.venv-ml/bin/python ml/export_suhi_test_layers.py data/reports/suhi-20260807-run01 \
+  --output data/reports/suhi-20260807-test-layers
+.venv-ml/bin/python -m unittest discover -s ml/tests -p 'test_*.py' -v
+```
+
+Controlli bloccanti prima di scrivere qualsiasi file: `status=completed`; hash
+SHA-256 di `dataset.parquet` e `predictions.parquet` uguali a quelli del report;
+`pkid` univoci in entrambi i file; corrispondenza uno-a-uno tra predizioni e
+righe con `split=test`, con conteggio pari a `counts.test`; `suhi` salvato nelle
+predizioni identico a quello del dataset; MAE e RMSE ricalcolati dalle predizioni
+uguali alle metriche del report. Griglia, trasformazione e CRS provengono da
+`report.target_grid`. `x`/`y` devono essere centri di pixel di quella griglia; gli
+indici `row`/`col` del dataset si riferiscono alla scena originale e devono avere
+un offset costante rispetto agli indici locali (nel run del 7 agosto: riga +2332,
+colonna +5460, coerente con l'origine del file ST_B10 originale). Al massimo un
+campione per cella.
+
+Output, in una directory nuova (l'esportazione avviene in `.<nome>.partial` e viene
+rinominata solo a completamento; una directory esistente non viene mai sovrascritta):
+
+- `observed_suhi_test.tif`, `predicted_suhi_test.tif`, `error_test.tif`: dati
+  analitici float64 sulla griglia del run (EPSG:32632, 30 m, 1327 × 1051), NoData
+  = NaN fuori dal test, valori copiati senza ricampionamento né arrotondamento;
+- `observed_3857.png`, `predicted_3857.png`, `error_3857.png`: sole immagini di
+  **visualizzazione** RGBA in EPSG:3857, ottenute per nearest neighbour con
+  trasformatore esatto (tolleranza 0 pixel) e passo pari a metà del passo
+  Mercator equivalente (`--display-oversampling 2`); alfa 0 dove non c'è dato,
+  mai colore dello zero;
+- `metadata.json`: scena, data, CRS, unità (`Celsius difference`), definizioni,
+  limiti cromatici, statistiche, parametri e hash di input e output. Non contiene
+  percorsi locali: la provenienza degli input originali è conservata tramite hash.
+
+Criteri di colorazione: SUHI osservata e stimata usano la **stessa** scala
+sequenziale (inferno), con limiti al 2° e 98° percentile dei loro valori di test
+riuniti (`--saturation-percentile 98`); l'errore usa una scala divergente
+simmetrica centrata su zero (RdBu invertita), con limiti ±98° percentile di
+|errore|. Oltre i limiti il colore **satura** all'estremo: nessun pixel viene
+eliminato o modificato, e il numero di pixel saturati è registrato nei metadati.
+
+Esecuzione effettiva del 25 ottobre 2026 su `suhi-20260807-run01`: 237.552 pixel
+di test; limiti SUHI −17,158 / −0,017 °C (14.955 pixel osservati saturati); limiti
+errore ±6,536 °C; errore medio −0,328 °C; immagini 2722 × 2198 pixel su
+EPSG:3857, estensione 1298045,13 / 5356608,30 / 1354257,00 / 5401999,07. Due
+esecuzioni consecutive hanno prodotto file identici byte per byte.

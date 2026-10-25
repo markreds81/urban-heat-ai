@@ -15,6 +15,7 @@ import VectorSource from 'ol/source/Vector'
 import View from 'ol/View'
 
 import type { MapContext } from '../map/createMap'
+import { createSuhiLayer } from '../map/suhiLayer'
 
 type SingleClickHandler = (event: { pixel: [number, number] }) => void
 
@@ -93,6 +94,7 @@ export function createFakeMapContext(): FakeMapContext {
     municipalityLayer,
     radiusSource,
     radiusLayer,
+    suhiLayer: createSuhiLayer(),
   } as unknown as MapContext
 
   return {

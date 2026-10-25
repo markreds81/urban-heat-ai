@@ -58,8 +58,9 @@ acquired with QA and a first model has been fitted with spatial holdout. See [me
 
 ### Sidebar organization: Explore and Details tabs
 
-- **Explore**: one section per layer (currently OpenStreetMap and the
-  meteorological observations layer), each with an independent visibility
+- **Explore**: one section per layer (currently OpenStreetMap, municipal
+  boundaries, the meteorological observations layer and the SUHI
+  spatial-test experiment), each with an independent visibility
   toggle and, where there is anything to configure, an expand/collapse
   toggle for its controls — collapsing the controls never hides the layer
   on the map, and hiding the layer never collapses its controls.
@@ -202,8 +203,9 @@ acquired with QA and a first model has been fitted with spatial holdout. See [me
 
 ### What is not implemented yet
 
-Satellite layers, WMS/WMTS services, automatic data acquisition,
-LST/UHI computation, AI models, AOI persistence, and any spatial or
+WMS/WMTS services, automatic data acquisition, LST/UHI computation in the
+Web GIS (the only satellite-derived layer is the offline single-scene SUHI
+experiment below), validated AI models, AOI persistence, and any spatial or
 temporal interpolation/sampling (the calendar and station chart show
 exactly what was observed, never a filled-in or resampled series).
 
@@ -521,6 +523,45 @@ in [ml/README.md](ml/README.md). Synthetic integration checks pass.
 The Vault provides territorial rasters; the requested 7 August scene and QA/MTL
 were acquired separately from public storage. The first spatial holdout RMSE
 is 2.5710 °C (training-median baseline 5.1171 °C); see the method and report. One scene cannot establish temporal generalization.
+
+## SUHI spatial-test layers (single-scene experiment)
+
+Explore → **SUHI experiment (Landsat)** overlays one of three rasters of the
+7 August 2026 experiment, **restricted to the spatial-test pixels**:
+
+- **Observed SUHI (Landsat-derived)**: LST minus the median LST of the rural
+  reference pixels - a land surface temperature anomaly, not air temperature;
+- **Predicted SUHI (Random Forest)**: model output from the run's saved
+  predictions;
+- **Model error (predicted − observed)**: positive where the model overestimates.
+
+The section has a visibility toggle, a layer choice, an opacity slider,
+**Zoom to extent**, the scene product ID and acquisition time, a "Spatial test
+pixels only" badge and a legend with explicit units (°C differences).
+Observed and predicted share one sequential colour scale; the error uses a
+symmetric diverging scale centred on zero. Colour limits are percentiles
+(2nd–98th, and ± the 98th of |error|): values beyond them saturate to the end
+colour and are counted in the legend, never removed. Pixels outside the test
+are transparent, never zero. It is one scene with a spatial holdout and no
+temporal validation. The layer does not intercept map clicks and changes no
+other layer, selection or AOI.
+
+The browser shows display PNGs already resampled to EPSG:3857 (nearest
+neighbour) by the exporter; the analytic float64 GeoTIFFs (EPSG:32632, NaN
+NoData) stay in the export directory for analysis. The exported files are
+generated under ignored `data/reports/`. To produce them and run the app:
+
+```bash
+.venv-ml/bin/python ml/export_suhi_test_layers.py data/reports/suhi-20260807-run01 \
+  --output data/reports/suhi-20260807-test-layers
+make dev                          # backend (and PostGIS, for the meteo layers)
+cd frontend && npm run dev        # in another terminal
+```
+
+Without the export, the section shows a retryable error saying how to create
+it; every other layer keeps working. See [ml/README.md](ml/README.md) for the
+checks and colour criteria and [backend/README.md](backend/README.md) for the
+endpoints.
 
 ## Interactive analysis notebooks
 
