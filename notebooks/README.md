@@ -22,6 +22,7 @@ funzionano sia dalla radice sia dalla directory `notebooks/`.
 ## Notebook disponibili
 
 - `playground.ipynb`: esplorazione iniziale del dataset e spiegazione delle colonne.
+- `allineamento_meteo_landsat.ipynb`: disponibilità delle osservazioni al passaggio, tolleranze, scarti temporali e contesti, leggendo lo snapshot esportato senza connessione al database.
 - `diagnosi_primo_esperimento.ipynb`: controlli di integrità, distribuzioni,
   analisi per copertura del suolo e quota, mappe degli errori sul test spaziale,
   confronto tra modelli e sensibilità descrittiva alla frazione rurale.
@@ -39,3 +40,5 @@ data e ora UTC di `data/reports/suhi-20260807-diagnosis/`. Non sovrascrive gli
 artefatti dell'esperimento originale. Le directory dei dati e i checkpoint
 Jupyter sono esclusi da Git. Il progetto QGIS e i raster territoriali restano
 nel Vault, secondo la scelta del progetto.
+
+L’audit temporale si produce con `ml/align_meteo_overpass.py`; vedere [metodo e comandi](../ml/METEO_ALIGNMENT.md).

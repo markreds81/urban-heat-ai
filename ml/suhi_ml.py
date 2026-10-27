@@ -8,7 +8,7 @@ from pathlib import Path
 import platform
 import re
 import sys
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 
 def digest(path):
@@ -39,8 +39,10 @@ def preflight(cfg):
         for field in ['source', 'product_id', 'acquired_at', 'licence', 'units']:
             if not asset.get(field):
                 issues.append(f'{role}: missing {field}')
-    if cfg.get('scene_date') != '2026-08-07':
-        issues.append('scene_date must be 2026-08-07 for this experiment')
+    try:
+        date.fromisoformat(cfg.get('scene_date', ''))
+    except (ValueError, TypeError):
+        issues.append('scene_date must be an ISO calendar date')
     return issues
 
 
@@ -54,7 +56,7 @@ def metadata(path):
     return result
 
 
-def run(cfg, output):
+def run(cfg, output, *, train=True):
     import numpy as np
     import pandas as pd
     import rasterio as rio
@@ -176,6 +178,28 @@ def run(cfg, output):
     frame['lst'], frame['suhi'] = lst[keep], lst[keep] - reference
     frame['rural_fraction'] = rural[keep]
     frame['rural_reference'] = reference
+    if not train:
+        output = Path(output).resolve()
+        output.mkdir(parents=True, exist_ok=False)
+        frame.to_parquet(output/'dataset.parquet', index=False)
+        report = {'status': 'completed', 'mode': 'dataset_only',
+                  'scene_product_id': product, 'config': cfg,
+                  'created_at': datetime.now(timezone.utc).isoformat(),
+                  'script_sha256': digest(__file__), 'python': platform.python_version(),
+                  'versions': {k: importlib.metadata.version(k) for k in ['numpy','pandas','rasterio','pyarrow']},
+                  'inputs': {k: {'path': p, 'sha256': digest(p)} for k,p in paths.items()},
+                  'target_grid': {'crs': str(target_crs), 'transform': list(target_transform), 'shape': target_shape},
+                  'counts': {'valid_lst': int(valid.sum()), 'valid_rural': int(rural_pixels.sum()), 'samples': len(frame)},
+                  'rural_reference': reference,
+                  'units': {'lst': 'Celsius', 'suhi': 'Celsius difference', 'dtm': 'metre',
+                            'distance_to_builtup': 'metre', 'cover_*': 'fraction'},
+                  'target_definition': 'suhi = observed LST minus scene rural median; not aggregate SUHII',
+                  'limitations': ['Single scene does not demonstrate temporal generalization.',
+                                  'No train/test split or model fit in dataset-only mode.',
+                                  'Rural reference uses observed temperatures across the scene.'],
+                  'outputs': {'dataset.parquet': digest(output/'dataset.parquet')}}
+        (output/'report.json').write_text(json.dumps(report, indent=2, allow_nan=False)+'\n')
+        return report
     block = cfg['block_size']
     if block <= 0 or cfg['buffer_distance'] < 0:
         raise ValueError('Invalid spatial split distances')
@@ -247,6 +271,7 @@ def main():
     parser.add_argument('config')
     parser.add_argument('--output')
     parser.add_argument('--check', action='store_true')
+    parser.add_argument('--dataset-only', action='store_true')
     args = parser.parse_args()
     cfg = load_config(args.config)
     issues = preflight(cfg)
@@ -256,11 +281,11 @@ def main():
     if not args.output:
         parser.error('--output required for processing; directory must not exist')
     try:
-        report = run(cfg, args.output)
+        report = run(cfg, args.output, train=not args.dataset_only)
     except (ValueError, OSError, KeyError, ImportError) as exc:
         print(json.dumps({'status': 'blocked', 'error': str(exc)}), file=sys.stderr)
         return 2
-    print(json.dumps({'status': report['status'], 'counts': report['counts'], 'metrics': report['metrics']}, indent=2))
+    print(json.dumps({'status': report['status'], 'counts': report['counts'], 'metrics': report.get('metrics', {})}, indent=2))
     return 0
 
 

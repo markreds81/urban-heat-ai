@@ -294,3 +294,122 @@ di test; limiti SUHI −17,158 / −0,017 °C (14.955 pixel osservati saturati);
 errore ±6,536 °C; errore medio −0,328 °C; immagini 2722 × 2198 pixel su
 EPSG:3857, estensione 1298045,13 / 5356608,30 / 1354257,00 / 5401999,07. Due
 esecuzioni consecutive hanno prodotto file identici byte per byte.
+
+## Allineamento temporale delle osservazioni meteorologiche
+
+`ml/align_meteo_overpass.py` associa le misure delle stazioni operative al
+passaggio Landsat con politiche e tolleranze esplicite. Legge il database in
+sola lettura, conserva i contesti e produce uno snapshot riproducibile offline.
+Consultare [metodo, comandi e limiti](METEO_ALIGNMENT.md). Il notebook dedicato
+è in `notebooks/allineamento_meteo_landsat.ipynb`.
+
+## Differenza tra medie urbana e rurale (SUHII)
+
+`ml/summarize_suhii_scene.py` calcola la differenza fra le medie LST osservate,
+separatamente dal precedente target relativo alla mediana rurale. Usa gli
+originali verificati e le QA del run, senza riaddestrare il modello. Definisce
+esplicitamente l'area urbana come proxy di superfici edificate WorldCover,
+riporta la copertura valida e confronta tre soglie di frazione. Vedere
+[metodo, comando e risultati effettivi](SUHII_SCENE.md). Per il 7 agosto 2026,
+con soglia 95%: media urbana 46,4802 °C, media rurale 47,7730 °C,
+**SUHII −1,2928 °C**. La selezione urbana non è un perimetro urbano validato;
+una scena non dimostra generalizzazione temporale.
+
+
+## Pipeline unica per una data scelta
+
+Dalla radice del repository:
+
+```bash
+.venv-ml/bin/python ml/run_pipeline.py --date 2026-08-07
+```
+
+La configurazione territoriale predefinita è `ml/suhi-scene.local.json`:
+WorldCover, DTM, distanza e maschera rurale restano nel Vault. Su un altro
+computer copiare l'esempio e impostare percorsi e metadati reali, poi passare
+`--config percorso/config.json`. Non viene eseguito QGIS.
+
+Il comando cerca Landsat 8/9 L2SP sul catalogo Planetary Computer, nell'esatta
+data UTC e nell'estensione WorldCover, e scarica ST_B10, QA_PIXEL, QA_RADSAT,
+ST_QA e MTL. Segue la paginazione GET e salva la risposta del catalogo e gli
+hash degli originali; i token temporanei di download non sono salvati nelle
+ricevute. Prima cerca gli originali locali registrati in report completati o ricevute di
+download e ne verifica gli hash. Se esiste una scena completa della data richiesta
+che copre l'area, la riutilizza senza rete; fra più prodotti locali completi usa
+l'ordine lessicografico del product ID. Altrimenti consulta il catalogo: filtra i
+candidati con tutte le bande richieste e bounding box che contiene l'area di
+studio, poi preferisce la minore nuvolosità dichiarata dell'intera scena
+(`eo:cloud_cover`, dato mancante ordinato ultimo), con ID come spareggio.
+La nuvolosità non è una stima specifica sull'area di studio. I controlli sul
+raster e sulle QA restano bloccanti dopo la selezione. Nessuna scena idonea
+provoca un blocco, senza cambiare data. `--scene-id` resta un override facoltativo.
+Non sostituisce date, non crea mosaici e richiede che il raster copra l'intera
+estensione territoriale. La copertura geometrica non garantisce pixel QA validi.
+
+Esegue poi QA, conversione LST, aggregazione delle feature e maschera rurale,
+esporta il dataset e calcola separatamente SUHII dalle medie osservate.
+**Per impostazione predefinita non addestra modelli** e non assegna split,
+blocchi o `fit_sample`. Con `--train` esegue anche baseline e Random Forest
+con il precedente split spaziale. Il dataset conserva `lst` e il precedente
+`suhi = lst − mediana rurale`: SUHII medio urbano–rurale è nel report separato,
+non è un nuovo target pixel per pixel.
+
+Gli output sono in una nuova cartella `data/reports/pipeline-<data>-<timestamp>/`:
+
+- `catalog-search.json`, `download-receipt.json`, `raw/`: acquisizione online;
+- `config.json`: configurazione effettiva con percorsi e provenienza;
+- `dataset/dataset.parquet`, `dataset/report.json`: dati e tracciabilità;
+- `suhii/report.json`, `suhii/sensitivity.csv`: contrasto fra medie e copertura;
+- `pipeline-report.json`: esito complessivo e hash degli output;
+- con `--train`, anche predizioni e modello dentro `dataset/`.
+
+`--output DIRECTORY` sceglie una destinazione nuova. Non sovrascrive cartelle
+esistenti. Se un passaggio fallisce, `pipeline-report.json` riporta `blocked`;
+file scaricati o dataset intermedi possono rimanere per diagnosi, ma non sono
+un'esecuzione completa. Se il blocco avviene prima della creazione della cartella
+(per esempio configurazione assente), l'errore è solo sul terminale. Errori di
+rete non provocano selezione di altri dati. Le soglie QA e le definizioni delle
+maschere richiedono validazione scientifica; i dati mancanti non sono imputati.
+
+Per riutilizzare offline gli originali di un run completato, verificandone gli
+hash, senza riscaricarli:
+
+```bash
+.venv-ml/bin/python ml/run_pipeline.py --date 2026-08-07 \
+  --reuse-run data/reports/suhi-20260807-run01 \
+  --output data/reports/pipeline-20260807-nuova-esecuzione
+```
+
+Verifica effettiva: `data/reports/pipeline-20260807-run01/`, in modalità offline,
+ha rigenerato 1.174.340 righe, con 1.386.889 celle LST valide e 4.459 celle
+rurali valide; SUHII −1,2928 °C. Nessun modello è stato addestrato in questo run.
+La modalità online e quella offline usano lo stesso percorso di elaborazione.
+Una singola scena non dimostra generalizzazione temporale; le feature meteo
+non vengono aggiunte automaticamente da questo comando.
+
+Catalogo: https://planetarycomputer.microsoft.com/dataset/landsat-c2-l2
+
+Per la scena già studiata basta la data: gli originali locali vengono trovati
+automaticamente. Non occorre `--scene-id` né `--reuse-run`.
+
+```bash
+.venv-ml/bin/python ml/run_pipeline.py --date 2026-08-07
+```
+
+In assenza di una scena locale completa, scarica soltanto i file mancanti o
+privi di un hash verificabile; le copie valide vengono riutilizzate tramite
+percorso, senza duplicarle. Le ricevute sono salvate dopo ogni file completato,
+così un'esecuzione interrotta può recuperare le bande già scaricate. File `.part`
+non sono considerati integri. Un originale alterato non viene sovrascritto:
+la nuova copia va nella nuova cartella di esecuzione. Il confronto degli hash
+certifica la coerenza con la ricevuta locale, non un checksum ufficiale del
+provider. Gli archivi locali riconosciuti sono `data/` del repository e quello
+adiacente alla directory della configurazione; file senza report o ricevuta non
+sono riutilizzati sulla sola base del nome.
+
+Verifica effettiva con la sola data:
+`data/reports/pipeline-20260807-auto01/`, modalità
+`automatic_verified_local_reuse`, 1.174.340 righe e SUHII −1,2928 °C.
+Il percorso completo di acquisizione è coperto anche da un test con trasporto
+simulato e raster sintetici. La verifica reale riutilizza gli originali locali;
+non è stato necessario riscaricare i raster dal servizio esterno.

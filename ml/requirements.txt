@@ -8,3 +8,5 @@ pyarrow>=26.0.0,<27
 rasterio>=1.5.2,<2
 scikit-learn>=1.9.1,<2
 scipy>=1.18.1,<2
+psycopg[binary]>=3.2,<4
+python-dotenv>=1,<3

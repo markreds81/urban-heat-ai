@@ -377,3 +377,18 @@ explicit maintainer request (procedure in database/README.md).
   colour scale, the error on a symmetric diverging scale, and label colour
   saturation as distinct from data filtering.
 
+
+## Meteo–Landsat temporal alignment — 2026-10-25
+
+- `ml/align_meteo_overpass.py` reads only operational `uhai` catalogs and
+  observations in one `REPEATABLE READ, READ ONLY` transaction, with UTC sessions.
+- Derive the overpass instant from the hash-verified MTL, retaining its raw
+  precision; do not round acquisition time to observation minutes.
+- Primary policy: last observation at/before overpass within 300 seconds.
+  Exact and nearest-within-120/300/900-second scenarios are separate; nearest
+  may use future measurements and is retrospective. Never interpolate.
+- Preserve variable units, sensor heights, temporal processing, missing values
+  and source timestamps. Do not pool station values across incompatible contexts
+  or use air temperature as satellite LST ground truth.
+- Outputs/snapshots stay in ignored `data/reports/`; analysis notebook stays
+  in root `notebooks/`. No data promotion, database writes or model fitting.
