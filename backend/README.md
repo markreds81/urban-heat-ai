@@ -7,8 +7,6 @@ operational meteorological tables of the `uhai` schema
 never converts units. It exposes read endpoints for stations and their
 observations, temporal availability, and a GeoJSON point layer for the
 frontend map. No AI/model code lives here (see "AI module boundary" below).
-It also serves, read-only and without the database, the pre-exported SUHI
-spatial-test layers (see "SUHI spatial-test layers" below).
 
 ## Install and run locally (with reload)
 
@@ -56,8 +54,7 @@ variables: `UHAI_API_CORS_ORIGINS` (comma-separated exact origins, dev
 only), `UHAI_API_DEFAULT_PAGE_SIZE`/`UHAI_API_MAX_PAGE_SIZE` (pagination caps
 for `/stations` and `/stations/{pkid}/observations`), and
 `UHAI_API_MAX_LAYER_FEATURES` (hard cap for `/layers/observations`, see
-below), `UHAI_SUHI_LAYERS_DIR` (directory of the exported SUHI layers, see
-"SUHI spatial-test layers"), and `UHAI_API_MAX_AVAILABILITY_BUCKETS` (hard cap on the number of
+below), and `UHAI_API_MAX_AVAILABILITY_BUCKETS` (hard cap on the number of
 buckets `/availability/buckets` can return in one request, see "Temporal
 availability" below). No setting alters the database schema; there is no
 startup migration.
@@ -110,8 +107,6 @@ All under `/api/v1/meteo`, except health checks:
 | `GET /api/v1/meteo/availability/buckets` | Daily or hourly `[start, end)` distribution (distinct station count + observation count per bucket) of a variable. |
 | `GET /api/v1/meteo/availability/instant` | How many distinct stations have an observation exactly at `at`, and how many within `[at - max_age_seconds, at]` - same selection semantics as the layer, counted instead of returned. |
 | `GET /api/v1/meteo/layers/observations` | GeoJSON layer: at most one (latest, non-future) observation per station for one variable. |
-| `GET /api/v1/suhi/test-layers` | Metadata of the exported single-scene SUHI spatial-test layers (no database). 404 if not exported. |
-| `GET /api/v1/suhi/test-layers/{layer}/image` | Display PNG (EPSG:3857) of `observed`, `predicted` or `error`. |
 
 `/ready` checks table existence (`to_regclass`) for `meteo_source`,
 `meteo_network`, `meteo_station`, `meteo_variable`, `meteo_context` and
@@ -517,41 +512,3 @@ ST_Transform to EPSG:4326. Independently simplified adjacent boundaries can
 have small visual discrepancies; these are not authoritative analysis geometry.
 Response metadata states both CRSs and simplification tolerance. The frontend
 loads this small regional catalog once, then searches and filters locally.
-
-## SUHI spatial-test layers
-
-`app/routers/suhi.py` and `app/services/suhi.py` serve the files written by
-`ml/export_suhi_test_layers.py` (see `ml/README.md`), from the single directory
-`UHAI_SUHI_LAYERS_DIR` (default `data/reports/suhi-20260807-test-layers`;
-relative values resolve against the repository root). No ML runs during a
-request, no Parquet or Joblib file is read, the database is not touched, and
-the client never supplies a path: `{layer}` must be `observed`, `predicted` or
-`error` (anything else is `422`) and maps to a fixed file name.
-
-`GET /api/v1/suhi/test-layers` validates `metadata.json` and returns the
-experiment (scene product ID, date, acquisition instant, rural reference,
-spatial-test metrics, limitations), the analytic grid (`EPSG:32632` in the
-current export), the display image extent in `EPSG:3857`, the colour-scale
-parameters and one entry per layer with `data_kind` (`derived_observation`,
-`model_output`, `model_error`), definition, unit (`Celsius difference`),
-statistics, colour scale and `image_url`. The URL carries a prefix of the
-PNG's SHA-256, so a re-export changes it; images are sent with
-`Cache-Control: no-cache`. Local paths and input provenance hashes stay in
-the export's `metadata.json` and are not returned.
-
-Errors: a missing export is a `404` whose detail says to run the exporter (no
-path is disclosed); a malformed or incomplete export (unreadable metadata, a
-missing layer or image) is a `500` with a short reason. Neither affects
-`/health`, `/ready` or the meteo endpoints. The optional Compose `api` service
-does not mount `data/`, so there these endpoints report the export as
-missing.
-
-```bash
-curl -s 'http://127.0.0.1:8000/api/v1/suhi/test-layers'
-curl -s -o /dev/null -w '%{content_type}\n' 'http://127.0.0.1:8000/api/v1/suhi/test-layers/error/image'
-```
-
-`tests/test_suhi_layers.py` needs no database: synthetic exports cover the
-response, fixed file names, missing/malformed/incomplete exports and the
-absence of local paths; one further test checks the real export when it exists.
-

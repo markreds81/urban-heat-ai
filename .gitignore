@@ -56,15 +56,8 @@ coverage/
 *.dump
 *.backup
 
-# Local ML environment and asset paths
-.venv-ml/
-ml/suhi-scene.local.json
-
 # Automatic Jupyter notebook checkpoints
 .ipynb_checkpoints/
-
-# Independent notebook environment
-.venv-notebooks/
 
 # Temporary unnamed notebooks at the repository root
 /Untitled*.ipynb

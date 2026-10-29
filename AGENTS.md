@@ -329,69 +329,19 @@ import_skytel: 2,121,779 rows loaded, 944 rejected, 4,243,552 observations,
 2 stations (17,302,567 observations in total). Replacing it again requires an
 explicit maintainer request (procedure in database/README.md).
 
-## Offline single-scene SUHI prototype — 2026-10-25
+## Scientific restart — 29 October 2026
 
-- `ml/suhi_ml.py` is an offline module with no FastAPI imports or DB writes.
-- See `ml/README.md` for verified data paths and QA requirements.
-- Keep the QGIS project and its existing territorial datasets in the UHAI
-  Obsidian Vault; use those originals for subsequent analyses through
-  ignored `ml/suhi-scene.local.json`. Do not copy them into the repository
-  unless the maintainer explicitly changes this decision.
-- The 7 August 2026 Landsat L2SP scene and QA/MTL were acquired separately
-  from public Planetary Computer storage; originals are in ignored
-  `data/raw/landsat-20260807/`. The Vault 31 July trial is unused.
-- The first spatial holdout run is in `data/reports/suhi-20260807-run01/`,
-  with max ST uncertainty 3 K (2 K yielded no rural samples), 1000 m blocks,
-  300 m separation and a seed-fixed 20,000-row fitting cap.
-- Direct ML dependencies are declared in `ml/requirements.txt`; exact tested
-  versions, including transitive dependencies, are in `ml/requirements.lock.txt`;
-  check with `python -m unittest discover -s ml/tests -p test_suhi_ml.py -v`.
-- Do not use the existing Celsius derivatives; the sampled conversion is incorrect.
-- Preserve all original inputs. Generated datasets/reports belong in ignored
-  `data/reports/`; single-scene spatial validation proves no temporal generalization.
-
-## Interactive analysis boundary — 2026-10-25
-
-- Keep all analysis notebooks in root `notebooks/`, including the playground;
-  do not put notebooks or interactive-tool requirements in `ml/`.
-- `notebooks/requirements.txt` declares the independent interactive environment;
-  use optional `.venv-notebooks/`. Pipeline dependencies remain in `ml/`.
-- Notebook paths must resolve from the repository root or `notebooks/`.
-- Preserve existing experiment outputs; new diagnostic exports belong in ignored
-  `data/reports/`. QGIS and territorial source data remain in the Vault.
-
-## SUHI spatial-test layers — 2026-10-25
-
-- `ml/export_suhi_test_layers.py` rasterizes only the spatial-test pixels of a
-  completed run (observed SUHI, Random Forest prediction, error = predicted −
-  observed) from report.json/dataset.parquet/predictions.parquet; it never
-  loads model.joblib, predicts the full scene or retrains. Grid/CRS come from
-  report.json; dataset row/col are full-scene indices (verified offset).
-- Output: `data/reports/suhi-20260807-test-layers/` (ignored): float64
-  GeoTIFFs (EPSG:32632, NaN NoData), display-only EPSG:3857 PNGs, metadata.json
-  without local paths. Never overwrite an export; write a new directory.
-- Backend `/api/v1/suhi/test-layers` serves these files read-only from
-  `UHAI_SUHI_LAYERS_DIR` with fixed file names; no ML or DB at request time.
-- Frontend: `map/suhiLayer.ts`, `hooks/useSuhiTestLayers.ts`,
-  `components/sidebar/SuhiTestLayerSection.tsx`. Keep observed/predicted on one
-  colour scale, the error on a symmetric diverging scale, and label colour
-  saturation as distinct from data filtering.
-
-
-## Meteo–Landsat temporal alignment — 2026-10-25
-
-- `ml/align_meteo_overpass.py` reads only operational `uhai` catalogs and
-  observations in one `REPEATABLE READ, READ ONLY` transaction, with UTC sessions.
-- Derive the overpass instant from the hash-verified MTL, retaining its raw
-  precision; do not round acquisition time to observation minutes.
-- Primary policy: last observation at/before overpass within 300 seconds.
-  Exact and nearest-within-120/300/900-second scenarios are separate; nearest
-  may use future measurements and is retrospective. Never interpolate.
-- Preserve variable units, sensor heights, temporal processing, missing values
-  and source timestamps. Do not pool station values across incompatible contexts
-  or use air temperature as satellite LST ground truth.
-- Outputs/snapshots stay in ignored `data/reports/`; analysis notebook stays
-  in root `notebooks/`. No data promotion, database writes or model fitting.
+- The previous file-based Landsat/SUHI experimental pipeline, trained models,
+  generated datasets, diagnostic notebooks and SUHI API/frontend integration
+  have been retired. Do not reinstate them as the basis for future work.
+- The current priority is importing and normalizing satellite data in
+  PostgreSQL/PostGIS. Resume ML only after the required normalized data are
+  available, using the operational database as the authoritative input.
+- Preserve existing importers, satellite schema, database contents and raw
+  scientific originals. No database changes or new training are part of the
+  retirement. Existing QGIS projects and territorial rasters remain in the Vault.
+- Do not introduce intermediate ML experiments before the maintainer requests
+  them within the new database-based workflow.
 
 ## Satellite persistence — 28 October 2026
 

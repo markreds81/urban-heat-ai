@@ -487,25 +487,6 @@ body,
   color: var(--color-text-muted);
 }
 
-/* SUHI experiment (spatial-test raster overlay) --------------------------- */
-
-.suhi__badge {
-  display: inline-block;
-  margin: 0.5rem 0 0;
-  padding: 0.1rem 0.5rem;
-  border: 1px solid var(--color-accent-dark);
-  border-radius: 999px;
-  font-size: 0.7rem;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--color-accent-dark);
-}
-
-.suhi__kind {
-  margin: 0 0 0.5rem;
-}
-
 /* Geographic scope radios (meteo panel) ------------------------------------ */
 
 .radio-option {

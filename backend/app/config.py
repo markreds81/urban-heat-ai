@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import os
-from pathlib import Path
 
 from psycopg.conninfo import make_conninfo
 
@@ -11,14 +10,6 @@ from psycopg.conninfo import make_conninfo
 def _int_env(name: str, default: int) -> int:
     raw = os.getenv(name)
     return default if raw is None else int(raw)
-
-
-REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
-
-
-def _path_env(name: str, default: str) -> Path:
-    # Relative values resolve against the repository root, not the process working directory.
-    return (REPOSITORY_ROOT / os.getenv(name, default)).resolve()
 
 
 def _origins_env(name: str, default: str) -> list[str]:
@@ -45,10 +36,6 @@ class Settings:
     max_layer_features: int = field(default_factory=lambda: _int_env('UHAI_API_MAX_LAYER_FEATURES', 2000))
     max_availability_buckets: int = field(
         default_factory=lambda: _int_env('UHAI_API_MAX_AVAILABILITY_BUCKETS', 400))
-
-    # Directory written by ml/export_suhi_test_layers.py; server-side only, never chosen by a client.
-    suhi_layers_dir: Path = field(default_factory=lambda: _path_env(
-        'UHAI_SUHI_LAYERS_DIR', 'data/reports/suhi-20260807-test-layers'))
 
     pool_min_size: int = field(default_factory=lambda: _int_env('UHAI_API_POOL_MIN_SIZE', 1))
     pool_max_size: int = field(default_factory=lambda: _int_env('UHAI_API_POOL_MAX_SIZE', 10))
