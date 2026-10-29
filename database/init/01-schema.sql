@@ -247,4 +247,179 @@ COMMENT ON COLUMN uhai.meteo_observation.value IS 'Measured value in uhai.meteo_
 COMMENT ON COLUMN uhai.meteo_observation.observed_at IS 'Time the station observed the event; for interval statistics, the end of the interval';
 COMMENT ON COLUMN uhai.meteo_observation.registered_at IS 'Time the source system registered the event, supplied by that source. NULL when unavailable; never the UHAI ingestion time';
 
+
+-- Satellite persistence: original deliveries remain outside the database.
+CREATE SEQUENCE uhai.satellite_platform_seq AS int4;
+CREATE TABLE uhai.satellite_platform (
+    pkid int4 PRIMARY KEY DEFAULT nextval('uhai.satellite_platform_seq'),
+    code varchar(30) NOT NULL UNIQUE CHECK (code = upper(code)),
+    display_name text NOT NULL,
+    mission varchar(30) NOT NULL,
+    sensor varchar(30) NOT NULL
+);
+ALTER SEQUENCE uhai.satellite_platform_seq OWNED BY uhai.satellite_platform.pkid;
+
+CREATE SEQUENCE uhai.satellite_acquisition_seq AS int8;
+CREATE TABLE uhai.satellite_acquisition (
+    pkid int8 PRIMARY KEY DEFAULT nextval('uhai.satellite_acquisition_seq'),
+    fk_satellite_platform int4 NOT NULL REFERENCES uhai.satellite_platform(pkid),
+    source_collection text NOT NULL,
+    product_id text NOT NULL,
+    provider_item_id text NOT NULL,
+    provider_observation_id text,
+    observed_at timestamptz NOT NULL CHECK (isfinite(observed_at)),
+    processing_level varchar(20) NOT NULL,
+    processing_baseline text,
+    tile_code varchar(30),
+    relative_orbit int4 CHECK (relative_orbit > 0),
+    source_metadata jsonb NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof(source_metadata) = 'object'),
+    CONSTRAINT uq_satellite_acquisition_product UNIQUE (source_collection, product_id)
+);
+ALTER SEQUENCE uhai.satellite_acquisition_seq OWNED BY uhai.satellite_acquisition.pkid;
+CREATE INDEX idx_satellite_acquisition_platform_time ON uhai.satellite_acquisition(fk_satellite_platform, observed_at);
+CREATE INDEX idx_satellite_acquisition_time ON uhai.satellite_acquisition(observed_at);
+
+CREATE SEQUENCE uhai.satellite_grid_seq AS int4;
+CREATE TABLE uhai.satellite_grid (
+    pkid int4 PRIMARY KEY DEFAULT nextval('uhai.satellite_grid_seq'),
+    code text NOT NULL UNIQUE,
+    srid int4 NOT NULL REFERENCES public.spatial_ref_sys(srid),
+    resolution_x float8 NOT NULL CHECK (resolution_x > 0 AND resolution_x < 'Infinity'::float8),
+    resolution_y float8 NOT NULL CHECK (resolution_y > 0 AND resolution_y < 'Infinity'::float8),
+    origin_x float8 NOT NULL CHECK (origin_x > '-Infinity'::float8 AND origin_x < 'Infinity'::float8),
+    origin_y float8 NOT NULL CHECK (origin_y > '-Infinity'::float8 AND origin_y < 'Infinity'::float8),
+    rotation_x float8 NOT NULL DEFAULT 0 CHECK (rotation_x = 0),
+    rotation_y float8 NOT NULL DEFAULT 0 CHECK (rotation_y = 0),
+    width int4 CHECK (width > 0),
+    height int4 CHECK (height > 0),
+    definition_sha256 text NOT NULL UNIQUE CHECK (definition_sha256 ~ '^[0-9a-f]{64}$'),
+    CONSTRAINT uq_satellite_grid_definition UNIQUE (srid, resolution_x, resolution_y, origin_x, origin_y, rotation_x, rotation_y)
+);
+ALTER SEQUENCE uhai.satellite_grid_seq OWNED BY uhai.satellite_grid.pkid;
+COMMENT ON TABLE uhai.satellite_grid IS 'Full source grid, not the municipality crop. Currently north-up, unrotated projected grids with metre units only; importer must verify CRS units.';
+COMMENT ON COLUMN uhai.satellite_grid.width IS 'Full source-grid width in pixels; NULL when not supplied. Never use crop width here.';
+COMMENT ON COLUMN uhai.satellite_grid.height IS 'Full source-grid height in pixels; NULL when not supplied. Never use crop height here.';
+COMMENT ON COLUMN uhai.satellite_grid.resolution_y IS 'Positive pixel height in metres; affine Y step is negative for the supported north-up grids.';
+COMMENT ON COLUMN uhai.satellite_grid.origin_x IS 'Source-grid upper-left corner X in native CRS metres, before the half-pixel centre offset.';
+COMMENT ON COLUMN uhai.satellite_grid.origin_y IS 'Source-grid upper-left corner Y in native CRS metres, before the half-pixel centre offset.';
+
+CREATE SEQUENCE uhai.satellite_pixel_seq AS int8;
+CREATE TABLE uhai.satellite_pixel (
+    pkid int8 PRIMARY KEY DEFAULT nextval('uhai.satellite_pixel_seq'),
+    fk_satellite_grid int4 NOT NULL REFERENCES uhai.satellite_grid(pkid),
+    row int4 NOT NULL CHECK (row >= 0),
+    col int4 NOT NULL CHECK (col >= 0),
+    geom public.geometry(Point,32632) NOT NULL,
+    CONSTRAINT uq_satellite_pixel_position UNIQUE (fk_satellite_grid, row, col),
+    CONSTRAINT uq_satellite_pixel_grid UNIQUE (pkid, fk_satellite_grid)
+);
+ALTER SEQUENCE uhai.satellite_pixel_seq OWNED BY uhai.satellite_pixel.pkid;
+CREATE INDEX idx_satellite_pixel_geom ON uhai.satellite_pixel USING gist(geom);
+COMMENT ON COLUMN uhai.satellite_pixel.row IS 'Zero-based row in the full source grid, not the extraction window.';
+COMMENT ON COLUMN uhai.satellite_pixel.col IS 'Zero-based column in the full source grid, not the extraction window.';
+COMMENT ON COLUMN uhai.satellite_pixel.geom IS 'Pixel centre explicitly transformed to EPSG:32632. Populated and checked from the source grid by trigger; no separate lon/lat copy.';
+
+CREATE SEQUENCE uhai.satellite_extraction_seq AS int8;
+CREATE TABLE uhai.satellite_extraction (
+    pkid int8 PRIMARY KEY DEFAULT nextval('uhai.satellite_extraction_seq'),
+    fk_satellite_acquisition int8 NOT NULL REFERENCES uhai.satellite_acquisition(pkid),
+    fk_satellite_grid int4 NOT NULL REFERENCES uhai.satellite_grid(pkid),
+    provider text NOT NULL,
+    request_sha256 text CHECK (request_sha256 ~ '^[0-9a-f]{64}$'),
+    file_sha256 text NOT NULL CHECK (file_sha256 ~ '^[0-9a-f]{64}$'),
+    file_name text NOT NULL,
+    file_bytes int8 NOT NULL CHECK (file_bytes >= 0),
+    expected_rows int8 NOT NULL CHECK (expected_rows >= 0),
+    metadata jsonb NOT NULL CHECK (jsonb_typeof(metadata) = 'object'),
+    validation_status varchar(20) NOT NULL DEFAULT 'pending' CHECK (validation_status IN ('pending','accepted','flagged','rejected')),
+    validation_notes text,
+    import_status varchar(20) NOT NULL DEFAULT 'pending' CHECK (import_status IN ('pending','running','completed','failed')),
+    imported_rows int8 NOT NULL DEFAULT 0 CHECK (imported_rows >= 0),
+    started_at timestamptz,
+    completed_at timestamptz,
+    importer_version text,
+    CONSTRAINT uq_satellite_extraction_delivery UNIQUE (provider, file_sha256),
+    CONSTRAINT uq_satellite_extraction_grid UNIQUE (pkid, fk_satellite_grid),
+    CONSTRAINT ck_satellite_extraction_completion CHECK (
+        (import_status = 'completed') = (completed_at IS NOT NULL)),
+    CONSTRAINT ck_satellite_extraction_counts CHECK (imported_rows <= expected_rows AND
+        (import_status <> 'completed' OR imported_rows = expected_rows)),
+    CONSTRAINT ck_satellite_extraction_times CHECK (
+        (started_at IS NULL OR isfinite(started_at)) AND
+        (completed_at IS NULL OR (isfinite(completed_at) AND started_at IS NOT NULL AND completed_at >= started_at)) AND
+        (import_status = 'pending' OR (started_at IS NOT NULL AND importer_version IS NOT NULL)))
+);
+ALTER SEQUENCE uhai.satellite_extraction_seq OWNED BY uhai.satellite_extraction.pkid;
+CREATE INDEX idx_satellite_extraction_acquisition ON uhai.satellite_extraction(fk_satellite_acquisition);
+CREATE INDEX idx_satellite_extraction_grid ON uhai.satellite_extraction(fk_satellite_grid);
+COMMENT ON TABLE uhai.satellite_extraction IS 'One delivered file and its original JSON. Import completion and scientific acceptance are separate. File hash refers to the delivered bytes (gzip when declared). No automatic supersession of corrected deliveries.';
+COMMENT ON COLUMN uhai.satellite_extraction.metadata IS 'Original JSON including calibration, units, crop transform/offsets, resampling, boundary rule and quality policy. Preserve it unchanged.';
+
+CREATE SEQUENCE uhai.sentinel2_observation_seq AS int8;
+CREATE TABLE uhai.sentinel2_observation (
+    pkid int8 PRIMARY KEY DEFAULT nextval('uhai.sentinel2_observation_seq'),
+    fk_satellite_extraction int8 NOT NULL,
+    fk_satellite_pixel int8 NOT NULL,
+    fk_satellite_grid int4 NOT NULL,
+    b03_dn int4 CHECK (b03_dn >= 0),
+    b03 real CHECK (b03 > '-Infinity'::real AND b03 < 'Infinity'::real),
+    b03_valid boolean NOT NULL,
+    b04_dn int4 CHECK (b04_dn >= 0),
+    b04 real CHECK (b04 > '-Infinity'::real AND b04 < 'Infinity'::real),
+    b04_valid boolean NOT NULL,
+    b08_dn int4 CHECK (b08_dn >= 0),
+    b08 real CHECK (b08 > '-Infinity'::real AND b08 < 'Infinity'::real),
+    b08_valid boolean NOT NULL,
+    b11_dn int4 CHECK (b11_dn >= 0),
+    b11 real CHECK (b11 > '-Infinity'::real AND b11 < 'Infinity'::real),
+    b11_valid boolean,
+    b12_dn int4 CHECK (b12_dn >= 0),
+    b12 real CHECK (b12 > '-Infinity'::real AND b12 < 'Infinity'::real),
+    b12_valid boolean,
+    scl int2 CHECK (scl BETWEEN 0 AND 11),
+    qa_clear boolean NOT NULL,
+    ndvi real CHECK (ndvi > '-Infinity'::real AND ndvi < 'Infinity'::real),
+    ndmi real CHECK (ndmi > '-Infinity'::real AND ndmi < 'Infinity'::real),
+    ndbi real CHECK (ndbi > '-Infinity'::real AND ndbi < 'Infinity'::real),
+    CONSTRAINT uq_sentinel2_observation UNIQUE (fk_satellite_extraction, fk_satellite_pixel),
+    CONSTRAINT fk_sentinel2_observation_extraction_grid FOREIGN KEY (fk_satellite_extraction, fk_satellite_grid)
+        REFERENCES uhai.satellite_extraction(pkid, fk_satellite_grid),
+    CONSTRAINT fk_sentinel2_observation_pixel_grid FOREIGN KEY (fk_satellite_pixel, fk_satellite_grid)
+        REFERENCES uhai.satellite_pixel(pkid, fk_satellite_grid),
+    CONSTRAINT ck_sentinel2_observation_clear CHECK (qa_clear OR (ndvi IS NULL AND ndmi IS NULL AND ndbi IS NULL)),
+    CONSTRAINT ck_sentinel2_observation_ndvi CHECK (ndvi IS NULL OR (b08_valid IS TRUE AND b04_valid IS TRUE)),
+    CONSTRAINT ck_sentinel2_observation_ndmi CHECK (ndmi IS NULL OR (b08_valid IS TRUE AND b11_valid IS TRUE)),
+    CONSTRAINT ck_sentinel2_observation_ndbi CHECK (ndbi IS NULL OR (b08_valid IS TRUE AND b11_valid IS TRUE)),
+    CONSTRAINT ck_sentinel2_observation_b03_valid CHECK (
+        (b03_valid IS TRUE AND b03_dn IS NOT NULL AND b03 IS NOT NULL) OR
+        (b03_valid IS FALSE AND b03 IS NULL) OR
+        (b03_valid IS NULL AND b03_dn IS NULL AND b03 IS NULL)),
+    CONSTRAINT ck_sentinel2_observation_b04_valid CHECK (
+        (b04_valid IS TRUE AND b04_dn IS NOT NULL AND b04 IS NOT NULL) OR
+        (b04_valid IS FALSE AND b04 IS NULL) OR
+        (b04_valid IS NULL AND b04_dn IS NULL AND b04 IS NULL)),
+    CONSTRAINT ck_sentinel2_observation_b08_valid CHECK (
+        (b08_valid IS TRUE AND b08_dn IS NOT NULL AND b08 IS NOT NULL) OR
+        (b08_valid IS FALSE AND b08 IS NULL) OR
+        (b08_valid IS NULL AND b08_dn IS NULL AND b08 IS NULL)),
+    CONSTRAINT ck_sentinel2_observation_b11_valid CHECK (
+        (b11_valid IS TRUE AND b11_dn IS NOT NULL AND b11 IS NOT NULL) OR
+        (b11_valid IS FALSE AND b11 IS NULL) OR
+        (b11_valid IS NULL AND b11_dn IS NULL AND b11 IS NULL)),
+    CONSTRAINT ck_sentinel2_observation_b12_valid CHECK (
+        (b12_valid IS TRUE AND b12_dn IS NOT NULL AND b12 IS NOT NULL) OR
+        (b12_valid IS FALSE AND b12 IS NULL) OR
+        (b12_valid IS NULL AND b12_dn IS NULL AND b12 IS NULL))
+);
+ALTER SEQUENCE uhai.sentinel2_observation_seq OWNED BY uhai.sentinel2_observation.pkid;
+CREATE INDEX idx_sentinel2_observation_pixel ON uhai.sentinel2_observation(fk_satellite_pixel);
+COMMENT ON TABLE uhai.sentinel2_observation IS 'One pixel per extraction, with delivered DN, calibrated BOA reflectance, validity, SCL and indices. Missing values are NULL, never zero-filled. No meteorological station is assigned here.';
+COMMENT ON COLUMN uhai.sentinel2_observation.fk_satellite_grid IS 'Shared grid discriminator: composite foreign keys prevent linking a pixel to an extraction on another grid.';
+COMMENT ON COLUMN uhai.sentinel2_observation.qa_clear IS 'Provider quality mask, not independent scientific certification. Exact policy is retained in extraction metadata.';
+COMMENT ON COLUMN uhai.sentinel2_observation.b03 IS 'Delivered calibrated BOA reflectance, dimensionless; do not calibrate a second time.';
+COMMENT ON COLUMN uhai.sentinel2_observation.b04 IS 'Delivered calibrated BOA reflectance, dimensionless; do not calibrate a second time.';
+COMMENT ON COLUMN uhai.sentinel2_observation.b08 IS 'Delivered calibrated BOA reflectance, dimensionless; do not calibrate a second time.';
+COMMENT ON COLUMN uhai.sentinel2_observation.b11 IS 'Delivered calibrated BOA reflectance, dimensionless; do not calibrate a second time.';
+COMMENT ON COLUMN uhai.sentinel2_observation.b12 IS 'Delivered calibrated BOA reflectance, dimensionless; do not calibrate a second time.';
+
 COMMIT;

@@ -392,3 +392,120 @@ explicit maintainer request (procedure in database/README.md).
   or use air temperature as satellite LST ground truth.
 - Outputs/snapshots stay in ignored `data/reports/`; analysis notebook stays
   in root `notebooks/`. No data promotion, database writes or model fitting.
+
+## Satellite persistence — 28 October 2026
+
+The canonical initialization now defines six satellite tables in `uhai`:
+`satellite_platform`, `satellite_acquisition`, `satellite_grid`,
+`satellite_pixel`, `satellite_extraction`, and `sentinel2_observation`.
+Only the S2A/S2B/S2C platform catalog is seeded. No satellite files have
+been imported, and the direct Python importer is implemented (see below).
+
+Acquisitions identify versioned source products; extractions identify
+delivered files by provider and SHA-256. Preserve original CSV/gzip and JSON
+outside PostgreSQL; retain the complete JSON in extraction metadata.
+Corrected products/deliveries create new records, never silently overwrite
+observations. The same delivery cannot be registered twice for one provider.
+
+Grids describe full source tiles, not cropped extraction windows. Coordinates
+use zero-based source row/column. Reconstruct the full-grid origin from crop
+transform and source offsets, and leave unknown full dimensions NULL;
+do not mistake the crop `shape` for full-tile dimensions. Initially only
+north-up, unrotated projected grids in metres are supported. Grid fingerprints
+use the documented canonical spatial definition, excluding source dimensions.
+Pixel centres are constructed by a trigger and explicitly transformed into
+EPSG:32632; supplied geometry must agree within 1 mm. Referenced grid
+definitions are immutable. Pixel identity is `(grid, row, col)`.
+
+Observations use one wide row per extraction/pixel. Composite foreign keys
+enforce matching grids. DN uses int4, calibrated reflectance/indices use real;
+non-finite values are rejected. Validity false requires NULL reflectance but
+preserves the original DN. Validity NULL denotes an absent band (including
+DN and reflectance); B03/B04/B08 validity is required. Missing is never zero.
+Calibration and QA policy remain versioned in the extraction metadata.
+
+Import completion and scientific acceptance are independent. The future
+streaming importer must verify file hash, actual written counts, metadata,
+sensor and grid consistency before marking completion. Completion constraints
+check declared counters, not a full COUNT of observation rows. Partial loads
+are excluded by `sentinel2_observation_completed`; the `..._accepted` view also
+requires validation acceptance. These views do not choose among corrected
+versions, remove water/clouds or construct an ML dataset. Explicit version and
+feature-quality selection remains necessary. The reported 20 m resampling
+discrepancy must be resolved before accepting the current deliveries.
+
+No station FK is stored on satellite observations. Join meteorological
+stations and readings using explicit spatial and temporal rules, preserving
+measurement contexts. LST and air temperature are distinct quantities.
+No ML experiment tables, Landsat observations, import automation or API
+changes are included in this schema-only increment.
+
+
+## Direct Sentinel-2 import — 28 October 2026
+
+`scripts/import_sentinel2.py` reads delivered CSV/gzip and adjacent JSON
+directly into normalized `uhai` tables. No persistent or temporary staging
+table is used. Python holds one bounded batch, a pixel-ID map and a compact duplicate bitmap
+(one bit per crop cell; under 1 MB for these 10 m windows).
+No real delivery was imported while developing this CLI.
+
+```bash
+.venv/bin/python scripts/import_sentinel2.py --input /Users/mark/Downloads/Sentinel2 --provider ALESSANDRO --check-only
+.venv/bin/python scripts/import_sentinel2.py --input /Users/mark/Downloads/Sentinel2 --provider ALESSANDRO
+```
+
+The first command performs full offline validation without accessing PostgreSQL;
+the second writes to the configured database. `--input` accepts a directory or
+a single CSV/CSV.gz. Directories discover `samples_*.json`; each JSON selects
+its declared file, preferring the actual delivered gzip over a plain sibling.
+When a plain CSV is selected but metadata hashes gzip, the matching gzip must
+exist and is read instead. Missing delivered bytes are an error, not a bypass
+of hash verification. `--metadata` overrides the sidecar path for one input.
+`--resolution 10 20` selects resolutions; `--batch-size` defaults to 100000.
+`--report` writes a new JSON report and never overwrites an existing file.
+`--env-file` defaults to repository `.env`; existing environment values win.
+Connection uses PGHOST/PGPORT/PGDATABASE/PGUSER/PGPASSWORD with existing UHAI
+development defaults (including UHAI_DB_PORT/UHAI_DB_PASSWORD fallbacks).
+Only psycopg from `scripts/requirements.txt` is needed for database imports;
+offline checking uses the Python standard library.
+
+`--source-collection` is the stable product namespace, defaulting to
+`PROVIDER/SENTINEL2_L2A`. Delivered item IDs are preserved as product IDs;
+they are not presented as independently verified complete SAFE identifiers.
+The CLI currently supports only the reviewed L2A contract, 10/20 m,
+EPSG:32632; arbitrary pixel ordering is supported. Duplicate detection is limited
+to crops of at most 200 million cells (25 MB bitmap). Unsupported conventions fail explicitly.
+Longitude/latitude are checked for finite geographic bounds but are not
+reprojected for comparison: authoritative pixel centres come from the grid.
+
+Source-grid width/height are now nullable. Crop transform, shape and source
+offsets in existing sidecars suffice: derive source origin by removing the
+offset. Fingerprint SHA-256 uses UTF-8 compact sorted-key JSON of srid,
+resolution_x/y, origin_x/y and rotation_x/y (origins serialized as floats;
+resolution and rotations as integers). Dimensions are excluded from identity.
+Never infer source dimensions from the crop. Known dimensions cannot change;
+unknown ones may be filled later only if they contain every persisted pixel.
+The importer validates every pixel against its declared crop; the database
+additionally checks full-grid bounds only when known.
+
+Each file runs in one transaction. Acquisition/grid/pixel creation, COPY and
+completion roll back together on malformed data, duplicate
+pixels, hash mismatch, count mismatch or database failure. Hashing and parsing
+share a single stream over delivered bytes; no pre-scan is required. Previously
+committed files survive a later file failure. Retrying skips identical complete
+deliveries only after verifying local content and matching metadata; incomplete
+existing deliveries or conflicting metadata fail explicitly. Imports serialize
+with an advisory transaction lock to avoid competing shared-pixel creation.
+There is no partial-file resume: retry the failed file. No failed extraction
+record survives rollback; failure details belong to CLI output/report.
+
+Band DN, calibrated values, nulls, validity and quality flags are preserved;
+calibration/formulas and declared counters are checked. No cloud filtering,
+recalibration, nearest/mean resampling or meteorological alignment is performed.
+The importer never scientifically accepts a delivery: 10 m is `pending`,
+20 m is conservatively `flagged` pending clarification of the reported
+cross-resolution discrepancy. Offline success does not resolve that issue.
+
+Tests: `python -m unittest discover -s scripts/tests -p test_import_sentinel2.py -v`.
+Set `UHAI_TEST_DB=1` for rollback-only PostgreSQL integration tests using the
+configured connection. These consume sequence values but retain no fixtures.

@@ -935,4 +935,72 @@ END;
 $$;
 COMMENT ON FUNCTION staging.import_skytel(boolean) IS 'Promote instantaneous SkyTel temperature (AIR_TEMP) and relative humidity (REL_HUMIDITY), context INSTANT_UNKNOWN_LEVEL, provider SKYTEL / network STA. Rows with temperature and humidity both 0 are missing-value placeholders and are rejected. Station position from the most recent non-ambiguous admissible reading of the whole staging table. p_replay = true rereads every row and leaves loaded untouched.';
 
+
+-- Satellite geometry is constructed once per source-grid pixel.
+CREATE OR REPLACE FUNCTION uhai.check_satellite_pixel()
+RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+    grid record;
+    expected public.geometry;
+BEGIN
+    SELECT * INTO STRICT grid FROM uhai.satellite_grid WHERE pkid = NEW.fk_satellite_grid;
+    IF NEW.row < 0 OR (grid.height IS NOT NULL AND NEW.row >= grid.height) OR NEW.col < 0 OR (grid.width IS NOT NULL AND NEW.col >= grid.width) THEN
+        RAISE EXCEPTION USING ERRCODE = 'check_violation', MESSAGE = 'Pixel is outside the full source grid';
+    END IF;
+    expected := public.ST_Transform(public.ST_SetSRID(public.ST_MakePoint(
+        grid.origin_x + (NEW.col + 0.5) * grid.resolution_x,
+        grid.origin_y - (NEW.row + 0.5) * grid.resolution_y), grid.srid), 32632);
+    IF NEW.geom IS NOT NULL AND (public.ST_IsEmpty(NEW.geom) OR
+        NOT public.ST_DWithin(NEW.geom, expected, 0.001)) THEN
+        RAISE EXCEPTION USING ERRCODE = 'check_violation', MESSAGE = 'Pixel centre disagrees with the source grid';
+    END IF;
+    NEW.geom := expected;
+    RETURN NEW;
+END;
+$$;
+CREATE OR REPLACE TRIGGER trg_satellite_pixel_geometry
+    BEFORE INSERT OR UPDATE ON uhai.satellite_pixel
+    FOR EACH ROW EXECUTE FUNCTION uhai.check_satellite_pixel();
+
+-- Referenced grid definitions cannot move already persisted pixel centres.
+CREATE OR REPLACE FUNCTION uhai.protect_satellite_grid()
+RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+    IF ROW(NEW.srid, NEW.resolution_x, NEW.resolution_y, NEW.origin_x, NEW.origin_y,
+           NEW.rotation_x, NEW.rotation_y, NEW.definition_sha256)
+       IS DISTINCT FROM
+       ROW(OLD.srid, OLD.resolution_x, OLD.resolution_y, OLD.origin_x, OLD.origin_y,
+           OLD.rotation_x, OLD.rotation_y, OLD.definition_sha256)
+       AND (EXISTS (SELECT 1 FROM uhai.satellite_pixel WHERE fk_satellite_grid = OLD.pkid)
+            OR EXISTS (SELECT 1 FROM uhai.satellite_extraction WHERE fk_satellite_grid = OLD.pkid)) THEN
+        RAISE EXCEPTION USING ERRCODE = 'check_violation', MESSAGE = 'Referenced grid definition is immutable; create a new grid';
+    END IF;
+    IF (OLD.width IS NOT NULL AND NEW.width IS DISTINCT FROM OLD.width) OR
+       (OLD.height IS NOT NULL AND NEW.height IS DISTINCT FROM OLD.height) THEN
+        RAISE EXCEPTION USING ERRCODE = 'check_violation', MESSAGE = 'Known source-grid dimensions are immutable';
+    END IF;
+    IF (NEW.width IS DISTINCT FROM OLD.width OR NEW.height IS DISTINCT FROM OLD.height) AND
+       EXISTS (SELECT 1 FROM uhai.satellite_pixel WHERE fk_satellite_grid = OLD.pkid AND
+          (col >= NEW.width OR row >= NEW.height)) THEN
+        RAISE EXCEPTION USING ERRCODE = 'check_violation', MESSAGE = 'Source dimensions exclude existing pixels';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+CREATE OR REPLACE TRIGGER trg_satellite_grid_definition
+    BEFORE UPDATE ON uhai.satellite_grid
+    FOR EACH ROW EXECUTE FUNCTION uhai.protect_satellite_grid();
+
+CREATE OR REPLACE VIEW uhai.sentinel2_observation_completed AS
+SELECT o.* FROM uhai.sentinel2_observation o
+JOIN uhai.satellite_extraction e ON e.pkid = o.fk_satellite_extraction
+WHERE e.import_status = 'completed';
+CREATE OR REPLACE VIEW uhai.sentinel2_observation_accepted AS
+SELECT o.* FROM uhai.sentinel2_observation o
+JOIN uhai.satellite_extraction e ON e.pkid = o.fk_satellite_extraction
+WHERE e.import_status = 'completed' AND e.validation_status = 'accepted';
+COMMENT ON VIEW uhai.sentinel2_observation_accepted IS 'Completed, scientifically accepted deliveries only. Not an ML-ready dataset: select versions explicitly and apply feature-specific quality, spatial and temporal policies.';
+
 COMMIT;

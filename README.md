@@ -569,3 +569,10 @@ Exploration and experiment diagnostics live in [notebooks/](notebooks/README.md)
 separate from the ML pipeline. They have their own `requirements.txt` and use
 an optional `.venv-notebooks` environment. Existing data and report locations
 remain unchanged.
+
+### Satellite database schema
+
+The six satellite persistence tables, direct-import contract and quality-filtered
+views are documented in [database/README.md](database/README.md#satellite-persistence--28-october-2026).
+Only the Sentinel-2 platform catalog is populated; direct satellite CSV/gzip ingestion is implemented in `scripts/import_sentinel2.py`.
+No satellite observations have been imported.

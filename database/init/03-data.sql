@@ -68,4 +68,11 @@ INSERT INTO uhai.meteo_context (code, processing, period_seconds, level_type, le
     ('INSTANT_4M', 'instant', NULL, 'height_above_ground', 4,
         'Instantaneous value at about 4 m above ground (approximate installation height stated by the network operator)');
 
+
+-- Available Sentinel-2 MSI platforms; no acquisitions or pixels are seeded.
+INSERT INTO uhai.satellite_platform (code, display_name, mission, sensor) VALUES
+    ('S2A', 'Sentinel-2A', 'SENTINEL_2', 'MSI'),
+    ('S2B', 'Sentinel-2B', 'SENTINEL_2', 'MSI'),
+    ('S2C', 'Sentinel-2C', 'SENTINEL_2', 'MSI');
+
 COMMIT;

@@ -189,3 +189,73 @@ SQL import and transition tests (disposable databases, synthetic data):
 UHAI_TEST_DB=1 .venv/bin/python -m unittest discover -s scripts/tests -v
 ```
 
+
+
+## Direct Sentinel-2 import — 28 October 2026
+
+`scripts/import_sentinel2.py` reads delivered CSV/gzip and adjacent JSON
+directly into normalized `uhai` tables. No persistent or temporary staging
+table is used. Python holds one bounded batch, a pixel-ID map and a compact duplicate bitmap
+(one bit per crop cell; under 1 MB for these 10 m windows).
+No real delivery was imported while developing this CLI.
+
+```bash
+.venv/bin/python scripts/import_sentinel2.py --input /Users/mark/Downloads/Sentinel2 --provider ALESSANDRO --check-only
+.venv/bin/python scripts/import_sentinel2.py --input /Users/mark/Downloads/Sentinel2 --provider ALESSANDRO
+```
+
+The first command performs full offline validation without accessing PostgreSQL;
+the second writes to the configured database. `--input` accepts a directory or
+a single CSV/CSV.gz. Directories discover `samples_*.json`; each JSON selects
+its declared file, preferring the actual delivered gzip over a plain sibling.
+When a plain CSV is selected but metadata hashes gzip, the matching gzip must
+exist and is read instead. Missing delivered bytes are an error, not a bypass
+of hash verification. `--metadata` overrides the sidecar path for one input.
+`--resolution 10 20` selects resolutions; `--batch-size` defaults to 100000.
+`--report` writes a new JSON report and never overwrites an existing file.
+`--env-file` defaults to repository `.env`; existing environment values win.
+Connection uses PGHOST/PGPORT/PGDATABASE/PGUSER/PGPASSWORD with existing UHAI
+development defaults (including UHAI_DB_PORT/UHAI_DB_PASSWORD fallbacks).
+Only psycopg from `scripts/requirements.txt` is needed for database imports;
+offline checking uses the Python standard library.
+
+`--source-collection` is the stable product namespace, defaulting to
+`PROVIDER/SENTINEL2_L2A`. Delivered item IDs are preserved as product IDs;
+they are not presented as independently verified complete SAFE identifiers.
+The CLI currently supports only the reviewed L2A contract, 10/20 m,
+EPSG:32632; arbitrary pixel ordering is supported. Duplicate detection is limited
+to crops of at most 200 million cells (25 MB bitmap). Unsupported conventions fail explicitly.
+Longitude/latitude are checked for finite geographic bounds but are not
+reprojected for comparison: authoritative pixel centres come from the grid.
+
+Source-grid width/height are now nullable. Crop transform, shape and source
+offsets in existing sidecars suffice: derive source origin by removing the
+offset. Fingerprint SHA-256 uses UTF-8 compact sorted-key JSON of srid,
+resolution_x/y, origin_x/y and rotation_x/y (origins serialized as floats;
+resolution and rotations as integers). Dimensions are excluded from identity.
+Never infer source dimensions from the crop. Known dimensions cannot change;
+unknown ones may be filled later only if they contain every persisted pixel.
+The importer validates every pixel against its declared crop; the database
+additionally checks full-grid bounds only when known.
+
+Each file runs in one transaction. Acquisition/grid/pixel creation, COPY and
+completion roll back together on malformed data, duplicate
+pixels, hash mismatch, count mismatch or database failure. Hashing and parsing
+share a single stream over delivered bytes; no pre-scan is required. Previously
+committed files survive a later file failure. Retrying skips identical complete
+deliveries only after verifying local content and matching metadata; incomplete
+existing deliveries or conflicting metadata fail explicitly. Imports serialize
+with an advisory transaction lock to avoid competing shared-pixel creation.
+There is no partial-file resume: retry the failed file. No failed extraction
+record survives rollback; failure details belong to CLI output/report.
+
+Band DN, calibrated values, nulls, validity and quality flags are preserved;
+calibration/formulas and declared counters are checked. No cloud filtering,
+recalibration, nearest/mean resampling or meteorological alignment is performed.
+The importer never scientifically accepts a delivery: 10 m is `pending`,
+20 m is conservatively `flagged` pending clarification of the reported
+cross-resolution discrepancy. Offline success does not resolve that issue.
+
+Tests: `python -m unittest discover -s scripts/tests -p test_import_sentinel2.py -v`.
+Set `UHAI_TEST_DB=1` for rollback-only PostgreSQL integration tests using the
+configured connection. These consume sequence values but retain no fixtures.
