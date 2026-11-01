@@ -323,7 +323,7 @@ CREATE SEQUENCE uhai.satellite_extraction_seq AS int8;
 CREATE TABLE uhai.satellite_extraction (
     pkid int8 PRIMARY KEY DEFAULT nextval('uhai.satellite_extraction_seq'),
     fk_satellite_acquisition int8 NOT NULL REFERENCES uhai.satellite_acquisition(pkid),
-    fk_satellite_grid int4 NOT NULL REFERENCES uhai.satellite_grid(pkid),
+    fk_satellite_grid int4 REFERENCES uhai.satellite_grid(pkid),
     provider text NOT NULL,
     request_sha256 text CHECK (request_sha256 ~ '^[0-9a-f]{64}$'),
     file_sha256 text NOT NULL CHECK (file_sha256 ~ '^[0-9a-f]{64}$'),
@@ -338,7 +338,7 @@ CREATE TABLE uhai.satellite_extraction (
     started_at timestamptz,
     completed_at timestamptz,
     importer_version text,
-    CONSTRAINT uq_satellite_extraction_delivery UNIQUE (provider, file_sha256),
+    CONSTRAINT uq_satellite_extraction_delivery UNIQUE NULLS NOT DISTINCT (provider, file_sha256, fk_satellite_acquisition, fk_satellite_grid),
     CONSTRAINT uq_satellite_extraction_grid UNIQUE (pkid, fk_satellite_grid),
     CONSTRAINT ck_satellite_extraction_completion CHECK (
         (import_status = 'completed') = (completed_at IS NOT NULL)),
@@ -352,7 +352,7 @@ CREATE TABLE uhai.satellite_extraction (
 ALTER SEQUENCE uhai.satellite_extraction_seq OWNED BY uhai.satellite_extraction.pkid;
 CREATE INDEX idx_satellite_extraction_acquisition ON uhai.satellite_extraction(fk_satellite_acquisition);
 CREATE INDEX idx_satellite_extraction_grid ON uhai.satellite_extraction(fk_satellite_grid);
-COMMENT ON TABLE uhai.satellite_extraction IS 'One delivered file and its original JSON. Import completion and scientific acceptance are separate. File hash refers to the delivered bytes (gzip when declared). No automatic supersession of corrected deliveries.';
+COMMENT ON TABLE uhai.satellite_extraction IS 'One acquisition and sampling geometry in a delivered file. Multi-acquisition files share hash and original JSON; NULL grid denotes a geolocated swath. Import completion and acceptance are separate.';
 COMMENT ON COLUMN uhai.satellite_extraction.metadata IS 'Original JSON including calibration, units, crop transform/offsets, resampling, boundary rule and quality policy. Preserve it unchanged.';
 
 CREATE SEQUENCE uhai.sentinel2_observation_seq AS int8;
@@ -421,5 +421,81 @@ COMMENT ON COLUMN uhai.sentinel2_observation.b04 IS 'Delivered calibrated BOA re
 COMMENT ON COLUMN uhai.sentinel2_observation.b08 IS 'Delivered calibrated BOA reflectance, dimensionless; do not calibrate a second time.';
 COMMENT ON COLUMN uhai.sentinel2_observation.b11 IS 'Delivered calibrated BOA reflectance, dimensionless; do not calibrate a second time.';
 COMMENT ON COLUMN uhai.sentinel2_observation.b12 IS 'Delivered calibrated BOA reflectance, dimensionless; do not calibrate a second time.';
+
+
+-- Thermal observations: delivered temperatures and raw codes; no ML processing.
+CREATE SEQUENCE uhai.landsat_observation_seq AS int8;
+CREATE TABLE uhai.landsat_observation (
+    pkid int8 PRIMARY KEY DEFAULT nextval('uhai.landsat_observation_seq'),
+    fk_satellite_extraction int8 NOT NULL,
+    fk_satellite_pixel int8 NOT NULL,
+    fk_satellite_grid int4 NOT NULL,
+    st_b10_dn int4 CHECK (st_b10_dn BETWEEN 0 AND 65535 OR st_b10_dn = -9999),
+    st_qa_dn int4 CHECK (st_qa_dn BETWEEN 0 AND 65535 OR st_qa_dn = -9999),
+    surface_temperature float8 CHECK (surface_temperature > '-Infinity'::float8 AND surface_temperature < 'Infinity'::float8),
+    uncertainty float8 CHECK (uncertainty >= 0 AND uncertainty < 'Infinity'::float8),
+    qa_pixel int4 NOT NULL CHECK (qa_pixel BETWEEN 0 AND 65535),
+    qa_fill int2 GENERATED ALWAYS AS ((qa_pixel >> 0) & 1) STORED,
+    qa_dilated_cloud int2 GENERATED ALWAYS AS ((qa_pixel >> 1) & 1) STORED,
+    qa_cirrus int2 GENERATED ALWAYS AS ((qa_pixel >> 2) & 1) STORED,
+    qa_cloud int2 GENERATED ALWAYS AS ((qa_pixel >> 3) & 1) STORED,
+    qa_cloud_shadow int2 GENERATED ALWAYS AS ((qa_pixel >> 4) & 1) STORED,
+    qa_snow int2 GENERATED ALWAYS AS ((qa_pixel >> 5) & 1) STORED,
+    qa_clear int2 GENERATED ALWAYS AS ((qa_pixel >> 6) & 1) STORED,
+    qa_water int2 GENERATED ALWAYS AS ((qa_pixel >> 7) & 1) STORED,
+    qa_cloud_confidence int2 GENERATED ALWAYS AS ((qa_pixel >> 8) & 3) STORED,
+    qa_cloud_shadow_confidence int2 GENERATED ALWAYS AS ((qa_pixel >> 10) & 3) STORED,
+    qa_snow_confidence int2 GENERATED ALWAYS AS ((qa_pixel >> 12) & 3) STORED,
+    qa_cirrus_confidence int2 GENERATED ALWAYS AS ((qa_pixel >> 14) & 3) STORED,
+    CONSTRAINT uq_landsat_observation UNIQUE(fk_satellite_extraction,fk_satellite_pixel),
+    CONSTRAINT fk_landsat_extraction_grid FOREIGN KEY(fk_satellite_extraction,fk_satellite_grid) REFERENCES uhai.satellite_extraction(pkid,fk_satellite_grid),
+    CONSTRAINT fk_landsat_pixel_grid FOREIGN KEY(fk_satellite_pixel,fk_satellite_grid) REFERENCES uhai.satellite_pixel(pkid,fk_satellite_grid),
+    CONSTRAINT ck_landsat_temperature_nodata CHECK ((st_b10_dn IS NULL OR st_b10_dn IN (0,-9999)) = (surface_temperature IS NULL)),
+    CONSTRAINT ck_landsat_uncertainty_nodata CHECK ((st_qa_dn IS NULL OR st_qa_dn = -9999) = (uncertainty IS NULL))
+);
+ALTER SEQUENCE uhai.landsat_observation_seq OWNED BY uhai.landsat_observation.pkid;
+CREATE INDEX idx_landsat_observation_pixel ON uhai.landsat_observation(fk_satellite_pixel);
+COMMENT ON COLUMN uhai.landsat_observation.surface_temperature IS 'Delivered LST in degrees Celsius, float8. Kelvin column validated by importer; never air temperature or a derived SUHI.';
+COMMENT ON COLUMN uhai.landsat_observation.uncertainty IS 'Delivered ST_QA uncertainty in kelvin, float8; zero is a valid uncertainty, not nodata.';
+COMMENT ON TABLE uhai.landsat_observation IS 'Delivered 30 m grid; thermal sensor resolution is 100 m, recorded in extraction JSON. No cloud filtering or spatial upsampling is performed by UHAI.';
+
+CREATE SEQUENCE uhai.sentinel3_observation_seq AS int8;
+CREATE TABLE uhai.sentinel3_observation (
+    pkid int8 PRIMARY KEY DEFAULT nextval('uhai.sentinel3_observation_seq'),
+    fk_satellite_extraction int8 NOT NULL REFERENCES uhai.satellite_extraction(pkid),
+    row int4 NOT NULL CHECK (row >= 0),
+    col int4 NOT NULL CHECK (col >= 0),
+    row_reference_at timestamptz NOT NULL CHECK (isfinite(row_reference_at)),
+    geom public.geometry(Point,4326) NOT NULL CHECK (NOT public.ST_IsEmpty(geom) AND public.ST_X(geom) BETWEEN -180 AND 180 AND public.ST_Y(geom) BETWEEN -90 AND 90),
+    lst_dn int4 CHECK (lst_dn BETWEEN -32768 AND 32767),
+    lst_uncertainty_dn int4 CHECK (lst_uncertainty_dn BETWEEN -32768 AND 32767),
+    surface_temperature float8 CHECK (surface_temperature > '-Infinity'::float8 AND surface_temperature < 'Infinity'::float8),
+    uncertainty float8 CHECK (uncertainty >= 0 AND uncertainty < 'Infinity'::float8),
+    confidence_in int4 NOT NULL CHECK (confidence_in BETWEEN 0 AND 65535),
+    flag_coastline boolean GENERATED ALWAYS AS ((confidence_in & 1) <> 0) STORED,
+    flag_ocean boolean GENERATED ALWAYS AS ((confidence_in & 2) <> 0) STORED,
+    flag_tidal boolean GENERATED ALWAYS AS ((confidence_in & 4) <> 0) STORED,
+    flag_land boolean GENERATED ALWAYS AS ((confidence_in & 8) <> 0) STORED,
+    flag_inland_water boolean GENERATED ALWAYS AS ((confidence_in & 16) <> 0) STORED,
+    flag_unfilled boolean GENERATED ALWAYS AS ((confidence_in & 32) <> 0) STORED,
+    flag_cosmetic boolean GENERATED ALWAYS AS ((confidence_in & 256) <> 0) STORED,
+    flag_duplicate boolean GENERATED ALWAYS AS ((confidence_in & 512) <> 0) STORED,
+    flag_day boolean GENERATED ALWAYS AS ((confidence_in & 1024) <> 0) STORED,
+    flag_twilight boolean GENERATED ALWAYS AS ((confidence_in & 2048) <> 0) STORED,
+    flag_sun_glint boolean GENERATED ALWAYS AS ((confidence_in & 4096) <> 0) STORED,
+    flag_snow boolean GENERATED ALWAYS AS ((confidence_in & 8192) <> 0) STORED,
+    flag_summary_cloud boolean GENERATED ALWAYS AS ((confidence_in & 16384) <> 0) STORED,
+    flag_summary_pointing boolean GENERATED ALWAYS AS ((confidence_in & 32768) <> 0) STORED,
+    CONSTRAINT uq_sentinel3_observation UNIQUE(fk_satellite_extraction,row,col),
+    CONSTRAINT ck_sentinel3_temperature_nodata CHECK ((lst_dn IS NULL OR lst_dn = -32768) = (surface_temperature IS NULL)),
+    CONSTRAINT ck_sentinel3_uncertainty_nodata CHECK ((lst_uncertainty_dn IS NULL OR lst_uncertainty_dn = -32768) = (uncertainty IS NULL))
+);
+ALTER SEQUENCE uhai.sentinel3_observation_seq OWNED BY uhai.sentinel3_observation.pkid;
+CREATE INDEX idx_sentinel3_observation_geom ON uhai.sentinel3_observation USING gist(geom);
+CREATE INDEX idx_sentinel3_observation_row_time ON uhai.sentinel3_observation(row_reference_at);
+COMMENT ON TABLE uhai.sentinel3_observation IS 'Native granule row/col and delivered field-of-view centre; no regular 1 km grid or unique coordinate constraint. Cosmetic copies, duplicate flags, unfilled and cloudy rows remain distinct.';
+COMMENT ON COLUMN uhai.sentinel3_observation.row_reference_at IS 'Producer sub-satellite row reference, not exact pixel sensing time. Do not clamp to granule bounds or equate it to acquisition midpoint.';
+COMMENT ON COLUMN uhai.sentinel3_observation.surface_temperature IS 'Delivered LST in degrees Celsius, float8. Derived Kelvin representation is validated but not redundantly stored.';
+COMMENT ON COLUMN uhai.sentinel3_observation.uncertainty IS 'Delivered LST uncertainty in kelvin, float8.';
 
 COMMIT;

@@ -663,3 +663,72 @@ cross-resolution discrepancy. Offline success does not resolve that issue.
 Tests: `python -m unittest discover -s scripts/tests -p test_import_sentinel2.py -v`.
 Set `UHAI_TEST_DB=1` for rollback-only PostgreSQL integration tests using the
 configured connection. These consume sequence values but retain no fixtures.
+
+
+## Direct Landsat and Sentinel-3 imports — 31 October 2026
+
+Two CLIs use `scripts/thermal_import.py` for bounded streaming, without staging:
+
+```bash
+.venv/bin/python scripts/import_landsat.py --input /Users/mark/Downloads/Landsat --provider ALESSANDRO --check-only
+.venv/bin/python scripts/import_sentinel3.py --input /Users/mark/Downloads/Sentinel3 --provider ALESSANDRO --check-only
+```
+
+Remove `--check-only` to import. It otherwise never connects to PostgreSQL.
+Input is a CSV or directory of CSVs, paired with `<stem>_metadati.json`.
+Optional `--metadata` applies to one input; `--checksum-file` overrides
+`impronte_sha256.txt` next to the CSV. Missing provider checksums are reported,
+not invented: local SHA-256 is an integrity baseline, not proof of delivery.
+Integrity preflight reads bytes once; CSV parsing/COPY reads them once more
+and rehashes to detect changes. There is no second decode/process/promotion.
+`--batch-size` defaults to 50000. `--env-file`, PG* variables and UHAI defaults
+match the Sentinel-2 CLI. `--report` writes a new JSON file, never overwriting.
+Only standard Python and the existing psycopg dependency are required.
+
+Shared acquisition/product/grid/pixel catalogs are reused. The extraction
+registry now permits one file to describe multiple acquisitions: identity is
+`(provider, file_sha256, acquisition, grid)` with NULLS NOT DISTINCT. Original
+full JSON is retained on each extraction. NULL grid means a geolocated swath;
+Sentinel-2/Landsat observations still require matching non-null grid FKs.
+The fixed platform catalog additionally seeds LANDSAT_8/9 and S3A/B.
+
+`uhai.landsat_observation` stores raw ST_B10/ST_QA, float8 Celsius LST and
+kelvin uncertainty, raw QA_PIXEL and generated decoded QA fields. Centres use
+the existing source-grid pixel catalog. Source 30 m delivery sampling and
+100 m thermal resolution are distinct and retained in metadata. ST_B10 zero
+or -9999 is missing; ST_QA -9999 is missing but zero uncertainty is valid.
+Kelvin/Celsius conversion, declared affine coordinates and every QA field
+are verified against the delivered JSON; values are not calibrated twice.
+
+`uhai.sentinel3_observation` stores acquisition-local row/col, native WGS84
+centre (EPSG:4326), row_reference_at, raw LST/uncertainty, float8 Celsius LST,
+kelvin uncertainty, confidence_in and generated boolean flags. No artificial
+regular grid, fixed footprint or unique-coordinate constraint is introduced.
+Repeated coordinates, cosmetic fill, duplicate flags, unfilled pixels,
+clouds and night observations are retained. DN -32768 maps to NULL calibrated
+values. Confidence 32 is both the declared missing code and unfilled bit;
+raw codes including 40 (land + unfilled) are preserved, not zero-filled.
+Row times refer to the producer sub-satellite reference, not exact pixel
+sensing time; they may extend beyond granule start/end and are not clamped.
+
+Every file, including all of its granules, is atomic. Counts and decoded
+quality bits must agree with metadata. Duplicate acquisition/row/col is an
+error; coincident swath centres are not. Compact per-acquisition bitmaps
+detect duplicates; the supported shape limit is 200 million cells each.
+Prior complete deliveries are skipped only after content/metadata validation;
+conflicts and late errors roll back every write in the file. A global thermal
+import advisory lock serializes these two CLIs; earlier committed files remain
+committed when a later input fails. No partial-file resume is implemented.
+
+`landsat_observation_completed` / `sentinel3_observation_completed` expose only
+completed extractions. Corresponding `_accepted` views also require manual
+scientific acceptance. Importers leave validation pending; they do not filter
+clouds/copies or build a target/model. Product compatibility is checked by
+database triggers and matching-grid foreign keys. No Landsat or SLSTR real
+delivery was imported during development; rollback-only synthetic tests leave
+no fixtures (sequences can advance). Existing Sentinel-2 observations remain.
+
+Tests: `python -m unittest discover -s scripts/tests -p test_thermal_import.py -v`;
+set `UHAI_TEST_DB=1` for rollback-only database coverage. Run the existing
+`test_import_sentinel2.py` suite after changes to shared schema.
+See `database/THERMAL_DELIVERY_REVIEW.md` for the delivered sample audit.

@@ -75,4 +75,11 @@ INSERT INTO uhai.satellite_platform (code, display_name, mission, sensor) VALUES
     ('S2B', 'Sentinel-2B', 'SENTINEL_2', 'MSI'),
     ('S2C', 'Sentinel-2C', 'SENTINEL_2', 'MSI');
 
+
+INSERT INTO uhai.satellite_platform(code,display_name,mission,sensor) VALUES
+ ('LANDSAT_8','Landsat 8','LANDSAT','OLI_TIRS'),
+ ('LANDSAT_9','Landsat 9','LANDSAT','OLI_TIRS'),
+ ('S3A','Sentinel-3A','SENTINEL_3','SLSTR'),
+ ('S3B','Sentinel-3B','SENTINEL_3','SLSTR');
+
 COMMIT;

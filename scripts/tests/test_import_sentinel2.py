@@ -22,7 +22,7 @@ def fixture(directory,res=10):
     item='S2C_MSIL2A_20260802T100031_R122_T32TQP_20260802T152012'
     m=dict(file=f'samples_{res}m.csv.gz',item_id=item,observation_id='synthetic',
         time_utc='2026-08-02T10:00:31+00:00',request_sha256='a'*64,resolution_m=res,
-        crs='EPSG:32632',transform=[res,0,699960,0,-res,4900020],shape=[2,2],
+        crs='EPSG:32632',transform=[res,0,612345.125,0,-res,4987654.375],shape=[2,2],
         source_row_offset=0,source_col_offset=0,pixel_convention='center',
         boundary_rule='pixel center inside municipality',qa_clear_scl_classes=[4,5,6],
         raw_rows_cloud_filtered=False,indices_cloud_filtered=True,
@@ -39,7 +39,7 @@ def fixture(directory,res=10):
     rows=[]
     for col in [0,1]:
         r=dict(observation_id=m['observation_id'],item_id=item,time_utc=m['time_utc'],crs=m['crs'],
-            resolution_m=res,row=0,col=col,x=699960+(col+.5)*res,y=4900020-.5*res,
+            resolution_m=res,row=0,col=col,x=612345.125+(col+.5)*res,y=4987654.375-.5*res,
             longitude=11.5,latitude=44,scl=None)
         r.pop('scl')
         for b in active:

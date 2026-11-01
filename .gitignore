@@ -61,3 +61,6 @@ coverage/
 
 # Temporary unnamed notebooks at the repository root
 /Untitled*.ipynb
+
+# Independent database-based ML pilot environment
+.venv-pilot/

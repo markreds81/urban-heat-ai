@@ -1003,4 +1003,26 @@ JOIN uhai.satellite_extraction e ON e.pkid = o.fk_satellite_extraction
 WHERE e.import_status = 'completed' AND e.validation_status = 'accepted';
 COMMENT ON VIEW uhai.sentinel2_observation_accepted IS 'Completed, scientifically accepted deliveries only. Not an ML-ready dataset: select versions explicitly and apply feature-specific quality, spatial and temporal policies.';
 
+
+CREATE OR REPLACE FUNCTION uhai.check_thermal_observation_source()
+RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+DECLARE source record;
+BEGIN
+ SELECT p.mission,p.sensor,e.fk_satellite_grid INTO STRICT source
+ FROM uhai.satellite_extraction e JOIN uhai.satellite_acquisition a ON a.pkid=e.fk_satellite_acquisition
+ JOIN uhai.satellite_platform p ON p.pkid=a.fk_satellite_platform WHERE e.pkid=NEW.fk_satellite_extraction;
+ IF (TG_TABLE_NAME='landsat_observation' AND (source.mission <> 'LANDSAT' OR source.sensor <> 'OLI_TIRS' OR source.fk_satellite_grid IS NULL)) OR
+    (TG_TABLE_NAME='sentinel3_observation' AND (source.mission <> 'SENTINEL_3' OR source.sensor <> 'SLSTR' OR source.fk_satellite_grid IS NOT NULL)) THEN
+  RAISE EXCEPTION USING ERRCODE='check_violation', MESSAGE='Thermal observation source or sampling geometry does not match table';
+ END IF;
+ RETURN NEW;
+END;
+$$;
+CREATE OR REPLACE TRIGGER trg_landsat_observation_source BEFORE INSERT OR UPDATE OF fk_satellite_extraction ON uhai.landsat_observation FOR EACH ROW EXECUTE FUNCTION uhai.check_thermal_observation_source();
+CREATE OR REPLACE TRIGGER trg_sentinel3_observation_source BEFORE INSERT OR UPDATE OF fk_satellite_extraction ON uhai.sentinel3_observation FOR EACH ROW EXECUTE FUNCTION uhai.check_thermal_observation_source();
+CREATE OR REPLACE VIEW uhai.landsat_observation_completed AS SELECT o.* FROM uhai.landsat_observation o JOIN uhai.satellite_extraction e ON e.pkid=o.fk_satellite_extraction WHERE e.import_status = 'completed';
+CREATE OR REPLACE VIEW uhai.landsat_observation_accepted AS SELECT o.* FROM uhai.landsat_observation o JOIN uhai.satellite_extraction e ON e.pkid=o.fk_satellite_extraction WHERE e.import_status = 'completed' AND e.validation_status = 'accepted';
+CREATE OR REPLACE VIEW uhai.sentinel3_observation_completed AS SELECT o.* FROM uhai.sentinel3_observation o JOIN uhai.satellite_extraction e ON e.pkid=o.fk_satellite_extraction WHERE e.import_status = 'completed';
+CREATE OR REPLACE VIEW uhai.sentinel3_observation_accepted AS SELECT o.* FROM uhai.sentinel3_observation o JOIN uhai.satellite_extraction e ON e.pkid=o.fk_satellite_extraction WHERE e.import_status = 'completed' AND e.validation_status = 'accepted';
+
 COMMIT;
