@@ -45,6 +45,34 @@ reference uncertainty, not divided by sqrt(n). QA_RADSAT is unavailable and
 is not fabricated. Scores measure agreement with this Landsat reference,
 which has its own uncertainty; they are not absolute physical accuracy.
 
+### Why 120 m is provisional
+
+The 120 m cell size is a methodological choice for this pilot, not an
+instrument-native resolution, an automatically determined value, or an
+empirically established optimum. Landsat temperature is delivered on a 30 m
+grid while its thermal sensor samples at approximately 100 m. Grouping 4 x 4
+delivered pixels gives exactly 4 x 30 = 120 m: an integer grid aggregation
+close to the thermal scale. The 12-of-16 valid-pixel threshold described above
+applies to this specific aggregation. This reduces oversampling but does not
+make neighbouring cells independent; the separate spatial validation buffer
+addresses part of that dependence.
+
+After the complete satellite time series has been loaded, we will evaluate
+whether 120 m remains an appropriate analysis scale. That assessment will
+compare candidate scales with explicit aggregation and coverage rules,
+preservation of urban detail, cross-sensor spatial support, missing-data
+coverage and performance across acquisition dates. Scale selection must use
+training/development dates, preserving independent dates for final validation;
+do not optimize the cell size on the already inspected pilot holdout.
+Document the comparison and decision before retaining or replacing 120 m.
+The existing pilot results remain results at 120 m and are not retroactively
+relabelled as evidence that this is the optimal resolution.
+
+Analysis scale and source archival resolution are separate decisions. The
+120 m ML dataset does not require storing or requesting all original satellite
+observations at 120 m; source detail and provenance must be preserved under
+an explicitly chosen archival policy.
+
 ## Predictors and temporal rules
 
 - Select the latest preceding completed 20 m Sentinel-2 extraction within

@@ -539,6 +539,12 @@ See `database/THERMAL_DELIVERY_REVIEW.md` for the delivered sample audit.
   transaction. Keep snapshots/models/reports in ignored `data/reports/`.
 - Current target is Landsat LST in Celsius on 120 m analysis cells, not air
   temperature or SUHI. A verified normalized rural definition is still absent.
+- The 120 m analysis scale is provisional: 4 x 4 delivered 30 m Landsat
+  pixels, close to approximately 100 m native thermal sampling. It is not a
+  proven optimum or a guarantee of independence. After the complete satellite
+  period is loaded, explicitly reassess its suitability across scales and
+  dates, preserving independent final test dates. Analysis scale does not
+  dictate source archival resolution; see `ml/README.md`.
 - Prespecified 3 km spatial blocks, 1 km buffer and disjoint SLSTR source
   observations define the holdout. Do not tune on it or treat pixel counts
   as independent temporal samples. See `ml/README.md` for temporal/QA rules.

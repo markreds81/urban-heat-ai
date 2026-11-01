@@ -80,6 +80,17 @@ Thus part of the small gain may reflect geographic availability rather than
 additional numeric weather information. With one date and an already examined
 holdout, neither significance nor temporal superiority is established.
 
+## Provisional 120 m scale
+
+This comparison deliberately keeps the original pilot's provisional 120 m
+cells to isolate the network configuration change. They are 4 x 4 delivered
+30 m Landsat pixels, chosen near the approximately 100 m thermal sampling;
+they have not been established as the optimal scale. Once the complete
+satellite time series is loaded, the analysis scale will be reassessed across
+dates and candidate resolutions as described in [the pilot method](README.md#why-120-m-is-provisional).
+The current network comparison does not settle that decision or dictate the
+resolution at which original observations should be archived.
+
 ## Decision and next data
 
 Retain the urban networks as the primary study data because they represent

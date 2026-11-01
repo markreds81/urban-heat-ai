@@ -538,7 +538,13 @@ meteorological data. Full-model spatial validation MAE is 1.065 °C on 5368
 held-out 120 m cells, compared with a 4.643 °C training-median baseline.
 This is a one-scene retrospective reconstruction; additional dates and a
 separate rural reference are required for temporal forecasting and SUHI.
-See [verified results](ml/RESULTS_20260807.md).
+The 120 m analysis scale is provisional: it groups 4 x 4 delivered 30 m
+Landsat pixels, near the approximately 100 m thermal sampling. After the
+complete satellite time series is loaded, we will reassess whether 120 m is
+appropriate using scale comparisons and validation across dates. This is
+separate from the resolution used to archive original observations. See
+[the rationale and planned reassessment](ml/README.md#why-120-m-is-provisional)
+and [verified results](ml/RESULTS_20260807.md).
 
 ### Urban weather network comparison
 
