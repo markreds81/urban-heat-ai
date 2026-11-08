@@ -798,9 +798,3 @@ declared files missing locally) plus full streaming of five representative
 files (Planetary 10/20 m, Element84 10/20 m, `20251210_S2B_parte2_20m`);
 Landsat, the whole file (41,046,240 rows, 96 scenes in EPSG:32632 and 32633,
 every counter matching).
-
-## Quality-filtered model dataset
-
-See [MODEL_DATASET.md](MODEL_DATASET.md) for policy v1 ordinary views and the
-scene-scoped `uhai.model_dataset_v1` function. No materialized observation copies
-are created. This quality selection does not change scientific acceptance.

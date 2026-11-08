@@ -55,9 +55,9 @@ observation on click. The sidebar is organized as two tabs, **Explore**
 (layer management) and **Details** (whatever is currently selected on the
 map), prepared to grow into a general Web GIS shell for future layer and
 detail types. Satellite ingestion and normalization into PostgreSQL/PostGIS are
-implemented. The first official database-based LST estimation model is trained;
-see [ML methodology](ml/README.md) and [v1 results and limitations](ml/RESULTS.md).
-It remains a research baseline, separate from the Web GIS/API.
+implemented. No trained model is currently retained. The modelling target is
+SUHI under the agreed equation and QGIS rural-reference mask; an LST estimator
+is not a substitute for that target.
 
 ### Sidebar organization: Explore and Details tabs
 
@@ -412,10 +412,10 @@ stopped; only the meteo panel reports it as unavailable.
 - Additional base maps and raster/vector overlays.
 - Automatic acquisition and broader time-series coverage of satellite products.
 - Automatic acquisition and Web GIS display of climate/environmental observations.
-- Land Surface Temperature processing and, only afterwards and with an explicit
-  methodology, urban heat island indicators.
-- Broader temporal/spatial validation, analysis-scale reassessment and Web GIS
-  integration of the official database-based LST model; see `ml/RESULTS.md`.
+- Reconstruct the agreed SUHI equation and the rural-reference mask developed
+  in QGIS before preparing a new model dataset.
+- SUHI modelling with explicitly required inputs: if a required input is missing,
+  do not emit a prediction. Define and validate any alternative method separately.
 
 ## License and data attribution
 

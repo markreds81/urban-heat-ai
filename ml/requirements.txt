@@ -1,9 +1,0 @@
-# Official database-based model environment (Python 3.11+).
-numpy>=2.0,<3
-pandas>=2.2,<4
-scipy>=1.13,<2
-scikit-learn>=1.5,<2
-pyarrow>=18,<27
-matplotlib>=3.9,<4
-psycopg[binary]>=3.2,<4
-joblib>=1.4,<2

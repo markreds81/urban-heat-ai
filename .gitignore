@@ -64,6 +64,3 @@ coverage/
 
 # Independent database-based ML pilot environment
 .venv-pilot/
-
-# Official database-based model environment
-.venv-ml/
