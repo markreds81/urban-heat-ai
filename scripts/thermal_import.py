@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 import csv
+import gzip
 import hashlib
 import io
 import json
@@ -13,9 +14,11 @@ from pathlib import Path
 import re
 import sys
 
-from import_sentinel2 import HashReader, ROOT, finite, load_env, stamp
+from import_sentinel2 import HashReader, ROOT, digest, finite, load_env, stamp
 
-VERSION='1.0.0'
+VERSION='1.1.0'
+# Verified projected CRSs (metres): Landsat path 191 scenes arrive in UTM 33N.
+LS_CRS={'EPSG:32632':32632,'EPSG:32633':32633}
 LS_BITS=[('fill',0,1),('dilated_cloud',1,1),('cirrus',2,1),('cloud',3,1),('cloud_shadow',4,1),('snow',5,1),('clear',6,1),('water',7,1),('cloud_confidence',8,2),('cloud_shadow_confidence',10,2),('snow_confidence',12,2),('cirrus_confidence',14,2)]
 S3_FLAGS={'coastline':1,'ocean':2,'tidal':4,'land':8,'inland_water':16,'unfilled':32,'cosmetic':256,'duplicate':512,'day':1024,'twilight':2048,'sun_glint':4096,'snow':8192,'summary_cloud':16384,'summary_pointing':32768}
 LS_HEADER=['observation_id','item_id','time_utc','crs','resolution_m','row','col','x','y','longitude','latitude','ST_B10_dn','LST_K','LST_C','ST_QA_dn','LST_uncertainty_K','QA_PIXEL']+['qa_'+k for k,_,_ in LS_BITS]
@@ -30,16 +33,55 @@ def integer(value,label,lo=0,hi=2147483647):
     return result
 
 
-def digest(path):
-    h=hashlib.sha256()
-    with path.open('rb') as f:
-        for chunk in iter(lambda:f.read(1024*1024),b''):h.update(chunk)
-    return h.hexdigest()
+def delivery_stem(path):
+    """'x.csv' and 'x.csv.gz' share the stem 'x' and the sidecar 'x_metadati.json'."""
+    name=path.name.removesuffix('.gz')
+    if not name.endswith('.csv'):raise ValueError('expected a .csv or .csv.gz input')
+    return name.removesuffix('.csv')
+
+
+PRODUCT_MARKER={'landsat':'qa_bitfields','sentinel3':'confidence_flags'}
+
+
+def discover(path,kind):
+    """A directory yields its CSV/CSV.gz deliveries; gzip wins over a plain sibling.
+
+    Deliveries whose sidecar declares another product are skipped, so a folder
+    holding both Landsat and SLSTR deliveries can be passed to either CLI.
+    """
+    path=Path(path)
+    if not path.is_dir():return [path]
+    chosen={}
+    for p in sorted([*path.glob('*.csv'),*path.glob('*.csv.gz')]):
+        stem=delivery_stem(p)
+        if stem not in chosen or p.suffix=='.gz':chosen[stem]=p
+    selected=[]
+    for stem in sorted(chosen):
+        meta=chosen[stem].with_name(stem+'_metadati.json')
+        if meta.is_file():
+            product=json.loads(meta.read_text(encoding='utf-8')).get('product',{})
+            if PRODUCT_MARKER[kind] not in product and any(v in product for v in PRODUCT_MARKER.values()):continue
+        selected.append(chosen[stem])
+    return selected
+
+
+def slstr_encodings(p):
+    """Flat encodings (one baseline) or {'per': 'processing_baseline', 'valori': {...}}."""
+    e=p['encodings']
+    if 'per' not in e:return {None:e}
+    if e['per']!='processing_baseline' or not isinstance(e['valori'],dict) or not e['valori']:
+        raise ValueError('unsupported SLSTR encoding selector')
+    return dict(e['valori'])
+
+
+def encoding_for(job,a):
+    e=job['encodings']
+    return e[None] if None in e else e[a['processing_baseline']]
 
 
 def prepare(path,kind,metadata=None,checksum_file=None):
     path=Path(path)
-    meta=Path(metadata) if metadata else path.with_name(path.stem+'_metadati.json')
+    meta=Path(metadata) if metadata else path.with_name(delivery_stem(path)+'_metadati.json')
     m=json.loads(meta.read_text(encoding='utf-8'));p=m['product']
     if not isinstance(m,dict) or not isinstance(p,dict):raise ValueError('invalid metadata object')
     start=stamp(m['period']['start']);end=stamp(m['period']['end'])
@@ -55,41 +97,52 @@ def prepare(path,kind,metadata=None,checksum_file=None):
         for key,expected in [('ST_B10',(0.00341802,149.,0.)),('ST_QA',(.01,0.,-9999.))]:
             c=p['calibration'][key]
             if tuple(c.get(k) for k in ('scale','offset','nodata'))!=expected:raise ValueError(f'unsupported {key} encoding')
+        encodings={}
     elif kind=='sentinel3':
         if p['nominal_resolution_m']!=1000 or p['confidence_flags']!=S3_FLAGS:raise ValueError('unsupported SLSTR sampling or flags')
         if p['boundary_rule']!='centro del pixel dichiarato dal prodotto dentro il comune':raise ValueError('unsupported SLSTR boundary convention')
-        for key,expected in [('LST',(.002,290.,-32768)),('LST_uncertainty',(.002,0.,-32768))]:
-            c=p['encodings'][key]
-            if c['data_type']!='int16' or tuple(c.get(k) for k in ('scale','offset','nodata'))!=expected:raise ValueError(f'unsupported {key} encoding')
-        for axis in ['longitude_in','latitude_in']:
-            c=p['encodings'][axis]
-            if c['scale']!=1e-6 or c['offset']!=0 or c['nodata']!=-2147483648:raise ValueError('unsupported geolocation encoding')
-        if p['encodings']['confidence_in']!={'data_type':'uint16','nodata':32}:raise ValueError('unsupported confidence encoding')
+        encodings=slstr_encodings(p)
+        for baseline,enc in encodings.items():
+            for key,expected in [('LST',(.002,290.,-32768)),('LST_uncertainty',(.002,0.,-32768))]:
+                c=enc[key]
+                if c['data_type']!='int16' or tuple(c.get(k) for k in ('scale','offset','nodata'))!=expected:raise ValueError(f'{baseline}: unsupported {key} encoding')
+            for axis in ['longitude_in','latitude_in']:
+                c=enc[axis]
+                if c['scale']!=1e-6 or c['offset']!=0 or c['nodata']!=-2147483648:raise ValueError(f'{baseline}: unsupported geolocation encoding')
+            # Baseline 004 declares no confidence nodata; raw codes are preserved either way.
+            if enc['confidence_in'] not in ({'data_type':'uint16','nodata':32},{'data_type':'uint16'}):raise ValueError(f'{baseline}: unsupported confidence encoding')
     else:raise ValueError('unknown product kind')
+    superseded={s['item_id'] for source in m.get('sources',[]) for s in source.get('superseded_processing',[])}
     acquisitions={};grids={}
     for a in m['acquisitions']:
         item=a['item_id']
         if item in acquisitions:raise ValueError('duplicate metadata acquisition')
+        if item in superseded:raise ValueError(f'{item}: acquisition is declared superseded')
         if not start<=stamp(a['time_utc'])<=end:raise ValueError('acquisition outside requested period')
         integer(a['rows'],'rows');integer(a['rows_with_lst'],'rows_with_lst')
         if a['rows_with_lst']>a['rows']:raise ValueError('invalid LST counts')
         if kind=='landsat':
             match=re.fullmatch(r'LC0([89])_L2SP_\d{6}_\d{8}_02_T[12]',item)
             if not match or a['platform']!='landsat-'+match[1]:raise ValueError('unsupported Landsat product/platform')
-            if a['crs']!='EPSG:32632':raise ValueError('currently supports Landsat EPSG:32632 only')
+            if a['crs'] not in LS_CRS:raise ValueError('currently supports Landsat EPSG:32632/32633 only')
             t=a['transform']
             if len(t)!=6 or [t[0],t[1],t[3],t[4]]!=[30,0,0,-30]:raise ValueError('unsupported Landsat affine transform')
             for value in t:finite(value,'affine transform')
             integer(a['source_row_offset'],'source_row_offset');integer(a['source_col_offset'],'source_col_offset')
             shape=a['shape']
-            g=dict(srid=32632,resolution_x=30,resolution_y=30,origin_x=float(t[2]-30*a['source_col_offset']),origin_y=float(t[5]+30*a['source_row_offset']),rotation_x=0,rotation_y=0)
+            g=dict(srid=LS_CRS[a['crs']],resolution_x=30,resolution_y=30,origin_x=float(t[2]-30*a['source_col_offset']),origin_y=float(t[5]+30*a['source_row_offset']),rotation_x=0,rotation_y=0)
             grids[item]=g
             for k in ('rows_qa_clear','rows_fill'):integer(a[k],k)
         else:
             if not item.startswith(('S3A_SL_2_LST_','S3B_SL_2_LST_')):raise ValueError('unsupported SLSTR item')
-            if a['platform']!='Sentinel-3'+item[2] or not a['product_name'].startswith(item[:3]+'_SL_2_LST_'):raise ValueError('platform/product mismatch')
+            # Providers spell the platform 'Sentinel-3A' or 'sentinel-3a'.
+            if a['platform'].lower()!='sentinel-3'+item[2].lower() or not a['product_name'].startswith(item[:3]+'_SL_2_LST_'):raise ValueError('platform/product mismatch')
             if not stamp(a['start_utc'])<=stamp(a['time_utc'])<=stamp(a['end_utc']):raise ValueError('invalid granule midpoint')
-            shape=p['swath_shape']
+            if None not in encodings and a['processing_baseline'] not in encodings:raise ValueError(f'{item}: no encoding for processing baseline')
+            # Swath height varies by granule (1200-1203 rows); older deliveries declare one product shape.
+            shape=a.get('swath_shape',p.get('swath_shape'))
+            if shape is None:raise ValueError(f'{item}: missing swath shape')
+            a=dict(a,swath_shape=shape)
             for k in ('rows_day','rows_cosmetic','rows_summary_cloud'):integer(a[k],k)
         if len(shape)!=2 or any(integer(n,'shape',1)>200000000 for n in shape) or shape[0]*shape[1]>200000000:raise ValueError('unsupported sampling dimensions')
         if a['rows']>shape[0]*shape[1]:raise ValueError('too many rows for sampling dimensions')
@@ -110,7 +163,7 @@ def prepare(path,kind,metadata=None,checksum_file=None):
     if not (path.parent/'confine_comune.geojson').exists():warnings.append('Referenced boundary GeoJSON not supplied; municipal inclusion not independently verified.')
     if kind=='landsat':warnings.append('QA_RADSAT, ST_EMIS and ST_CDIST are not delivered; no values are inferred.')
     else:warnings.append('Native footprints/view angles and exact pixel sensing times are not exported; no 1 km square grid is fabricated.')
-    return dict(path=path,metadata=m,acquisitions=acquisitions,grids=grids,kind=kind,sha256=sha,
+    return dict(path=path,metadata=m,acquisitions=acquisitions,grids=grids,encodings=encodings,kind=kind,sha256=sha,
                 file_bytes=path.stat().st_size,published_checksum=published,warnings=warnings)
 
 
@@ -155,12 +208,12 @@ def parse_row(r,job):
             if integer(r['qa_'+k],k,0,(1<<l)-1)!=((qa>>o)&((1<<l)-1)):raise ValueError(f'QA bit mismatch: {k}')
         tail=[qa];values=[dn,uq]
     else:
-        rr=row;cc=col;shape=p['swath_shape']
+        rr=row;cc=col;shape=a['swath_shape'];enc=encoding_for(job,a)
         if not (row<shape[0] and col<shape[1]):raise ValueError('pixel outside granule shape')
         dn=integer(r['LST_dn'],'LST_dn',-32768,32767) if r['LST_dn']!='' else None
         uq=integer(r['LST_uncertainty_dn'],'LST_uncertainty_dn',-32768,32767) if r['LST_uncertainty_dn']!='' else None
-        expected=decoded(dn,p['encodings']['LST'],'LST')
-        uncertainty=decoded(uq,p['encodings']['LST_uncertainty'],'LST_uncertainty')
+        expected=decoded(dn,enc['LST'],'LST')
+        uncertainty=decoded(uq,enc['LST_uncertainty'],'LST_uncertainty')
         qa=integer(r['confidence_in'],'confidence_in',0,65535)
         for k,mask in S3_FLAGS.items():
             if integer(r['flag_'+k],k,0,1)!=int(bool(qa&mask)):raise ValueError(f'confidence bit mismatch: {k}')
@@ -180,21 +233,31 @@ def parse_row(r,job):
 
 def stream(job,batch_size,consume=None):
     counts={item:Counter() for item in job['acquisitions']};ids={};seen={};batch=[]
+    # Landsat crops are dense: one bit per crop cell. SLSTR granules hold a few
+    # hundred rows in ~1.8M swath cells, and a file has >1000 granules: a sparse
+    # set avoids allocating hundreds of MB of mostly empty bitmaps.
     for item,a in job['acquisitions'].items():
-        shape=a['shape'] if job['kind']=='landsat' else job['metadata']['product']['swath_shape']
-        seen[item]=bytearray((shape[0]*shape[1]+7)//8)
+        seen[item]=bytearray((a['shape'][0]*a['shape'][1]+7)//8) if job['kind']=='landsat' else set()
     with job['path'].open('rb') as raw:
         hashing=HashReader(raw)
-        with io.TextIOWrapper(io.BufferedReader(hashing),encoding='utf-8',newline='') as text:
+        buffered=io.BufferedReader(hashing)
+        # The hash covers delivered bytes (the gzip itself, when compressed).
+        content=gzip.GzipFile(fileobj=buffered) if job['path'].suffix=='.gz' else buffered
+        with io.TextIOWrapper(content,encoding='utf-8',newline='') as text:
             reader=csv.DictReader(text)
             if reader.fieldnames!=(LS_HEADER if job['kind']=='landsat' else S3_HEADER):raise ValueError('unexpected CSV schema/order')
             for line,r in enumerate(reader,2):
                 try:
                     item,row,col,position,payload,stats=parse_row(r,job)
                     if item in ids and ids[item]!=r['observation_id']:raise ValueError('observation_id changes within acquisition')
-                    ids[item]=r['observation_id'];byte,bit=divmod(position,8)
-                    if seen[item][byte]&(1<<bit):raise ValueError('duplicate acquisition/row/col')
-                    seen[item][byte]|=1<<bit
+                    ids[item]=r['observation_id'];cells=seen[item]
+                    if isinstance(cells,set):
+                        if position in cells:raise ValueError('duplicate acquisition/row/col')
+                        cells.add(position)
+                    else:
+                        byte,bit=divmod(position,8)
+                        if cells[byte]&(1<<bit):raise ValueError('duplicate acquisition/row/col')
+                        cells[byte]|=1<<bit
                     counts[item].update(stats);batch.append((item,row,col,payload))
                     if len(batch)>=batch_size:
                         if consume:consume(batch)
@@ -231,10 +294,11 @@ def register(conn,job,provider,collection):
         grid=None
         if job['kind']=='landsat':
             g=job['grids'][item];fp=hashlib.sha256(json.dumps(g,sort_keys=True,separators=(',',':')).encode()).hexdigest()
+            # Native scene CRS is kept; the pixel trigger transforms centres to EPSG:32632.
             conn.execute('''INSERT INTO uhai.satellite_grid(code,srid,resolution_x,resolution_y,origin_x,origin_y,definition_sha256)
-                VALUES(%s,32632,30,30,%s,%s,%s) ON CONFLICT DO NOTHING''',('LS_'+fp,g['origin_x'],g['origin_y'],fp))
-            grid=conn.execute('''SELECT pkid FROM uhai.satellite_grid WHERE srid=32632 AND resolution_x=30 AND resolution_y=30
-                AND origin_x=%s AND origin_y=%s AND rotation_x=0 AND rotation_y=0''',(g['origin_x'],g['origin_y'])).fetchone()[0]
+                VALUES(%s,%s,30,30,%s,%s,%s) ON CONFLICT DO NOTHING''',('LS_'+fp,g['srid'],g['origin_x'],g['origin_y'],fp))
+            grid=conn.execute('''SELECT pkid FROM uhai.satellite_grid WHERE srid=%s AND resolution_x=30 AND resolution_y=30
+                AND origin_x=%s AND origin_y=%s AND rotation_x=0 AND rotation_y=0''',(g['srid'],g['origin_x'],g['origin_y'])).fetchone()[0]
         extraction=conn.execute('''INSERT INTO uhai.satellite_extraction(fk_satellite_acquisition,fk_satellite_grid,provider,
             file_sha256,file_name,file_bytes,expected_rows,metadata,validation_notes,import_status,started_at,importer_version)
             VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,'running',clock_timestamp(),%s) RETURNING pkid''',
@@ -309,7 +373,7 @@ def main(kind,argv=None):
     if not args.provider.strip():parser.error('provider cannot be blank')
     if args.report and args.report.exists():parser.error('report already exists')
     if args.input.is_dir() and args.metadata:parser.error('--metadata requires a single CSV')
-    paths=sorted(args.input.glob('*.csv')) if args.input.is_dir() else [args.input]
+    paths=discover(args.input,kind)
     if not paths:parser.error('no CSV inputs')
     results=[];conn=None;exit_code=0
     try:

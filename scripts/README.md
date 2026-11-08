@@ -200,13 +200,14 @@ table is used. Python holds one bounded batch, a pixel-ID map and a compact dupl
 No real delivery was imported while developing this CLI.
 
 ```bash
-.venv/bin/python scripts/import_sentinel2.py --input /Users/mark/Downloads/Sentinel2 --provider ALESSANDRO --check-only
-.venv/bin/python scripts/import_sentinel2.py --input /Users/mark/Downloads/Sentinel2 --provider ALESSANDRO
+.venv/bin/python scripts/import_sentinel2.py --input /path/to/delivery --provider SIGEO --check-only
+.venv/bin/python scripts/import_sentinel2.py --input /path/to/delivery --provider SIGEO
 ```
 
 The first command performs full offline validation without accessing PostgreSQL;
 the second writes to the configured database. `--input` accepts a directory or
-a single CSV/CSV.gz. Directories discover `samples_*.json`; each JSON selects
+a single CSV/CSV.gz. Directories discover `samples_*.json` (and period
+catalogs, see "Period catalog deliveries"); each JSON selects
 its declared file, preferring the actual delivered gzip over a plain sibling.
 When a plain CSV is selected but metadata hashes gzip, the matching gzip must
 exist and is read instead. Missing delivered bytes are an error, not a bypass
@@ -253,8 +254,8 @@ Band DN, calibrated values, nulls, validity and quality flags are preserved;
 calibration/formulas and declared counters are checked. No cloud filtering,
 recalibration, nearest/mean resampling or meteorological alignment is performed.
 The importer never scientifically accepts a delivery: 10 m is `pending`,
-20 m is conservatively `flagged` pending clarification of the reported
-cross-resolution discrepancy. Offline success does not resolve that issue.
+20 m is conservatively `flagged` until the declared 10-to-20 m nearest
+sampling is independently verified. Offline success does not verify it.
 
 Tests: `python -m unittest discover -s scripts/tests -p test_import_sentinel2.py -v`.
 Set `UHAI_TEST_DB=1` for rollback-only PostgreSQL integration tests using the
@@ -266,8 +267,8 @@ configured connection. These consume sequence values but retain no fixtures.
 Two CLIs use `scripts/thermal_import.py` for bounded streaming, without staging:
 
 ```bash
-.venv/bin/python scripts/import_landsat.py --input /Users/mark/Downloads/Landsat --provider ALESSANDRO --check-only
-.venv/bin/python scripts/import_sentinel3.py --input /Users/mark/Downloads/Sentinel3 --provider ALESSANDRO --check-only
+.venv/bin/python scripts/import_landsat.py --input /path/to/delivery --provider SIGEO --check-only
+.venv/bin/python scripts/import_sentinel3.py --input /path/to/delivery --provider SIGEO --check-only
 ```
 
 Remove `--check-only` to import. It otherwise never connects to PostgreSQL.
@@ -322,9 +323,74 @@ scientific acceptance. Importers leave validation pending; they do not filter
 clouds/copies or build a target/model. Product compatibility is checked by
 database triggers and matching-grid foreign keys. No Landsat or SLSTR real
 delivery was imported during development; rollback-only synthetic tests leave
-no fixtures (sequences can advance). Existing Sentinel-2 observations remain.
+no fixtures (sequences can advance).
 
 Tests: `python -m unittest discover -s scripts/tests -p test_thermal_import.py -v`;
 set `UHAI_TEST_DB=1` for rollback-only database coverage. Run the existing
 `test_import_sentinel2.py` suite after changes to shared schema.
-See `database/THERMAL_DELIVERY_REVIEW.md` for the delivered sample audit.
+
+
+## Period catalog deliveries — 7 November 2026
+
+The October 2025 – October 2026 delivery describes each product with one
+period catalog JSON. The earlier per-file sidecar layout is still accepted;
+CSV columns are the same in both.
+
+```bash
+D="/path/to/BigData/Satellite"   # the delivery folder
+.venv/bin/python scripts/import_sentinel2.py --input "$D" --provider SIGEO --check-only
+.venv/bin/python scripts/import_landsat.py --input "$D" --provider SIGEO --check-only
+.venv/bin/python scripts/import_sentinel3.py --input "$D" --provider SIGEO --check-only
+```
+
+Sentinel-2 (`import_sentinel2.py` 1.1.0):
+
+- Directories also discover `*_metadati.json` catalogs: one JSON describing
+  every file of the period. Catalogs from other products in the same tree
+  (Landsat, SLSTR) are skipped. Declared files are found by basename anywhere
+  below the catalog directory (the declared folder may be renamed, e.g.
+  `sentinel 2/`); duplicate basenames are an error. A single file needs
+  `--metadata <catalog>`.
+- Catalog-declared files that are absent locally are listed with status
+  `missing`, and the run fails unless `--allow-missing` is passed.
+- Catalogs declare no per-file SHA-256, byte count, request hash or
+  `observation_id`. The importer hashes the gzip in a preflight pass (a local
+  integrity baseline, noted in `validation_notes`), rehashes while streaming,
+  stores `request_sha256` as NULL and takes `observation_id` from the CSV
+  (constant within a file). It is filled on the acquisition if absent, and
+  verified if already stored.
+- Per-resolution `native_resolution_m`/`resampling` maps, `resampling_source =
+  native` and `nearest_tie = right-below` are required. Calibration is per
+  acquisition; SCL must be unscaled. Acquisitions listed as superseded fail.
+- Element84 item IDs (`S2C_32TQP_20260407_0_L2A`) are accepted: tile code from
+  the name, relative orbit NULL. Their calibration offset is 0 (the DN is
+  already harmonized), whereas Planetary Computer items declare -0.1. Calibrated
+  reflectances are comparable across providers; raw `*_dn` values are not.
+- The full catalog JSON is stored on each extraction, as for thermal files.
+  20 m stays `flagged`: the declared right-below nearest sampling has not been
+  independently verified.
+
+Landsat and SLSTR (`thermal_import.py` 1.1.0):
+
+- `.csv.gz` inputs are read directly (the hash covers the gzip bytes). The
+  sidecar is `<stem>_metadati.json` for both `x.csv` and `x.csv.gz`. In a
+  directory, gzip wins over a plain sibling, and a delivery whose sidecar
+  declares the other product is skipped.
+- Landsat path 191 scenes arrive in EPSG:32633. Grids keep their native CRS
+  (`satellite_grid.srid` 32632 or 32633), and the pixel trigger transforms
+  centres to EPSG:32632. Other CRSs fail. Scene origins differ between
+  acquisitions, so most scenes get their own grid and pixel catalog.
+- SLSTR encodings may be keyed by `processing_baseline` (004/005). Baseline
+  004 declares no confidence nodata; raw codes are preserved either way.
+  `swath_shape` is per granule (1200–1203 rows). Platforms are compared case
+  insensitively (`Sentinel-3A`/`sentinel-3a`). SLSTR duplicate detection uses a
+  sparse per-granule set rather than bitmaps (>1,300 granules per file).
+- Acquisitions listed under `sources[].superseded_processing` fail.
+
+Offline checks run against the delivery on 7 November 2026 (nothing was
+imported): SLSTR, the whole file (453,343 rows, 1,305 granules, every counter
+matching); Sentinel-2, discovery of all 448 catalog entries (437 present, 11
+declared files missing locally) plus full streaming of five representative
+files (Planetary 10/20 m, Element84 10/20 m, `20251210_S2B_parte2_20m`);
+Landsat, the whole file (41,046,240 rows, 96 scenes in EPSG:32632 and 32633,
+every counter matching).

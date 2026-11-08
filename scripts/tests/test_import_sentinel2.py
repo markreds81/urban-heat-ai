@@ -61,6 +61,89 @@ def save(directory,m,header,rows):
     return meta,m,header,rows
 
 
+def catalog_fixture(directory):
+    """Catalog delivery: one JSON for every file, files in a renamed subfolder."""
+    entries=[];files={}
+    for res in (10,20):
+        meta,m,header,rows=fixture(directory,res)
+        data=Path(directory)/m['file'];raw=data.read_bytes()
+        meta.unlink();data.unlink();data.with_suffix('').unlink()
+        entry={k:m[k] for k in ('item_id','time_utc','rows','qa_clear_rows','valid_indices','resolution_m',
+            'crs','transform','shape','source_row_offset','source_col_offset')}
+        entry.update(calibration={b:{k:c[k] for k in ('scale','offset','nodata')} for b,c in m['calibration'].items()},
+            provider='planetary-s2',platform='Sentinel-2C',file=f'arezzo_s2/20260802_S2C_{res}m.csv.gz')
+        entry['calibration']['SCL']=dict(scale=1.,offset=0.,nodata=0.)
+        entries.append(entry);files[Path(entry['file']).name]=raw
+        product={k:m[k] for k in ('pixel_convention','boundary_rule','units','qa_clear_scl_classes',
+            'raw_rows_cloud_filtered','indices_cloud_filtered','reflectance_validation')}
+    product['native_resolution_m']=dict(per='resolution_m',valori={})
+    product['resampling']=dict(per='resolution_m',valori={})
+    for res in (10,20):
+        _,m,_,_=fixture(directory,res)
+        product['native_resolution_m']['valori'][str(res)]=m['native_resolution_m']
+        product['resampling']['valori'][str(res)]=m['resampling']
+    for f in Path(directory).iterdir():f.unlink()
+    product.update(resampling_source='native',nearest_tie='right-below')
+    catalog=dict(product=product,acquisitions=entries,
+        sources=[dict(provider='auto-s2',superseded_processing=[dict(item_id='S2C_OLD',replaced_by=entries[0]['item_id'])])])
+    folder=Path(directory)/'sentinel 2';folder.mkdir()
+    for name,raw in files.items():(folder/name).write_bytes(raw)
+    path=Path(directory)/'arezzo_sentinel2_metadati.json';path.write_text(json.dumps(catalog))
+    return path,catalog
+
+
+class CatalogTests(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
+        self.path,self.catalog=catalog_fixture(self.temp.name)
+
+    def test_renamed_folder_local_hash_and_observation_id(self):
+        jobs,missing=imp.discover(self.temp.name)
+        self.assertEqual((len(jobs),missing),(2,[]))
+        job=jobs[0]
+        self.assertIsNone(job['sha256']);self.assertEqual(job['original'],self.catalog)
+        self.assertEqual(job['metadata']['native_resolution_m']['SCL'],20)
+        counts=imp.stream(job,1)
+        self.assertEqual(counts['sha256'],imp.digest(job['path']));self.assertEqual(counts['observation_id'],'synthetic')
+        imp.preflight(job)
+        with job['path'].open('ab') as f:f.write(b'\0')
+        with self.assertRaisesRegex(ValueError,'SHA-256'):imp.stream(job,1)
+
+    def test_missing_resolution_filter_single_file_and_foreign_catalog(self):
+        (self.path.parent/'sentinel 2'/'20260802_S2C_20m.csv.gz').unlink()
+        jobs,missing=imp.discover(self.temp.name)
+        self.assertEqual((len(jobs),missing),(1,['arezzo_s2/20260802_S2C_20m.csv.gz']))
+        filtered,missing=imp.discover(self.temp.name,resolutions=(10,))
+        self.assertEqual((len(filtered),missing),(1,[]))
+        single=self.path.parent/'sentinel 2'/'20260802_S2C_10m.csv.gz'
+        self.assertEqual(imp.discover(single,self.path)[0][0]['path'],single)
+        (self.path.parent/'arezzo_landsat_metadati.json').write_text(json.dumps(dict(product={'qa_bitfields':[]},acquisitions=[])))
+        self.assertEqual(len(imp.discover(self.temp.name)[0]),1)
+
+    def test_element84_offset_platform_case_and_rejections(self):
+        e=self.catalog['acquisitions'][0]
+        e.update(item_id='S2C_32TQP_20260802_0_L2A',platform='sentinel-2c',provider='element84-s2')
+        self.path.write_text(json.dumps(self.catalog))
+        self.assertEqual(imp.item_location(e['item_id']),('32TQP',None))
+        self.assertEqual(imp.item_location('S2B_MSIL2A_20251001T100029_R122_T32TQP_20251001T154531'),('32TQP',122))
+        job=imp.discover(self.temp.name,resolutions=(10,))[0][0]
+        with self.assertRaisesRegex(ValueError,'item_id differs'):imp.stream(job,1)
+        for mutate,message in [(lambda a:a.update(platform='Sentinel-2A'),'platform'),
+                               (lambda a:a.update(item_id='S2C_OLD'),'item_id|superseded')]:
+            c=copy.deepcopy(self.catalog);mutate(c['acquisitions'][0])
+            with self.subTest(message=message),self.assertRaisesRegex(ValueError,message):
+                imp.prepare_catalog(self.path,c,c['acquisitions'][0],job['path'])
+        c=copy.deepcopy(self.catalog);c['product']['nearest_tie']='left-above'
+        with self.assertRaisesRegex(ValueError,'tie'):imp.prepare_catalog(self.path,c,c['acquisitions'][1],job['path'])
+
+    def test_observation_id_must_be_constant(self):
+        job=imp.discover(self.temp.name,resolutions=(10,))[0][0]
+        text=gzip.decompress(job['path'].read_bytes()).decode().splitlines()
+        text[-1]=text[-1].replace('synthetic','other',1)
+        job['path'].write_bytes(gzip.compress(('\n'.join(text)+'\n').encode()))
+        with self.assertRaisesRegex(ValueError,'observation_id'):imp.stream(job,1)
+
+
 class ParserTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
@@ -71,8 +154,8 @@ class ParserTests(unittest.TestCase):
         counts=imp.stream(job,1,lambda b:batches.extend(b))
         self.assertEqual(counts['rows'],2);self.assertEqual(counts['NDVI'],1)
         self.assertEqual(batches[0][2][1],0)
-        self.assertEqual(imp.discover(self.temp.name)[0]['path'].suffix,'.gz')
-        self.assertEqual(imp.discover(job['path'].with_suffix(''))[0]['path'],job['path'])
+        self.assertEqual(imp.discover(self.temp.name)[0][0]['path'].suffix,'.gz')
+        self.assertEqual(imp.discover(job['path'].with_suffix(''))[0][0]['path'],job['path'])
 
     def test_unknown_dimensions_and_stable_grid_across_crops(self):
         a=imp.prepare(self.meta)
@@ -131,7 +214,7 @@ class DatabaseTests(unittest.TestCase):
                     e=first['extraction_id']
                     self.assertEqual(conn.execute('SELECT count(*) FROM uhai.sentinel2_observation_accepted WHERE fk_satellite_extraction=%s',(e,)).fetchone()[0],0)
                     # Hash fails after at least one COPY; all file writes must roll back.
-                    job['metadata']['sha256']='0'*64
+                    job['sha256']='0'*64
                     before=conn.execute('SELECT count(*) FROM uhai.satellite_extraction').fetchone()[0]
                     with self.assertRaisesRegex(ValueError,'SHA-256'):
                         imp.import_job(conn,job,provider+'BAD',collection,1)
@@ -149,6 +232,19 @@ class DatabaseTests(unittest.TestCase):
                     self.assertEqual(state,('completed','flagged'))
                     self.assertEqual(conn.execute('SELECT count(*) FROM uhai.sentinel2_observation_completed WHERE fk_satellite_extraction=%s',
                         (second['extraction_id'],)).fetchone()[0],2)
+                with tempfile.TemporaryDirectory() as tmp:
+                    # Catalog delivery: undeclared hash, observation_id learned from the CSV.
+                    # Same synthetic bytes as above: a distinct provider avoids the delivery-hash match.
+                    path,catalog=catalog_fixture(tmp);provider+='_CATALOG';collection=provider+'/S2'
+                    jobs,_=imp.discover(tmp)
+                    reports=[imp.import_job(conn,job,provider,collection,1) for job in jobs]
+                    self.assertEqual([r['status'] for r in reports],['imported','imported'])
+                    self.assertEqual(imp.import_job(conn,imp.discover(tmp)[0][0],provider,collection,1)['status'],'skipped')
+                    row=conn.execute('''SELECT a.provider_observation_id,a.relative_orbit,e.request_sha256,e.file_name,
+                        e.metadata=%s::jsonb,e.validation_notes FROM uhai.satellite_extraction e JOIN uhai.satellite_acquisition a
+                        ON a.pkid=e.fk_satellite_acquisition WHERE e.pkid=%s''',(json.dumps(catalog),reports[1]['extraction_id'])).fetchone()
+                    self.assertEqual(row[:5],('synthetic',122,None,'arezzo_s2/20260802_S2C_20m.csv.gz',True))
+                    self.assertIn('local integrity baseline',row[5]);self.assertIn('right-below',row[5])
                 raise psycopg.Rollback()
 
 

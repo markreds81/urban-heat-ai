@@ -1,6 +1,7 @@
 """Self-contained synthetic thermal deliveries; DB tests always roll back."""
 import copy
 import csv
+import gzip
 import hashlib
 import io
 import json
@@ -75,6 +76,63 @@ def save(path,m,header,rows):
     path.with_name(path.stem+'_metadati.json').write_text(json.dumps(m))
 
 
+def catalog_delivery(directory,kind):
+    """Current period-catalog layout: gzip CSV, per-baseline SLSTR encodings, UTM 33N Landsat."""
+    path,m,header,rows=fixture(directory,kind)
+    if kind=='landsat':
+        a=m['acquisitions'][1]
+        a.update(item_id='LC09_L2SP_191030_20260807_02_T2',crs='EPSG:32633',transform=[30.,0.,240000.,0.,-30.,4830000.])
+        for r in rows:
+            if r['item_id'].startswith('LC09'):
+                r.update(item_id=a['item_id'],crs='EPSG:32633',x=240000+(r['col']+.5)*30,y=4830000-15)
+    else:
+        p=m['product'];flat=p.pop('encodings');p.pop('swath_shape')
+        legacy=dict(flat,confidence_in={'data_type':'uint16'})
+        p['encodings']=dict(per='processing_baseline',valori={'004':legacy,'005':flat})
+        for i,a in enumerate(m['acquisitions']):
+            a.update(swath_shape=[1200+i,1500],processing_baseline='004' if i==0 else '005')
+        m['acquisitions'][0]['platform']='sentinel-3a'
+    m['sources']=[dict(provider='test',backup_of=None,superseded_processing=[])]
+    save(path,m,header,rows)
+    gz=path.with_name(path.name+'.gz');gz.write_bytes(gzip.compress(path.read_bytes(),mtime=0));path.unlink()
+    return gz,m,header,rows
+
+
+class CatalogDeliveryTests(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
+
+    def test_gzip_baselines_swath_shapes_platform_case_and_utm33(self):
+        for kind in ['landsat','sentinel3']:
+            with self.subTest(kind=kind):
+                gz,m,header,rows=catalog_delivery(self.temp.name,kind)
+                self.assertEqual(t.delivery_stem(gz),kind)
+                job=t.prepare(gz,kind)
+                self.assertEqual(job['sha256'],t.digest(gz))
+                self.assertEqual(t.stream(job,1)['rows'],4)
+        self.assertEqual(job['acquisitions'][m['acquisitions'][2]['item_id']]['swath_shape'],[1202,1500])
+        self.assertEqual(t.prepare(self.temp.name+'/landsat.csv.gz','landsat')['grids']['LC09_L2SP_191030_20260807_02_T2']['srid'],32633)
+
+    def test_unknown_baseline_crs_superseded_and_out_of_swath(self):
+        gz,m,header,rows=catalog_delivery(self.temp.name,'sentinel3')
+        meta=gz.with_name('sentinel3_metadati.json')
+        for mutate,message in [(lambda d:d['acquisitions'][1].update(processing_baseline='006'),'baseline'),
+                               (lambda d:d['sources'][0]['superseded_processing'].append(dict(item_id=d['acquisitions'][0]['item_id'])),'superseded'),
+                               (lambda d:d['acquisitions'][0].update(swath_shape=[1,1]),'too many rows|outside')]:
+            d=json.loads(json.dumps(m));mutate(d);meta.write_text(json.dumps(d))
+            with self.subTest(message=message),self.assertRaisesRegex(ValueError,message):
+                t.stream(t.prepare(gz,'sentinel3'),1)
+        gz,m,header,rows=catalog_delivery(self.temp.name,'landsat')
+        m['acquisitions'][0]['crs']='EPSG:32634';gz.with_name('landsat_metadati.json').write_text(json.dumps(m))
+        with self.assertRaisesRegex(ValueError,'32632/32633'):t.prepare(gz,'landsat')
+
+    def test_directory_discovery_prefers_gzip_and_filters_product(self):
+        catalog_delivery(self.temp.name,'landsat');catalog_delivery(self.temp.name,'sentinel3')
+        (Path(self.temp.name)/'landsat.csv').write_text('plain sibling')
+        self.assertEqual([p.name for p in t.discover(Path(self.temp.name),'landsat')],['landsat.csv.gz'])
+        self.assertEqual([p.name for p in t.discover(Path(self.temp.name),'sentinel3')],['sentinel3.csv.gz'])
+
+
 class ParserTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
@@ -131,6 +189,13 @@ class DatabaseTests(unittest.TestCase):
                         extracts=report['extraction_ids'];table='landsat_observation' if kind=='landsat' else 'sentinel3_observation'
                         self.assertEqual(conn.execute('SELECT count(*) FROM uhai.'+table+' WHERE fk_satellite_extraction=ANY(%s)',(extracts,)).fetchone()[0],4)
                         self.assertEqual(conn.execute('SELECT count(*) FROM uhai.'+table+'_accepted WHERE fk_satellite_extraction=ANY(%s)',(extracts,)).fetchone()[0],0)
+                        if kind=='landsat':
+                            # A UTM 33N scene keeps its native grid; the trigger transforms centres to 32632.
+                            sub=Path(tmp)/'catalog';sub.mkdir();gz,_,_,_=catalog_delivery(sub,kind);utm=t.import_job(conn,t.prepare(gz,kind),provider,collection+'_UTM',1)
+                            srids=conn.execute('''SELECT g.srid,ST_SRID(p.geom),ST_X(p.geom)>500000 FROM uhai.landsat_observation o
+                                JOIN uhai.satellite_grid g ON g.pkid=o.fk_satellite_grid JOIN uhai.satellite_pixel p ON p.pkid=o.fk_satellite_pixel
+                                WHERE o.fk_satellite_extraction=ANY(%s) ORDER BY 1''',(utm['extraction_ids'],)).fetchall()
+                            self.assertEqual(srids,[(32632,32632,True)]*2+[(32633,32632,True)]*2)
                         if kind=='sentinel3':
                             self.assertEqual(len(extracts),3)
                             self.assertEqual(conn.execute('SELECT count(*) FROM uhai.sentinel3_observation WHERE fk_satellite_extraction=ANY(%s) AND flag_unfilled',(extracts,)).fetchone()[0],2)

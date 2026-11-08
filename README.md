@@ -55,8 +55,7 @@ observation on click. The sidebar is organized as two tabs, **Explore**
 (layer management) and **Details** (whatever is currently selected on the
 map), prepared to grow into a general Web GIS shell for future layer and
 detail types. Satellite ingestion and normalization into PostgreSQL/PostGIS are
-implemented. A first database-based LST pilot is now available in `ml/`;
-its validation is spatial within one observed scene. See [pilot results](ml/RESULTS_20260807.md).
+implemented; no AI model is currently implemented.
 
 ### Sidebar organization: Explore and Details tabs
 
@@ -416,11 +415,6 @@ stopped; only the meteo panel reports it as unavailable.
 - AI models and temporal evaluation based on normalized satellite observations
   in PostgreSQL/PostGIS, after data ingestion is complete.
 
-A database-first experimental LST pipeline is implemented in `ml/db_pilot.py`.
-Its generated datasets, model and reports stay in ignored `data/reports/`.
-It provides no operational forecast or temporal validation. See
-[method](ml/README.md) and [first milestone](ml/RESULTS_20260807.md).
-
 ## License and data attribution
 
 Map tiles are © [OpenStreetMap](https://www.openstreetmap.org/copyright)
@@ -519,8 +513,8 @@ extract of 2026-10-11. See `database/README.md` for the source mappings, the mea
 
 The six satellite persistence tables, direct-import contract and quality-filtered
 views are documented in [database/README.md](database/README.md#satellite-persistence--28-october-2026).
-Only the Sentinel-2 platform catalog is populated; direct satellite CSV/gzip ingestion is implemented in `scripts/import_sentinel2.py`.
-No satellite observations have been imported.
+Only the platform catalog (Sentinel-2, Landsat 8/9, Sentinel-3) is seeded; direct satellite CSV/gzip ingestion is implemented in `scripts/import_sentinel2.py`.
+No satellite observations are currently imported.
 
 
 ### Thermal satellite deliveries
@@ -530,26 +524,3 @@ tables and direct CSV importers (`scripts/import_landsat.py` and
 `scripts/import_sentinel3.py`). Both support offline validation, bounded
 batches, atomic file imports and replay checks. No thermal delivery has been
 imported yet. See [database documentation](database/README.md#direct-landsat-and-sentinel-3-imports--31-october-2026).
-
-### First database-based LST pilot
-
-The 7 August 2026 pilot assembled normalized Landsat, Sentinel-2, SLSTR and
-meteorological data. Full-model spatial validation MAE is 1.065 °C on 5368
-held-out 120 m cells, compared with a 4.643 °C training-median baseline.
-This is a one-scene retrospective reconstruction; additional dates and a
-separate rural reference are required for temporal forecasting and SUHI.
-The 120 m analysis scale is provisional: it groups 4 x 4 delivered 30 m
-Landsat pixels, near the approximately 100 m thermal sampling. After the
-complete satellite time series is loaded, we will reassess whether 120 m is
-appropriate using scale comparisons and validation across dates. This is
-separate from the resolution used to archive original observations. See
-[the rationale and planned reassessment](ml/README.md#why-120-m-is-provisional)
-and [verified results](ml/RESULTS_20260807.md).
-
-### Urban weather network comparison
-
-An exploratory frozen-cohort comparison now models AirQino, ITIS and SkyTel
-as primary urban meteorological sources, with SIR as additional context.
-Full-area MAE is 1.035 °C with urban networks versus 1.065 °C with SIR; paired
-block-bootstrap intervals include no improvement, and a coverage-only control
-performs similarly. See [method, coverage and limits](ml/URBAN_NETWORK_RESULTS.md).
