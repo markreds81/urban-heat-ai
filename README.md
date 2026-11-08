@@ -55,7 +55,9 @@ observation on click. The sidebar is organized as two tabs, **Explore**
 (layer management) and **Details** (whatever is currently selected on the
 map), prepared to grow into a general Web GIS shell for future layer and
 detail types. Satellite ingestion and normalization into PostgreSQL/PostGIS are
-implemented; no AI model is currently implemented.
+implemented. The first official database-based LST estimation model is trained;
+see [ML methodology](ml/README.md) and [v1 results and limitations](ml/RESULTS.md).
+It remains a research baseline, separate from the Web GIS/API.
 
 ### Sidebar organization: Explore and Details tabs
 
@@ -412,8 +414,8 @@ stopped; only the meteo panel reports it as unavailable.
 - Automatic acquisition and Web GIS display of climate/environmental observations.
 - Land Surface Temperature processing and, only afterwards and with an explicit
   methodology, urban heat island indicators.
-- AI models and temporal evaluation based on normalized satellite observations
-  in PostgreSQL/PostGIS, after data ingestion is complete.
+- Broader temporal/spatial validation, analysis-scale reassessment and Web GIS
+  integration of the official database-based LST model; see `ml/RESULTS.md`.
 
 ## License and data attribution
 

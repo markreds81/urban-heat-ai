@@ -614,3 +614,42 @@ every counter matching).
   heights separate. Constant ITIS and sparse SkyTel readings can encode
   spatial coverage rather than time-varying weather response.
 - Any new ML work needs an explicit maintainer request (see "Scientific restart").
+
+
+## Model dataset selection — 8 November 2026
+
+The maintainer authorized the database-based model dataset, without training.
+Use policy v1 ordinary views and `uhai.model_dataset_v1` in canonical
+`02-functions.sql`; details in `database/MODEL_DATASET.md`. Do not materialize
+observations or create duplicate tables: local disk is constrained. Maintain
+explicit source extraction IDs, nonfuture joins, quality/coverage thresholds,
+separate weather contexts, and optional urban weather/SLSTR. SIR is supplementary.
+120 m remains provisional and must be reassessed on development dates.
+Pending/flagged deliveries are admitted explicitly by policy v1, not relabelled
+as accepted. The maintainer confirmed checksum validity and the Arezzo municipal
+boundary used in QGIS; original hash provenance/metadata remain unchanged.
+
+
+## Official model v1 — 8 November 2026
+
+The maintainer explicitly authorized cleanup of the old ml pilots and creation/
+training of the first official model. This supersedes the earlier no-training
+restriction for this task. `ml/train.py` uses the authorized database dataset
+policy with a read-only repeatable-read snapshot. Fixed 8-day date blocks and a
+24-hour embargo separate training, validation and test; the previously inspected
+7 August block cannot enter the holdouts. Urban networks are primary; SIR/SLSTR
+are supplementary comparisons on the identical cohort. 120 m is fixed provisional
+for v1 and is not claimed optimal. No forecast, SUHI or unseen-area claim.
+Old single-scene pilot programs and result documents are removed, retained only
+in Git history. Keep compressed run artifacts under ignored data/reports and
+the isolated .venv-ml environment; never duplicate raw satellite tables.
+
+Official v1 run completed: data/reports/official-v1-20261108 (ignored, ~109 MiB).
+32 training / 8 validation / 11 test dates, 18/4/7 disjoint 8-day blocks.
+Primary test MAE 2.531 Celsius, RMSE 3.181, R2 0.830; equal-date MAE 2.748.
+Validation MAE 3.706; hot >=50 Celsius test cells underestimate by 5.903 Celsius.
+No December/January primary examples and no full-winter/future-year claim.
+81 artifact hashes and reloaded predictions independently verified; six ML tests
+and frontend checks pass (pre-existing warnings). See ml/RESULTS.md. Test dates
+are now inspected; do not tune future versions on them and claim an untouched
+final test. No deployment or API integration is authorized by this training task.

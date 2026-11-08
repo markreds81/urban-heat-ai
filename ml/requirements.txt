@@ -1,4 +1,4 @@
-# Independent database-based pilot environment (Python 3.11+).
+# Official database-based model environment (Python 3.11+).
 numpy>=2.0,<3
 pandas>=2.2,<4
 scipy>=1.13,<2

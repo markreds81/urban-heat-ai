@@ -1,162 +1,127 @@
-# Database-first LST pilot
+# Official UHAI model v1
 
-This is the new normalized-database workflow explicitly requested on
-1 November 2026. It does not restore the retired file/raster-based SUHI
-pipeline. The operational PostgreSQL database is the sole scientific input;
-Parquet files in a run are reproducibility snapshots and derived datasets.
+This directory contains the official database-first pipeline authorized on
+8 November 2026. Earlier single-scene pilots, scripts and result documents were
+removed from the working tree; they remain in Git history. Do not use their
+accuracy figures as evidence for this model.
+
+## Scientific contract
+
+The target is daytime land surface temperature (LST), Celsius, reconstructed
+against quality-filtered Landsat on the Arezzo municipality. This is retrospective
+estimation on unseen dates in the same geographic domain. It is not a future
+weather forecast, air temperature, SUHI or out-of-area validation.
+
+`train.py` reads only `uhai.model_dataset_v1` and its extraction catalog. See
+[dataset policy](../database/MODEL_DATASET.md). It selects the latest preceding
+S2 within 72 hours before any modelling, with ambiguous source choices failing
+explicitly. All quality/coverage rules come from the SQL policy. No scientific
+acceptance flags, raw observations or database tables are modified.
+
+120 m is the fixed **provisional** v1 scale. It has not been established as
+optimal. Use development-only comparisons for a future scale study and reserve
+new final test dates after this v1 evaluation. Native Landsat thermal resolution,
+30 m delivery sampling and 120 m analysis cells are distinct. Cells from different
+native grids are not spatially independent simply because their IDs differ.
+
+Primary cohort: at least one local urban temperature reading (AirQino, ITIS or
+SkyTel). Sources remain separate by height/context. SIR is supplementary;
+AirQino is not required outside its availability period. No cross-network average
+or invented missing weather value is used. Histogram gradient boosting handles
+NaN features directly. All comparisons use exactly the same cohort.
+
+## Validation fixed before fitting
+
+Whole fixed eight-day calendar blocks are assigned by seeded SHA-256 to
+training (approximately 60%), validation (20%) and test (20%). A 24-hour embargo
+separates the retained groups. Every scene/cell from a date shares a split.
+The previously inspected 7 August 2026 block is assigned to training (subject to
+the embargo); it cannot enter validation/test. Source observation IDs must not
+cross retained splits. Splitting is recorded before inspecting model scores.
+
+This blocked interleaved design samples seasons within the observed period;
+it does **not** measure forecasting into a future year or generalization to
+unseen locations/stations. Weather events can remain correlated beyond the
+embargo; the number of independent observations is much smaller than pixel count.
+
+The declared primary estimator is `urban_primary`: calibrated S2 reflectances,
+NDVI, NDMI, vegetation fraction, annual sine/cosine and separate urban temperature/
+humidity fields. Target/quality fields, geometry, coordinates, IDs, distances,
+ages and timestamps are audit fields, not model inputs. Seasonal features are
+known calendar quantities. SIR and SLSTR are separate sensitivity comparisons.
+
+Two model complexities (15 and 31 leaves, otherwise fixed parameters) are compared
+using equal-date validation MAE. Test data do not choose the complexity or the
+primary scientific configuration. The final saved estimators are fitted only on
+training rows, preserving the reported validation/test separation. Training gives
+each acquisition date equal total weight. No random within-scene holdout or
+random early stopping is used.
+
+Report both cell-weighted MAE/RMSE/R² and equal-date MAE. Annual R² may be dominated
+by seasonal temperature variation; inspect per-date errors too. Confidence
+intervals resample whole eight-day test blocks, not individual pixels. Comparisons
+with the satellite-only model are paired on identical cells/dates. Improvement
+cannot establish a causal meteorological contribution, especially with source
+availability varying seasonally.
 
 ## Run
 
-Use Python 3.11+ and an independent environment:
-
-```bash
-python3.11 -m venv .venv-pilot
-.venv-pilot/bin/python -m pip install -r ml/requirements.lock.txt
-.venv-pilot/bin/python ml/db_pilot.py --output data/reports/NEW_RUN_DIRECTORY
-.venv-pilot/bin/python ml/verify_run.py data/reports/NEW_RUN_DIRECTORY
-.venv-pilot/bin/python -m unittest discover -s ml/tests -p test_db_pilot.py -v
+```sh
+python3.11 -m venv .venv-ml
+.venv-ml/bin/python -m pip install -r ml/requirements.lock.txt
+MPLCONFIGDIR=/private/tmp/uhai-ml-matplotlib .venv-ml/bin/python ml/train.py \
+  --output data/reports/NEW_RUN
 ```
 
-Output directories must be new; partial failed runs are preserved and lack a
-completed `report.json`. The default target is
-`LC08_L2SP_192030_20260807_02_T1`; `--scene` can select another single product.
-Other scientific parameters live in the frozen `Config` class and are recorded
-in every report. Connection uses repository `.env` and the existing PG*/UHAI
-environment conventions. All queries share one `REPEATABLE READ, READ ONLY`
-transaction with UTC sessions and a 180-second per-query timeout. No tables,
-acceptance flags, imports, index definitions or station metadata are changed.
-Do not load model artifacts from untrusted sources.
+Uses existing PG*/UHAI connection settings and repository `.env`. Never supply
+credentials on the command line. The output must be new. Database reads use a
+single repeatable-read read-only snapshot, UTC, a 120-second statement timeout
+and 512 MB temporary-file limit. One scene is processed at a time. A failed scene
+aborts extraction; it is never silently excluded. The manifest is updated after
+each successful scene. `status=complete` is required before using a model.
 
-## Target and support
+The `--phase extract` / `--phase train` options separate the two stages without
+requerying the database: training verifies each existing snapshot hash. Reusing
+an incomplete extraction is deliberately unsupported. Do not modify the source
+policy or split plan mid-run.
 
-The target is mean Landsat surface temperature in degrees Celsius, not air
-temperature and not a rural-referenced SUHI. There is no verified normalized
-rural definition in these inputs. Do not invent a baseline from SCL class 5
-(which is not a built-up class). A future rural definition requires explicit
-land-cover/topographic methodology and provenance.
+No observation table or materialized view is created. Compressed per-scene
+Parquet files contain only aggregated modelling rows with provenance; they are
+small reproducibility artifacts, not copies of the raw billion-row archive.
+Training outputs and environments are ignored by Git. Data/model files should
+be retained with the manifest; do not publish station data without checking rights.
 
-Delivered 30 m Landsat cells are grouped into 4-by-4 cells on the source-grid
-origin, producing 120 m analysis cells. This reduces oversampling of the
-100 m thermal sensor but cannot reconstruct independent native measurements.
-At least 12 of 16 pixels must have finite LST and uncertainty <=3 K, and no
-fill, dilated cloud, cirrus, cloud, shadow, snow or water QA bits. Missing and
-zero are distinct. Cell uncertainty is retained as the maximum available
-reference uncertainty, not divided by sqrt(n). QA_RADSAT is unavailable and
-is not fabricated. Scores measure agreement with this Landsat reference,
-which has its own uncertainty; they are not absolute physical accuracy.
+## Outputs and verification
 
-### Why 120 m is provisional
+- `manifest.json`: status, configuration, environment, source inventory and hashes.
+- `scene_plan.json`, `source_inventory.json`, `dataset_policy.sql`: frozen sources,
+  temporal membership and exact SQL policy.
+- `scenes/*.parquet`: processed feature rows and source observation provenance.
+- `membership.parquet`: exact train/validation/test cells and dates.
+- `development.json`: validation-only complexity choice.
+- `urban_primary.joblib`: primary model bundle, ordered features and policy hash.
+- Other `.joblib` bundles: median, satellite-only and supplementary-source models.
+- `validation_predictions.parquet`, `test_predictions.parquet`: reproducible scores.
+- `report.json`, `MODEL_CARD.md`, `summary.html`, two PNG plots: results and limits.
 
-The 120 m cell size is a methodological choice for this pilot, not an
-instrument-native resolution, an automatically determined value, or an
-empirically established optimum. Landsat temperature is delivered on a 30 m
-grid while its thermal sensor samples at approximately 100 m. Grouping 4 x 4
-delivered pixels gives exactly 4 x 30 = 120 m: an integer grid aggregation
-close to the thermal scale. The 12-of-16 valid-pixel threshold described above
-applies to this specific aggregation. This reduces oversampling but does not
-make neighbouring cells independent; the separate spatial validation buffer
-addresses part of that dependence.
+```sh
+.venv-ml/bin/python -m unittest discover -s ml/tests -v
+.venv-ml/bin/python ml/verify.py data/reports/RUN
+.venv-ml/bin/python ml/predict.py \
+  --model data/reports/RUN/urban_primary.joblib \
+  --input data/reports/RUN/scenes/SCENE.parquet \
+  --output /path/to/new_predictions.parquet
+```
 
-After the complete satellite time series has been loaded, we will evaluate
-whether 120 m remains an appropriate analysis scale. That assessment will
-compare candidate scales with explicit aggregation and coverage rules,
-preservation of urban detail, cross-sensor spatial support, missing-data
-coverage and performance across acquisition dates. Scale selection must use
-training/development dates, preserving independent dates for final validation;
-do not optimize the cell size on the already inspected pilot holdout.
-Document the comparison and decision before retaining or replacing 120 m.
-The existing pilot results remain results at 120 m and are not retroactively
-relabelled as evidence that this is the optimal resolution.
+Only load locally trusted joblib bundles. `verify.py` independently checks hashes,
+source joins, split/embargo integrity, membership, feature allowlists, reloaded
+predictions and NumPy-computed metrics. `predict.py` requires the feature contract
+and analysis scale, selects the trained urban-weather cohort, and never uses the
+target as an input.
 
-Analysis scale and source archival resolution are separate decisions. The
-120 m ML dataset does not require storing or requesting all original satellite
-observations at 120 m; source detail and provenance must be preserved under
-an explicitly chosen archival policy.
+## Completed official v1 run
 
-## Predictors and temporal rules
-
-- Select the latest preceding completed 20 m Sentinel-2 extraction within
-  72 hours. Ambiguous versions fail rather than silently winning. For this
-  scene it is 5 August, about 47.81 hours earlier. Both 7 August Sentinel-2
-  acquisitions are after Landsat and are excluded. All five reflectances must
-  be valid, qa_clear true and SCL 4 or 5. Compute exact rectangle-overlap
-  weighted means on the 120 m grid and vegetation area fraction (SCL 4).
-  Recompute NDVI/NDMI from these mean reflectances. NDBI duplicates the sign-
-  reversed NDMI and is excluded. Require >=80% valid land coverage.
-- Include preceding SLSTR granules within 60 minutes and valid row references
-  at least 60 seconds before Landsat. This guard is approximate: reference
-  time is not exact pixel sensing time. Exclude unfilled/cosmetic/duplicate,
-  cloud/snow/pointing/twilight/ocean/inland-water flags, require land/day and
-  uncertainty <=3 K, and use the nearest native centre within 1500 metres.
-  The nominal 1 km scale is not an assumed square footprint. Original source
-  IDs, distance, uncertainty, row reference and age remain in the dataset.
-- Select latest preceding AIR_TEMP and REL_HUMIDITY observations per station,
-  variable and context within 30 minutes, among stations within 50 km of the
-  fixed Arezzo centre (11.88068,43.46276). Pair variables at the same station;
-  their timestamps may differ, so each age is retained. Use nearest paired
-  station within 50 km of the target. Model predictors use only SIR instant
-  readings at 2 m. AQ at 4 m and unknown-height ITIS/SkyTel readings are
-  exported as separate audit columns; no mixed-height pooling/interpolation.
-
-Pending and flagged source extractions are explicitly recorded as a
-pilot-specific source override. The maintainer accepted the provider's S2
-overview explanation; its effective interpolation kernel remains unknown.
-The database's global scientific acceptance state is not changed.
-
-Observation time is not publication time. The supplied SLSTR NTC product was
-processed on 8 August, after the target date. Therefore this experiment is a
-retrospective spatial reconstruction; real-time forecasting would need an
-explicitly available product stream and historical delivery timestamps.
-
-## Spatial validation and models
-
-All comparisons use the same complete-case cohort. Keep every candidate cell
-with eligibility/exclusion reason, full source lineage and split. Select 20%
-of 3 km spatial blocks using GroupShuffleSplit, seed 42. Remove candidate
-training cells within 1000 m of any validation centre, and remove any training
-cell sharing a nearest SLSTR observation with validation. Buffer rows are used
-neither for training nor scoring. This reduces dependence without guaranteeing
-independent physical supports when exact SLSTR footprints are unknown.
-
-Prespecified models: training-median DummyRegressor; training-calibrated linear
-SLSTR baseline; Random Forest with S2 only, S2+SIR, and S2+SIR+SLSTR. Forests
-use 200 trees, minimum leaf 10, maximum depth 20, all input features and seed
-42; no tuning or model selection based on validation scores. The declared
-full model is saved fitted only on training cells. Coordinates, observation
-IDs, target uncertainty, ages, contexts and station distances are audit fields,
-not predictors. MDI feature importance is a training diagnostic, not a causal
-or unbiased attribution among correlated bands.
-
-Report MAE, RMSE, R2 and signed bias on held-out cells. Approximate full-model
-MAE intervals use 500 resamples of whole validation blocks. They describe
-conditional spatial variation, not confidence on future dates. Many pixel
-rows remain only one weather/scene event. Extra dates are required to estimate
-weather effects and temporal generalization.
-
-## Deliverables and verification
-
-Runs contain database snapshots/provenance, `dataset.parquet` (all candidate
-cells with `split` and exclusions), `target_membership.parquet` linking raw
-Landsat observations, validation predictions, a model bundle with ordered
-feature schema, dataset dictionary, exact source snapshot, plots and a
-standalone HTML report. `report.json` is written last with artifact SHA-256,
-software versions, parameters, selected extraction hashes and database snapshot.
-The verifier independently recomputes metrics, validates artifact hashes,
-reloads the trusted model to reproduce predictions, and checks spatial/source
-separation and temporal direction.
-
-Reference implementation of grouped splitting:
-[scikit-learn GroupShuffleSplit](https://scikit-learn.org/stable/modules/generated/sklearn.model_selection.GroupShuffleSplit.html).
-Grouped splits alone do not impose distance buffers; the pilot adds them.
-
-See [verified milestone results](RESULTS_20260807.md).
-
-
-## Urban meteorological network follow-up
-
-The maintainer clarified that AirQino, ITIS and SkyTel cover the urban study
-area, whereas SIR supplies regional/hill context. The exploratory follow-up
-uses urban networks as primary features and tests SIR as an addition, preserving
-the first pilot and frozen validation. See [network results and instructions](URBAN_NETWORK_RESULTS.md).
-The historical SIR-only choice above describes the original pilot, not a
-preferred general design for the study.
+See [RESULTS.md](RESULTS.md) for verified results, seasonal coverage, validation
+errors and the post hoc extreme-temperature diagnostic. Run artifacts are under
+`data/reports/official-v1-20261108`; test dates are now inspected and cannot serve
+as untouched test dates for further tuning.
