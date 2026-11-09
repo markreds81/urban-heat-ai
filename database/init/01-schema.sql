@@ -498,4 +498,40 @@ COMMENT ON COLUMN uhai.sentinel3_observation.row_reference_at IS 'Producer sub-s
 COMMENT ON COLUMN uhai.sentinel3_observation.surface_temperature IS 'Delivered LST in degrees Celsius, float8. Derived Kelvin representation is validated but not redundantly stored.';
 COMMENT ON COLUMN uhai.sentinel3_observation.uncertainty IS 'Delivered LST uncertainty in kelvin, float8.';
 
+-- BEGIN QGIS TERRITORIAL REFERENCES
+CREATE SEQUENCE uhai.territorial_layer_seq AS int4;
+CREATE TABLE uhai.territorial_layer (
+ pkid int4 PRIMARY KEY DEFAULT nextval('uhai.territorial_layer_seq'),
+ code text NOT NULL CHECK(code=upper(code)),
+ display_name text NOT NULL,
+ source_kind text NOT NULL CHECK(source_kind IN ('raster_mask','vector_polygon')),
+ source_path text NOT NULL,
+ source_sha256 text NOT NULL CHECK(source_sha256 ~ '^[0-9a-f]{64}$'),
+ project_sha256 text NOT NULL CHECK(project_sha256 ~ '^[0-9a-f]{64}$'),
+ srid int4 NOT NULL REFERENCES public.spatial_ref_sys(srid) CHECK(srid=3003),
+ metadata jsonb NOT NULL CHECK(jsonb_typeof(metadata)='object'),
+ imported_at timestamptz NOT NULL DEFAULT current_timestamp,
+ CONSTRAINT uq_territorial_layer_version UNIQUE(code,source_sha256)
+);
+ALTER SEQUENCE uhai.territorial_layer_seq OWNED BY uhai.territorial_layer.pkid;
+CREATE SEQUENCE uhai.territorial_feature_seq AS int8;
+CREATE TABLE uhai.territorial_feature (
+ pkid int8 PRIMARY KEY DEFAULT nextval('uhai.territorial_feature_seq'),
+ fk_territorial_layer int4 NOT NULL REFERENCES uhai.territorial_layer(pkid),
+ source_feature_id text NOT NULL,
+ class_value int2,
+ is_nodata boolean NOT NULL DEFAULT false,
+ properties jsonb NOT NULL DEFAULT '{}'::jsonb CHECK(jsonb_typeof(properties)='object'),
+ geom public.geometry(MultiPolygon,3003) NOT NULL CHECK(NOT public.ST_IsEmpty(geom) AND public.ST_IsValid(geom)),
+ CONSTRAINT uq_territorial_feature_source UNIQUE(fk_territorial_layer,source_feature_id),
+ CONSTRAINT ck_territorial_feature_nodata CHECK(NOT is_nodata OR class_value IS NULL)
+);
+ALTER SEQUENCE uhai.territorial_feature_seq OWNED BY uhai.territorial_feature.pkid;
+CREATE INDEX idx_territorial_feature_geom ON uhai.territorial_feature USING gist(geom);
+COMMENT ON TABLE uhai.territorial_layer IS 'Versioned original QGIS territorial references. Metadata preserves native grid, source paths/hashes, nodata and documented versus inferred criteria; no temperature target or model output.';
+COMMENT ON TABLE uhai.territorial_feature IS 'Exact native-CRS polygons. Raster masks are polygonized without simplification, retaining classes 0/1 and nodata separately; categorical pixel counts can be reconstructed from source grid and polygon area.';
+COMMENT ON COLUMN uhai.territorial_feature.class_value IS 'Original categorical value for raster masks; NULL for nodata and noncategorical vector features. Never infer zero from missing.';
+COMMENT ON COLUMN uhai.territorial_feature.geom IS 'EPSG:3003 source geometry; explicitly transform when joining satellite EPSG:32632 or swath EPSG:4326. No implicit assignment of a different CRS.';
+-- END QGIS TERRITORIAL REFERENCES
+
 COMMIT;

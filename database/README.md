@@ -1,263 +1,283 @@
-# Development database
+# Database di sviluppo
 
-The development service uses `imresamu/postgis:18-3.6-bookworm`, with native
-ARM64 support on Apple Silicon and AMD64 on Intel. Compose does not force an
-architecture. PostgreSQL 18 stores data in the named volume
-`uhai-dev_postgis_data`, mounted at `/var/lib/postgresql`.
+Il servizio di sviluppo utilizza `imresamu/postgis:18-3.6-bookworm`, con supporto
+nativo ARM64 su Apple Silicon e AMD64 su Intel. Compose non impone
+un’architettura. PostgreSQL 18 memorizza i dati nel volume denominato
+`uhai-dev_postgis_data`, montato in `/var/lib/postgresql`.
 
 ```bash
 docker compose up -d --wait db
 docker compose exec db psql -U uhai -d uhai
 ```
 
-Local connection: localhost:5432, database/user `uhai`, development password
-`uhai_dev_only` (overridable with UHAI_DB_PASSWORD). The port is loopback-only.
-`docker compose down` keeps data; deleting the volume permanently removes all
-contents, including externally imported layers such as `uhai.comu_geom`.
+Connessione locale: localhost:5432, database/utente `uhai`, password di sviluppo
+`uhai_dev_only` (sovrascrivibile con UHAI_DB_PASSWORD). La porta è esposta soltanto
+sull’interfaccia di loopback. `docker compose down` conserva i dati; eliminare il
+volume rimuove definitivamente tutti i contenuti, inclusi i layer importati
+esternamente come `uhai.comu_geom`.
 
-## Fresh initialization
+## Inizializzazione di un database vuoto
 
-Compose mounts the whole `init/` directory; PostgreSQL runs its files in name
-order, each in its own transaction. Together they are the canonical
-definition of the database:
+Compose monta l’intera cartella `init/`; PostgreSQL esegue i file in ordine di
+nome, ciascuno nella propria transazione. Nel loro insieme costituiscono la
+definizione canonica del database:
 
-| File | Contents |
+| File | Contenuti |
 | --- | --- |
-| `init/01-schema.sql` | PostGIS, UTC database time zone, schemas, tables, sequences, constraints, indexes, comments |
-| `init/02-functions.sql` | Functions and triggers: parsing helpers, plausibility trigger, import functions |
-| `init/03-data.sql` | Fixed reference data, as plain `INSERT INTO`: providers, networks, variables, contexts |
+| `init/01-schema.sql` | PostGIS, fuso orario UTC del database, schemi, tabelle, sequenze, vincoli, indici, commenti |
+| `init/02-functions.sql` | Funzioni e trigger: funzioni ausiliarie di parsing, trigger di plausibilità, funzioni di importazione |
+| `init/03-data.sql` | Dati di riferimento fissi, mediante semplici `INSERT INTO`: fornitori, reti, variabili, contesti |
 
-Stations, observations and staging tables start empty. No files are imported
-and no import function is invoked by initialization.
+Le tabelle di stazioni, osservazioni e staging sono inizialmente vuote.
+L’inizializzazione non importa file e non invoca funzioni di importazione.
 
-During schema modeling, update these files directly; there is no migration
-history. Run them only against an empty database. They do not update an
-existing volume and must not be used to reset an existing database. To change
-a function on the existing volume, rerun `init/02-functions.sql` (its
-statements are `CREATE OR REPLACE`). The one-off transition of the existing
-volume to the long model is described below.
-Legacy SQL under `backend/tests/fixtures/legacy_sql` is only a regression-test
-fixture, not a supported database upgrade path.
+Durante la modellazione dello schema, aggiornare direttamente questi file; non
+esiste una cronologia delle migrazioni. Eseguirli soltanto su un database vuoto.
+Non aggiornano un volume esistente e non devono essere usati per reimpostare un
+database esistente. Per modificare una funzione sul volume esistente, rieseguire
+`init/02-functions.sql` (le istruzioni sono `CREATE OR REPLACE`). La transizione
+una tantum del volume esistente al modello long è descritta più avanti.
+Il codice SQL preesistente in `backend/tests/fixtures/legacy_sql` è soltanto una
+fixture per i test di regressione, non una procedura supportata di aggiornamento
+del database.
 
-## Staging model (original data)
+## Modello di staging e dati originali
 
-- `staging.sir_station`: source, network, external ID, display name, elevation,
-  and geometry in EPSG:4326.
-- `staging.sir_unit`: original unit code, name, WMO URI.
-- `staging.sir_variable`: BUFR code, WMO FXY and `fk_sir_unit`.
-- `staging.sir_observation`: `fk_sir_station`, `fk_sir_variable`, UTC timestamp,
-  original value, both level pairs, time range and reliability (`reliable` is
-  NULL in every current row: no quality flag was supplied).
-- `staging.meteo_itis`, `staging.meteo_airqino2`, `staging.meteo_skytel`: raw
-  text exactly as delivered.
-- `staging.meteo_airqino`: the superseded **aggregated** AirQino extract, kept
-  only as original data. No importer reads it (see "Decommissioned").
+- `staging.sir_station`: sorgente, rete, ID esterno, etichetta leggibile, quota
+  e geometria in EPSG:4326.
+- `staging.sir_unit`: codice originale dell’unità, nome, URI WMO.
+- `staging.sir_variable`: codice BUFR, FXY WMO e `fk_sir_unit`.
+- `staging.sir_observation`: `fk_sir_station`, `fk_sir_variable`, timestamp UTC,
+  valore originale, entrambe le coppie di livello, intervallo temporale e
+  affidabilità (`reliable` è NULL in tutte le righe attuali: non è stato fornito
+  alcun flag di qualità).
+- `staging.meteo_itis`, `staging.meteo_airqino2`, `staging.meteo_skytel`: testo
+  grezzo esattamente come fornito.
+- `staging.meteo_airqino`: l’estrazione AirQino **aggregata**, ormai superata,
+  conservata soltanto come dato originale. Nessun importer la legge
+  (vedere «Importazione dismessa»).
 
-SIR staging preserves the original WMO units (including Kelvin and pascal).
-Staging is never read by the API; imports only update its `loaded` markers.
+Lo staging SIR conserva le unità WMO originali, inclusi kelvin e pascal.
+L’API non legge mai lo staging; le importazioni ne aggiornano soltanto i marcatori
+`loaded`.
 
-## Operational model
+## Modello operativo
 
 ```text
 meteo_source 1─N meteo_network 1─N meteo_station 1─N meteo_observation N─1 meteo_variable
                                                                        N─1 meteo_context
 ```
 
-- `uhai.meteo_source`: uppercase provider `code`, `display_name`.
-- `uhai.meteo_network`: `fk_meteo_source`, `code` (unique within the provider),
-  `display_name`. The provider is the current supplier, not import history.
-- `uhai.meteo_station`: `fk_meteo_network`, `code` (unique within the network),
-  `display_name`, `elevation` (metres), `geom` (Point, EPSG:4326).
-- `uhai.meteo_variable`: the physical quantities UHAI supports - `code`
-  (canonical, uppercase, unique), `display_name`, `unit`, `description`, plus
-  `valid_min`/`valid_max` (inclusive physical plausibility bounds, not quality
-  control) and `is_circular` (angular quantities must never be averaged or
-  coloured linearly). Provider names and BUFR descriptors stay in staging.
-- `uhai.meteo_context`: how a value was obtained - `processing`
-  (`instant`, `sum`, `mean`, `min`, `max`, `unknown`), `period_seconds` (the
-  interval ending at `observed_at`, for statistics), `level_type`
-  (`height_above_ground`, `ground_surface`, `unknown`) and `level_height`
-  (metres above ground). The definition tuple is unique.
+- `uhai.meteo_source`: `code` del fornitore in maiuscolo, `display_name`.
+- `uhai.meteo_network`: `fk_meteo_source`, `code` (univoco all’interno del
+  fornitore), `display_name`. Il fornitore rappresenta quello attuale, non la
+  cronologia delle importazioni.
+- `uhai.meteo_station`: `fk_meteo_network`, `code` (univoco nella rete),
+  `display_name`, `elevation` (metri), `geom` (Point, EPSG:4326).
+- `uhai.meteo_variable`: le grandezze fisiche supportate da UHAI — `code`
+  (canonico, maiuscolo, univoco), `display_name`, `unit`, `description`, oltre a
+  `valid_min`/`valid_max` (limiti inclusivi di plausibilità fisica, non controlli
+  di qualità) e `is_circular` (le grandezze angolari non devono mai essere mediate
+  o rappresentate cromaticamente con criteri lineari). I nomi dei fornitori e i
+  descrittori BUFR rimangono nello staging.
+- `uhai.meteo_context`: come è stato ottenuto un valore — `processing`
+  (`instant`, `sum`, `mean`, `min`, `max`, `unknown`), `period_seconds`
+  (l’intervallo che termina in `observed_at`, per le statistiche), `level_type`
+  (`height_above_ground`, `ground_surface`, `unknown`) e `level_height`
+  (metri dal suolo). La tupla che definisce il contesto è univoca.
 - `uhai.meteo_observation`: `pkid` (int8), `fk_meteo_station`,
   `fk_meteo_variable`, `fk_meteo_context`, `observed_at`, `value`,
-  `registered_at`. One row is one available measurement: a missing value has
-  no row (never NULL, never zero); valid zeros are rows.
+  `registered_at`. Una riga rappresenta una misura disponibile: un valore
+  mancante non ha una riga (mai NULL, mai zero); gli zeri validi hanno una riga.
 
-Why the context table: the minimal long model cannot tell an instantaneous
-temperature at 2 m from one of unknown height, nor a 15-minute accumulation
-from an instantaneous value. The context makes this explicit with a small,
-reviewed catalog instead of reintroducing the full BUFR level/timerange model.
+La tabella dei contesti serve perché il modello long minimo non distingue una
+temperatura istantanea a 2 m da una ad altezza sconosciuta, né un accumulo di
+15 minuti da un valore istantaneo. Il contesto rende esplicite queste differenze
+con un catalogo piccolo e verificato, senza reintrodurre l’intero modello BUFR
+di livelli e intervalli temporali.
 
-### Identity, constraints and indexes
+### Identità, vincoli e indici
 
-- Identity: `UNIQUE (fk_meteo_station, fk_meteo_variable, observed_at)`.
-  The context is **not** part of the identity: two measurements of one
-  variable with different contexts can never share station and instant.
-  The imports additionally keep one context per station/variable series (a
-  new context for an existing series is a conflict), so a series and the map
-  layer never choose arbitrarily between contexts. Different stations of one
-  layer may have different contexts: the API returns the context of every
-  observation and the frontend lists them.
-- `ck_meteo_observation_value_finite` rejects NaN and ±Infinity; the trigger
-  `trg_meteo_observation_value` rejects values outside the variable's
-  `valid_min`/`valid_max` (resolved by FK, never by hardcoded PKs).
-- Indexes: the unique index serves station/variable/time series;
-  `idx_meteo_observation_variable_time (fk_meteo_variable, observed_at)` serves
-  availability, buckets and the layer window (all filter one variable over
-  time across stations). The former `observed_at`-only index was removed:
-  every query filters the variable first.
-- PKs are `pkid` (int4 for catalogs/stations, int8 for observations) with
-  owned `<table>_seq` sequences; FKs follow `fk_<table>`. No application
-  tables live in `public`.
-- Never use `name` as a column or field name in project-defined tables,
-  models or contracts: `display_name` is the human-readable label; any other
-  meaning gets a specific descriptive name. Raw source fields kept in staging
-  and external formats are exempt.
+- Identità: `UNIQUE (fk_meteo_station, fk_meteo_variable, observed_at)`.
+  Il contesto **non** fa parte dell’identità: due misure della stessa variabile
+  con contesti diversi non possono condividere stazione e istante. Inoltre, le
+  importazioni mantengono un unico contesto per serie stazione/variabile (un
+  nuovo contesto per una serie esistente costituisce un conflitto), affinché la
+  serie e il layer cartografico non scelgano arbitrariamente tra contesti.
+  Stazioni diverse di uno stesso layer possono avere contesti diversi: l’API
+  restituisce quello di ogni osservazione e il frontend li elenca.
+- `ck_meteo_observation_value_finite` rifiuta NaN e ±Infinity; il trigger
+  `trg_meteo_observation_value` rifiuta valori esterni ai limiti
+  `valid_min`/`valid_max` della variabile, individuati tramite FK e mai con PK
+  codificate direttamente.
+- Indici: l’indice univoco serve le serie stazione/variabile/tempo;
+  `idx_meteo_observation_variable_time (fk_meteo_variable, observed_at)` serve
+  disponibilità, bucket e finestra temporale del layer (tutti filtrano una
+  variabile nel tempo su più stazioni). Il precedente indice sul solo
+  `observed_at` è stato rimosso: ogni query filtra prima la variabile.
+- Le PK sono `pkid` (int4 per cataloghi/stazioni, int8 per osservazioni), con
+  sequenze `<table>_seq` associate tramite ownership; le FK seguono
+  `fk_<table>`. Nessuna tabella applicativa si trova in `public`.
+- Non usare mai `name` come nome di colonna o campo nelle tabelle, nei modelli o
+  nei contratti definiti dal progetto: `display_name` è l’etichetta leggibile;
+  ogni altro significato richiede un nome descrittivo specifico. Sono esclusi
+  da questa regola i campi grezzi delle sorgenti conservati nello staging e i
+  formati esterni.
 
-### Observation timestamps
+### Timestamp delle osservazioni
 
-- `observed_at`: the instant the station observed the event; for interval
-  statistics, the **end** of the interval (DB-All.e convention).
-- `registered_at`: when the source system registered the event - never the
-  UHAI ingestion time. Nullable, no default. No current source supplies it, so
-  it is NULL everywhere. Both are `timestamptz`, presented in UTC.
+- `observed_at`: l’istante in cui la stazione ha osservato l’evento; per le
+  statistiche su intervalli, la **fine** dell’intervallo (convenzione DB-All.e).
+- `registered_at`: quando il sistema sorgente ha registrato l’evento, mai
+  l’istante di ingestione in UHAI. Ammette NULL e non ha valore predefinito.
+  Nessuna sorgente attuale lo fornisce, quindi è NULL ovunque. Entrambi i campi
+  sono `timestamptz`, presentati in UTC.
 
-## Variable catalog
+## Catalogo delle variabili
 
-Fixed reference data loaded by `init/03-data.sql` (variables and contexts).
-The imports only look entries up by code and fail if one is missing. Changing
-a stored unit, bound or context definition is a deliberate, reviewed act on
-the database itself, never a relabel of existing observations.
+Dati di riferimento fissi caricati da `init/03-data.sql` (variabili e contesti).
+Le importazioni cercano le voci soltanto per codice e falliscono se una manca.
+Modificare un’unità, un limite o la definizione di un contesto memorizzati è
+un’operazione deliberata e verificata sul database stesso, mai una semplice
+rietichettatura delle osservazioni esistenti.
 
-| Code | Name | Unit | Bounds | Circular |
+| Codice | Denominazione | Unità | Limiti | Circolare |
 | --- | --- | --- | --- | --- |
-| AIR_TEMP | Air temperature | °C | ≥ −273.15 | no |
-| REL_HUMIDITY | Relative humidity | % | 0–100 | no |
-| ATM_PRESSURE | Atmospheric pressure (station level, not reduced to MSL) | hPa | ≥ 0 | no |
-| WIND_SPEED | Wind speed | m/s | ≥ 0 | no |
-| WIND_DIRECTION | Wind direction (from which it blows, from true north) | ° | 0–360 | yes |
-| PRECIPITATION | Precipitation, liquid water equivalent, over the context period | mm | ≥ 0 | no |
+| AIR_TEMP | Temperatura dell’aria | °C | ≥ −273.15 | no |
+| REL_HUMIDITY | Umidità relativa | % | 0–100 | no |
+| ATM_PRESSURE | Pressione atmosferica al livello della stazione, non ridotta al livello medio del mare (MSL) | hPa | ≥ 0 | no |
+| WIND_SPEED | Velocità del vento | m/s | ≥ 0 | no |
+| WIND_DIRECTION | Direzione di provenienza del vento, rispetto al nord geografico | ° | 0–360 | sì |
+| PRECIPITATION | Precipitazione, equivalente in acqua liquida, nel periodo del contesto | mm | ≥ 0 | no |
 
-| Context | Processing | Period | Level |
+| Contesto | Elaborazione | Periodo | Livello |
 | --- | --- | --- | --- |
-| INSTANT_2M | instant | - | 2 m above ground |
-| INSTANT_10M | instant | - | 10 m above ground |
-| INSTANT_SURFACE | instant | - | ground/water surface |
-| SUM_900S_SURFACE | sum | 900 s ending at `observed_at` | ground/water surface |
-| INSTANT_UNKNOWN_LEVEL | instant | - | not documented |
-| UNSPECIFIED | not documented | - | not documented (defined, currently unused) |
-| INSTANT_4M | instant | - | about 4 m above ground (approximate installation height; AirQino) |
+| INSTANT_2M | instant | - | 2 m dal suolo |
+| INSTANT_10M | instant | - | 10 m dal suolo |
+| INSTANT_SURFACE | instant | - | superficie del suolo/dell’acqua |
+| SUM_900S_SURFACE | sum | 900 s con termine in `observed_at` | superficie del suolo/dell’acqua |
+| INSTANT_UNKNOWN_LEVEL | instant | - | non documentato |
+| UNSPECIFIED | non documentata | - | non documentato (definito, attualmente inutilizzato) |
+| INSTANT_4M | instant | - | circa 4 m dal suolo (altezza approssimativa di installazione; AirQino) |
 
-Not added (no source data with a verified meaning): WIND_GUST,
-SOLAR_RADIATION, GLOBAL_RADIATION (a distinct second radiation variable would
-need a documented physical difference), DEW_POINT (only derivable, and a
-derived value must not be presented as observed), SOIL_TEMP, SOIL_MOISTURE and
-LEAF_WETNESS (units/scales vary by sensor and none is present). Add them when a
-source documents them.
+Non aggiunte, in assenza di dati sorgenti dal significato verificato: WIND_GUST,
+SOLAR_RADIATION, GLOBAL_RADIATION (una seconda variabile distinta di radiazione
+richiederebbe una differenza fisica documentata), DEW_POINT (soltanto derivabile;
+un valore derivato non deve essere presentato come osservato), SOIL_TEMP,
+SOIL_MOISTURE e LEAF_WETNESS (unità e scale variano secondo il sensore e nessuna
+è presente). Aggiungerle quando una sorgente le documenta.
 
-## Source mapping matrix
+## Matrice di corrispondenza delle sorgenti
 
-Definitions: WMO BUFR Table B via the reviewed catalog in
-`scripts/catalogs/` (<https://codes.wmo.int/bufr4/b>); DB-All.e levels
-(<https://arpa-simc.github.io/dballe/general_ref/ltypes.html>: level 1 = ground
-or water surface, 103 = height above ground in mm) and time ranges
-(<https://arpa-simc.github.io/dballe/general_ref/tranges.html>: 254 =
-instantaneous, 1 = accumulation over P2 seconds, validity time = end of the
-interval); maintainer confirmations recorded below.
+Definizioni: WMO BUFR Table B tramite il catalogo verificato in
+`scripts/catalogs/` (<https://codes.wmo.int/bufr4/b>); livelli DB-All.e
+(<https://arpa-simc.github.io/dballe/general_ref/ltypes.html>: livello 1 =
+superficie del suolo o dell’acqua, 103 = altezza dal suolo in mm) e intervalli
+temporali (<https://arpa-simc.github.io/dballe/general_ref/tranges.html>:
+254 = istantaneo, 1 = accumulo su P2 secondi, istante di validità = fine
+dell’intervallo); conferme del responsabile del progetto riportate di seguito.
 
-| Source field | Variable | Original unit | Conversion | Temporal / vertical meaning | Status |
+| Campo sorgente | Variabile | Unità originale | Conversione | Significato temporale e verticale | Stato |
 | --- | --- | --- | --- | --- | --- |
-| SIR B12101, level 103/2000, [254,0,0] | AIR_TEMP | K | − 273.15 | instant, 2 m (INSTANT_2M) | supported |
-| SIR B13003, level 103/2000, [254,0,0] | REL_HUMIDITY | % | none | instant, 2 m | supported |
-| SIR B10004, level 1, [254,0,0] | ATM_PRESSURE | Pa | ÷ 100 | instant, at the station (surface level; not MSL) | supported |
-| SIR B11001, level 103/10000, [254,0,0] | WIND_DIRECTION | degree true | none | instant, 10 m | supported (see note) |
-| SIR B11002, level 103/10000, [254,0,0] | WIND_SPEED | m/s | none | instant, 10 m | supported |
-| SIR B13011, level 1, [1,0,900] | PRECIPITATION | kg m-2 | none (1 kg m-2 of water = 1 mm) | sum over the 900 s ending at `observed_at` | supported |
-| SIR B13012, level 1, [1,0,900] | - | m | - | fresh snow depth "accumulated" over 900 s | **suspended** |
-| SIR other variables/levels/time ranges | - | - | - | - | unsupported (none present today) |
-| AirQino2 `temperature` | AIR_TEMP | °C (maintainer) | none | instant (maintainer, 2026-10-09); about 4 m above ground (maintainer, 2026-10-13; INSTANT_4M) | supported |
-| AirQino2 `humidity` | REL_HUMIDITY | % (maintainer) | none | same (INSTANT_4M) | supported |
-| SkyTel `temperature` | AIR_TEMP | °C (maintainer, 2026-10-11) | none | instant (maintainer); height not documented (INSTANT_UNKNOWN_LEVEL) | supported |
-| SkyTel `humidity` | REL_HUMIDITY | % (maintainer) | none | INSTANT_UNKNOWN_LEVEL | supported |
-| ITIS `outtemp` | AIR_TEMP | °C (data owner, 2026-10-08) | none | instant (`dataora` is the measurement instant); height not documented (INSTANT_UNKNOWN_LEVEL) | supported |
-| ITIS `outhumidity` | REL_HUMIDITY | % (data owner) | none | INSTANT_UNKNOWN_LEVEL | supported |
-| ITIS `maxouttemp`, `minouttemp` | - | °C? | - | interval extremes; interval length not documented | suspended |
-| ITIS `intemp`, `inhumidity` | - | - | - | apparently indoor readings: not outdoor air | suspended |
-| ITIS `pressure` | - | hPa-like (974.8–1039.9) | - | station vs sea-level reduction not documented | suspended |
-| ITIS `windspeed`, `maxwindspeed` | - | m/s-like (multiples of 0.44704 = 1 mph) | - | averaging period and gust definition not documented; `maxwindspeed` is not assumed to be a gust | suspended |
-| ITIS `winddirection`, `maxwinddirection` | - | ° (16 sectors) | - | contains −22.5 (apparent sentinel); averaging not documented | suspended |
-| ITIS `precipitation` | - | ? | - | 208.08–210.39, nearly constant: looks like a counter with unknown reset; no differences derived | suspended |
-| ITIS `maxprecipitationrate` | - | ? | - | rate unit not documented | suspended |
-| ITIS `solarrad`, `maxsolarrad` | - | - | - | always NULL | no data |
-| ITIS `uv`, `maxuv`, `extrarad`, `et` | - | - | - | constants −0.1, −32768, 0: no sensor/sentinels | no data |
-| ITIS `forecast`, `numwindsamples` | - | - | - | forecast code and diagnostic count, not observations | not observations |
-| ITIS `controllo`, `spastamento_oo` | - | - | - | empty / meaning not documented | not interpreted |
+| SIR B12101, livello 103/2000, [254,0,0] | AIR_TEMP | K | − 273.15 | istantaneo, 2 m (INSTANT_2M) | supportato |
+| SIR B13003, livello 103/2000, [254,0,0] | REL_HUMIDITY | % | nessuna | istantaneo, 2 m | supportato |
+| SIR B10004, livello 1, [254,0,0] | ATM_PRESSURE | Pa | ÷ 100 | istantaneo, alla stazione (livello superficiale; non MSL) | supportato |
+| SIR B11001, livello 103/10000, [254,0,0] | WIND_DIRECTION | degree true | nessuna | istantaneo, 10 m | supportato (vedere nota) |
+| SIR B11002, livello 103/10000, [254,0,0] | WIND_SPEED | m/s | nessuna | istantaneo, 10 m | supportato |
+| SIR B13011, livello 1, [1,0,900] | PRECIPITATION | kg m-2 | nessuna (1 kg m-2 d’acqua = 1 mm) | somma sui 900 s con termine in `observed_at` | supportato |
+| SIR B13012, livello 1, [1,0,900] | - | m | - | spessore della neve fresca «accumulato» su 900 s | **sospeso** |
+| Altre variabili/livelli/intervalli temporali SIR | - | - | - | - | non supportati (nessuno presente attualmente) |
+| AirQino2 `temperature` | AIR_TEMP | °C (responsabile del progetto) | nessuna | istantaneo (responsabile, 2026-10-09); circa 4 m dal suolo (responsabile, 2026-10-13; INSTANT_4M) | supportato |
+| AirQino2 `humidity` | REL_HUMIDITY | % (responsabile del progetto) | nessuna | come sopra (INSTANT_4M) | supportato |
+| SkyTel `temperature` | AIR_TEMP | °C (responsabile, 2026-10-11) | nessuna | istantaneo (responsabile); altezza non documentata (INSTANT_UNKNOWN_LEVEL) | supportato |
+| SkyTel `humidity` | REL_HUMIDITY | % (responsabile del progetto) | nessuna | INSTANT_UNKNOWN_LEVEL | supportato |
+| ITIS `outtemp` | AIR_TEMP | °C (proprietario dei dati, 2026-10-08) | nessuna | istantaneo (`dataora` è l’istante della misura); altezza non documentata (INSTANT_UNKNOWN_LEVEL) | supportato |
+| ITIS `outhumidity` | REL_HUMIDITY | % (proprietario dei dati) | nessuna | INSTANT_UNKNOWN_LEVEL | supportato |
+| ITIS `maxouttemp`, `minouttemp` | - | °C? | - | estremi su intervallo; durata non documentata | sospeso |
+| ITIS `intemp`, `inhumidity` | - | - | - | apparentemente misure interne: non aria esterna | sospeso |
+| ITIS `pressure` | - | simile a hPa (974.8–1039.9) | - | riduzione al livello del mare o pressione di stazione non documentata | sospeso |
+| ITIS `windspeed`, `maxwindspeed` | - | simile a m/s (multipli di 0.44704 = 1 mph) | - | periodo di mediazione e definizione di raffica non documentati; non si assume che `maxwindspeed` sia una raffica | sospeso |
+| ITIS `winddirection`, `maxwinddirection` | - | ° (16 settori) | - | contiene −22.5 (apparente valore sentinella); mediazione non documentata | sospeso |
+| ITIS `precipitation` | - | ? | - | 208.08–210.39, quasi costante: sembra un contatore con azzeramento sconosciuto; non vengono ricavate differenze | sospeso |
+| ITIS `maxprecipitationrate` | - | ? | - | unità del tasso non documentata | sospeso |
+| ITIS `solarrad`, `maxsolarrad` | - | - | - | sempre NULL | nessun dato |
+| ITIS `uv`, `maxuv`, `extrarad`, `et` | - | - | - | costanti −0.1, −32768, 0: sensore assente/valori sentinella | nessun dato |
+| ITIS `forecast`, `numwindsamples` | - | - | - | codice di previsione e conteggio diagnostico, non osservazioni | non sono osservazioni |
+| ITIS `controllo`, `spastamento_oo` | - | - | - | vuoto / significato non documentato | non interpretato |
 
-Notes:
+Note:
 
-- B11001: 0° occurs with non-zero speed (197 cases) and non-zero directions
-  with zero speed (364): no "0 = calm" or "360 = north" convention is inferred;
-  values are stored as delivered (0–359 observed).
-- B13012 is suspended because the WMO element (reference value −2, scale 2)
-  can encode −0.01/−0.02 m, and 1,613 zero and some negative values (min
-  −0.02 m) are present, while the reviewed sources do not document those
-  special values or what a 900 s "accumulated" depth means here. The 8,202
-  values stay in staging.
-- Values not mapped stay in staging; the imports report them as
-  `measurements_unsupported`.
+- B11001: 0° compare con velocità diversa da zero (197 casi) e direzioni diverse
+  da zero con velocità nulla (364): non si deducono convenzioni «0 = calma» o
+  «360 = nord»; i valori sono memorizzati come forniti (osservati 0–359).
+- B13012 è sospeso perché l’elemento WMO (valore di riferimento −2, scala 2) può
+  codificare −0.01/−0.02 m e sono presenti 1,613 zeri e alcuni valori negativi
+  (minimo −0.02 m), mentre le sorgenti verificate non documentano questi valori
+  speciali né il significato di uno spessore «accumulato» su 900 s in questo
+  contesto. Gli 8,202 valori rimangono nello staging.
+- I valori non mappati rimangono nello staging; le importazioni li riportano
+  come `measurements_unsupported`.
 
-## Import functions
+## Funzioni di importazione
 
-Each import is an explicit call; initialization never invokes one. ITIS and
-AirQino share the same set-based steps over temporary work tables
-(`staging.create_meteo_import_tables`, `staging.promote_meteo_measurements`,
-`staging.finish_meteo_new_stations`, `staging.complete_meteo_import_rows`):
-every staging row is unpivoted into one candidate measurement per supported
-field (`CROSS JOIN LATERAL`). `staging.import_sir` and `staging.import_skytel`
-apply the same rules in a single SQL statement without work tables (SIR: one
-measurement per staging row, station codes computed per staging station),
-because the temporary-table version did not complete in two hours on 10.8
-million SIR rows; they create only stations that receive an observation.
-The rules are:
+Ogni importazione richiede una chiamata esplicita; l’inizializzazione non ne
+invoca nessuna. ITIS e AirQino condividono gli stessi passaggi basati su insiemi
+su tabelle di lavoro temporanee (`staging.create_meteo_import_tables`,
+`staging.promote_meteo_measurements`, `staging.finish_meteo_new_stations`,
+`staging.complete_meteo_import_rows`): ogni riga di staging viene trasformata
+in una misura candidata per ciascun campo supportato (`CROSS JOIN LATERAL`).
+`staging.import_sir` e `staging.import_skytel` applicano le stesse regole in
+un’unica istruzione SQL senza tabelle di lavoro (SIR: una misura per riga di
+staging, codici di stazione calcolati per ciascuna stazione di staging), perché
+la versione con tabelle temporanee non terminava entro due ore su 10.8 milioni
+di righe SIR; creano soltanto stazioni che ricevono un’osservazione.
+Le regole sono:
 
-- absent value (NULL, blank, literal `NULL`): no measurement;
-- unparsable text, NaN, ±Infinity or outside the variable bounds: `invalid`;
-- source rows (loaded or not) giving different values for the same
-  station/variable/instant: `conflict` for all of them - no row wins;
-- an identical stored value and context: `duplicate`; a different stored
-  value or context, or a series already using another context: `conflict`;
-  stored values are never overwritten;
-- identical repetitions within the source: inserted once, the rest `duplicate`;
-- otherwise `inserted` (in station/variable/time order).
+- valore assente (NULL, vuoto, stringa letterale `NULL`): nessuna misura;
+- testo non interpretabile, NaN, ±Infinity o valore esterno ai limiti della
+  variabile: `invalid`;
+- righe sorgenti, già caricate o meno, con valori diversi per la stessa
+  stazione/variabile/istante: `conflict` per tutte, senza preferirne alcuna;
+- valore e contesto memorizzati identici: `duplicate`; valore o contesto
+  memorizzati diversi, oppure serie che usa già un altro contesto: `conflict`;
+  i valori memorizzati non vengono mai sovrascritti;
+- ripetizioni identiche nella sorgente: inserimento una sola volta, le altre
+  sono `duplicate`;
+- altrimenti `inserted`, in ordine di stazione/variabile/tempo.
 
-Row-level problems (unparsable or ambiguous timestamp, invalid station code or
-coordinates, conflicting station metadata, no available supported value)
-reject the row as a whole. Unexpected database errors are not caught: they
-abort the call and its transaction. Stations created by a call that end up
-without any observation are removed again (no orphan stations).
+Problemi a livello di riga (timestamp non interpretabile o ambiguo, codice di
+stazione o coordinate non validi, metadati di stazione in conflitto, nessun valore
+supportato disponibile) comportano il rifiuto dell’intera riga. Gli errori
+imprevisti del database non vengono intercettati: interrompono la chiamata e la
+transazione. Le stazioni create da una chiamata che rimangono senza osservazioni
+vengono rimosse (nessuna stazione orfana).
 
-Returned columns (identical for the four functions): `rows_read`,
+Colonne restituite, identiche per le quattro funzioni: `rows_read`,
 `rows_loaded`, `rows_rejected`, `measurements_inserted`,
 `measurements_duplicate`, `measurements_invalid`, `measurements_conflict`,
 `measurements_unsupported`, `stations_inserted`, `coordinates_updated`,
-`coordinate_conflicts` (the last two are non-zero only for AirQino and SkyTel).
+`coordinate_conflicts` (le ultime due sono diverse da zero soltanto per AirQino
+e SkyTel).
 
-### `loaded` markers and replay
+### Marcatori `loaded` e riesecuzione con replay
 
-- Default call: reads rows with `loaded = 0` and increments `loaded` only for
-  rows whose every available supported measurement was `inserted` or
-  `duplicate`. A row with any invalid or conflicting measurement stays at 0
-  even if its other measurements were imported, so nothing becomes
-  unrecoverable; rerunning is idempotent (the imported ones become duplicates).
-- `p_replay => true`: rereads **every** row regardless of `loaded`, writes no
-  marker and never modifies staging. Used to rebuild observations and to pick
-  up newly supported variables in rows already marked.
-- Unsupported fields never block a row's marker; when a mapping is added,
-  replay (or resetting markers explicitly) picks them up.
-- To detect disagreeing source rows, every call parses the whole source table
-  (not only pending rows): ITIS takes about a minute even for a few pending rows.
+- Chiamata predefinita: legge le righe con `loaded = 0` e incrementa `loaded`
+  soltanto per le righe in cui ogni misura supportata disponibile risulta
+  `inserted` o `duplicate`. Una riga con misure non valide o in conflitto
+  rimane a 0 anche se le altre misure sono state importate: nulla diventa
+  irrecuperabile; la riesecuzione è idempotente e le misure già importate
+  diventano duplicate.
+- `p_replay => true`: rilegge **tutte** le righe indipendentemente da `loaded`,
+  non scrive marcatori e non modifica mai lo staging. Serve per ricostruire le
+  osservazioni e recuperare variabili diventate supportate in righe già marcate.
+- I campi non supportati non impediscono mai la marcatura di una riga; quando
+  si aggiunge una mappatura, il replay (o l’azzeramento esplicito dei marcatori)
+  li recupera.
+- Per individuare righe sorgenti discordanti, ogni chiamata analizza l’intera
+  tabella sorgente, non soltanto le righe in attesa: ITIS impiega circa un minuto
+  anche per poche righe in attesa.
 
-### Calls
+### Chiamate
 
 ```sql
 SELECT * FROM staging.import_sir();                       -- MH / SIR
@@ -271,140 +291,151 @@ SELECT * FROM staging.import_sir(p_replay => true);
 
 ### SIR (`staging.import_sir`)
 
-Provider `MH` / MeteoHub, network `SIR` / SIR Toscana (from `init/03-data.sql`).
-Only `meteohub` / `sir-toscana` staging stations and the mappings of
-`staging.sir_measurement_mapping()` (variable, unit, level, second level NULL,
-time range) are supported; a mapped variable with a different unit is
-`invalid`. Synthetic station codes are `SIR-` plus the MD5 of the hexadecimal
-EPSG:4326 point EWKB in fixed XDR byte order: internal identifiers, not
-official SIR codes (all staging `external_id` values are NULL). Identical
-coordinates reproduce the same code; collocated staging stations with
-different names/elevations, or an operational station with different
-metadata, reject their rows for manual resolution. Names, elevations and
-geometry are copied unchanged. No reliability filter is applied.
+Fornitore `MH` / MeteoHub, rete `SIR` / SIR Toscana (da `init/03-data.sql`).
+Sono supportate soltanto le stazioni di staging `meteohub` / `sir-toscana` e le
+mappature di `staging.sir_measurement_mapping()` (variabile, unità, livello,
+secondo livello NULL, intervallo temporale); una variabile mappata con unità
+diversa è `invalid`. I codici sintetici delle stazioni sono `SIR-` seguito
+dall’MD5 dell’EWKB esadecimale del punto EPSG:4326 con ordine dei byte XDR fisso:
+sono identificatori interni, non codici SIR ufficiali (tutti i valori
+`external_id` nello staging sono NULL). Coordinate identiche producono lo stesso
+codice; stazioni di staging coincidenti con nomi/quote diversi, o una stazione
+operativa con metadati diversi, comportano il rifiuto delle righe per risoluzione
+manuale. Nomi, quote e geometrie vengono copiati senza modifiche. Non viene
+applicato alcun filtro di affidabilità.
 
 ### ITIS (`staging.import_itis`)
 
 `staging.import_itis(p_longitude, p_latitude, p_timezone, p_humidity_unit,
-p_is_observation_time DEFAULT false, p_replay DEFAULT false)`. Provider
-`ITIS` / ITIS G. Galileo Arezzo, network `ITIS` / ITIS Arezzo, single station
-`ITIS` with the caller-supplied coordinates and no invented elevation; a
-coordinate conflict with the stored station aborts the call. `dataora`
-(`YYYY-MM-DD HH:MM:SS`) is local time in the supplied IANA zone; nonexistent
-and ambiguous one-hour DST times are rejected rather than guessing an offset.
+p_is_observation_time DEFAULT false, p_replay DEFAULT false)`. Fornitore
+`ITIS` / ITIS G. Galileo Arezzo, rete `ITIS` / ITIS Arezzo, singola stazione
+`ITIS` con le coordinate fornite dal chiamante e senza inventare una quota;
+un conflitto con le coordinate della stazione memorizzata interrompe la chiamata.
+`dataora` (`YYYY-MM-DD HH:MM:SS`) è l’ora locale nel fuso IANA fornito; gli orari
+inesistenti o ambigui nell’ora di cambio dell’ora legale vengono rifiutati,
+senza ipotizzare un offset.
 
-Confirmed by the maintainer on 2026-10-08: Plus Code `FV7F+W8 Arezzo`
-(`8FMHFV7F+W8`), cell centre latitude 43.4648125, longitude 11.8733125
-(EPSG:4326; a cell centre, not a surveyed sensor position), decoded per the
-[Open Location Code specification](https://github.com/google/open-location-code/blob/main/Documentation/Specification/olc_definition.adoc);
-`Europe/Rome`; `outtemp` in Celsius; `outhumidity` in percent; `dataora` is
-the instant of the measurement, so `outtemp`/`outhumidity` are instantaneous
-values. The sensor height is not documented: context INSTANT_UNKNOWN_LEVEL
-(until 2026-10-10 these observations used UNSPECIFIED; see "Corrections").
+Conferme del responsabile del progetto del 2026-10-08: Plus Code `FV7F+W8 Arezzo`
+(`8FMHFV7F+W8`), centro della cella con latitudine 43.4648125 e longitudine
+11.8733125 (EPSG:4326; centro di una cella, non posizione del sensore rilevata
+sul campo), decodificato secondo la
+[specifica Open Location Code](https://github.com/google/open-location-code/blob/main/Documentation/Specification/olc_definition.adoc);
+`Europe/Rome`; `outtemp` in Celsius; `outhumidity` in percentuale; `dataora`
+è l’istante della misura, quindi `outtemp`/`outhumidity` sono valori istantanei.
+L’altezza del sensore non è documentata: contesto INSTANT_UNKNOWN_LEVEL
+(fino al 2026-10-10 queste osservazioni usavano UNSPECIFIED; vedere «Correzioni»).
 
-### AirQino instantaneous (`staging.import_airqino2`)
+### AirQino istantaneo (`staging.import_airqino2`)
 
-Provider `CNR` / CNR, network `AQ` / AirQino (from `init/03-data.sql`). `smart_id` is
-the station code; missing stations are created with it as code and display
-name, no elevation. `timestamp_utc` is UTC (`YYYY-MM-DD HH:MM:SS`, optional
-`T`, fraction, `Z`/`+00:00`), independent of the session time zone.
-Temperature is Celsius and humidity percent (maintainer, 2026-10-09). The
-sensors are installed about 4 m above ground (maintainer, 2026-10-13): context
-INSTANT_4M (INSTANT_UNKNOWN_LEVEL until then; see "AirQino sensor height").
+Fornitore `CNR` / CNR, rete `AQ` / AirQino (da `init/03-data.sql`). `smart_id` è
+il codice della stazione; le stazioni mancanti vengono create usandolo come
+codice ed etichetta leggibile, senza quota. `timestamp_utc` è UTC
+(`YYYY-MM-DD HH:MM:SS`, con `T`, frazione, `Z`/`+00:00` facoltativi),
+indipendentemente dal fuso orario della sessione. La temperatura è in Celsius
+e l’umidità in percentuale (responsabile, 2026-10-09). I sensori sono installati
+a circa 4 m dal suolo (responsabile, 2026-10-13): contesto INSTANT_4M
+(INSTANT_UNKNOWN_LEVEL fino ad allora; vedere «Altezza dei sensori AirQino»).
 
-Coordinates (creation and updates authorized by the maintainer) are derived
-from the **whole** staging table on every call - loaded rows included - never
-from the rows of one call, so incremental imports and replays converge, and
-`ctid`, physical order and batch boundaries play no role:
+Le coordinate, la cui creazione e il cui aggiornamento sono stati autorizzati
+dal responsabile, vengono ricavate a ogni chiamata dall’**intera** tabella di
+staging, incluse le righe già caricate, mai dalle sole righe di una chiamata.
+Importazioni incrementali e replay convergono quindi allo stesso risultato;
+`ctid`, ordine fisico e limiti dei batch non hanno alcun ruolo:
 
-- **Admissible reading**: a non-rejected row with at least one valid
-  measurement and no measurement in conflict (source rows disagreeing on the
-  value, or a stored value that differs). An invalid measurement alone (e.g.
-  NaN temperature with valid humidity) does not exclude the row; a conflicting
-  one does. Rejected rows never provide coordinates.
-- **Position**: the coordinates of the most recent `observed_at` whose
-  admissible readings all agree. Late older readings therefore never move a
-  station.
-- **Geographic conflict**: admissible readings at the most recent instant
-  with discordant coordinates. No coordinate is preferred (no "smallest
-  latitude" rule): the station takes the most recent non-ambiguous position,
-  the conflict is counted in `coordinate_conflicts` and reported with a
-  `WARNING`.
-- **No resolvable position**: an existing station keeps its geometry; a new
-  station is not created (no position is invented) and its valid measurements
-  stay pending as `conflict` until resolvable.
+- **Lettura ammissibile**: riga non rifiutata con almeno una misura valida e
+  nessuna misura in conflitto (righe sorgenti discordanti sul valore o valore
+  diverso da quello memorizzato). Una sola misura non valida, per esempio
+  temperatura NaN con umidità valida, non esclude la riga; una misura in
+  conflitto invece sì. Le righe rifiutate non forniscono mai coordinate.
+- **Posizione**: le coordinate del più recente `observed_at` per cui tutte le
+  letture ammissibili concordano. Letture più vecchie arrivate in ritardo non
+  spostano quindi mai una stazione.
+- **Conflitto geografico**: letture ammissibili dell’istante più recente con
+  coordinate discordanti. Non viene preferita alcuna coordinata (nessuna regola
+  della «latitudine minore»): la stazione assume la posizione non ambigua più
+  recente; il conflitto viene conteggiato in `coordinate_conflicts` e segnalato
+  con un `WARNING`.
+- **Nessuna posizione risolvibile**: una stazione esistente conserva la propria
+  geometria; una nuova stazione non viene creata (nessuna posizione inventata)
+  e le sue misure valide rimangono in attesa come `conflict` fino alla risoluzione.
 
-`coordinates_updated` counts stations moved. Because the position follows the
-admissible (hence stored) readings, a newer source row that turns the latest
-reading into a value conflict moves the station back to the previous
-admissible position - exactly what a replay yields. No relocation history is
-recorded; raw coordinates stay in staging.
+`coordinates_updated` conta le stazioni spostate. Poiché la posizione segue le
+letture ammissibili, e quindi memorizzate, una nuova riga sorgente che rende
+l’ultima lettura un conflitto di valore riporta la stazione alla precedente
+posizione ammissibile, esattamente come avverrebbe con un replay. Non viene
+registrata una cronologia degli spostamenti; le coordinate grezze rimangono
+nello staging.
 
 ### SkyTel (`staging.import_skytel`)
 
-Provider `SKYTEL` / SkyTel Arezzo, network `STA` / SkyTel Arezzo (from
-`init/03-data.sql`). SkyTel Arezzo is a private organization with, at present,
-a single site in Arezzo; the network level leaves room for further sites.
-`station` is a Weather Underground personal weather station ID and becomes the
-station code; no elevation. `observedat` is UTC (`YYYY-MM-DDTHH:MM:SSZ`),
-temperature Celsius, humidity percent, all instantaneous (maintainer,
-2026-10-11); sensor height not documented: context INSTANT_UNKNOWN_LEVEL.
+Fornitore `SKYTEL` / SkyTel Arezzo, rete `STA` / SkyTel Arezzo (da
+`init/03-data.sql`). SkyTel Arezzo è un’organizzazione privata con, al momento,
+un’unica sede ad Arezzo; il livello di rete consente di aggiungere altre sedi.
+`station` è un ID di stazione meteorologica personale Weather Underground e
+diventa il codice della stazione; nessuna quota. `observedat` è UTC
+(`YYYY-MM-DDTHH:MM:SSZ`), temperatura in Celsius, umidità in percentuale, tutti
+valori istantanei (responsabile, 2026-10-11); altezza dei sensori non documentata:
+contesto INSTANT_UNKNOWN_LEVEL.
 
-| Code | Display name (maintainer) | References |
+| Codice | Etichetta leggibile (responsabile del progetto) | Riferimenti |
 | --- | --- | --- |
 | IARAREZZ2 | SkyTel - Via Fiorentina 218/A, Arezzo | <https://maps.app.goo.gl/rrXcoAN2YjKgM1kU9>, <https://meteo.skytel.it/>, <https://www.wunderground.com/dashboard/pws/IARAREZZ2> |
 | ITOSCANA327 | Località Stroppiello | <https://maps.app.goo.gl/FZNrCb778ReGbBtx7>, ik5qkk.altervista.org, <https://www.wunderground.com/dashboard/pws/ITOSCANA327> |
 
-The labels are set when the import creates a station (any other code is
-labelled with itself) and never overwrite an existing label. The links are
-recorded here only: the station table has no column for them.
+Le etichette vengono impostate quando l’importazione crea una stazione (ogni
+altro codice viene usato anche come etichetta) e non sovrascrivono mai
+un’etichetta esistente. I collegamenti sono documentati soltanto qui: la tabella
+delle stazioni non ha una colonna dedicata.
 
-- **Missing-value placeholder**: a row with temperature **and** humidity both
-  exactly 0 is rejected (maintainer decision, 2026-10-11) and stays at
-  `loaded = 0`; a single zero is a valid measurement, also when the other
-  value is absent or unparsable (such a row was rejected by mistake until
-  2026-10-13; the extract loaded on 2026-10-13 contains none).
-- **Coordinates**: the same whole-table rule as AirQino (below). The source
-  coordinates of each station differ only in precision (e.g. `43.471638` vs
-  `43.47163773`, well under one metre), so no conflict arises; each station
-  takes the coordinates of its most recent admissible reading.
-- Everything else is imported as delivered: no quality control beyond the
-  catalog's physical bounds.
+- **Segnaposto per valori mancanti**: una riga con temperatura **e** umidità
+  entrambe esattamente 0 viene rifiutata (decisione del responsabile,
+  2026-10-11) e rimane con `loaded = 0`; un singolo zero è una misura valida,
+  anche quando l’altro valore è assente o non interpretabile (fino al
+  2026-10-13 queste righe venivano rifiutate per errore; l’estrazione caricata
+  il 2026-10-13 non ne contiene).
+- **Coordinate**: stessa regola sull’intera tabella usata per AirQino. Le
+  coordinate sorgenti di ogni stazione differiscono soltanto per precisione,
+  per esempio `43.471638` rispetto a `43.47163773`, molto meno di un metro,
+  quindi non emergono conflitti; ogni stazione assume le coordinate della
+  propria lettura ammissibile più recente.
+- Tutto il resto viene importato come fornito: nessun controllo di qualità
+  ulteriore rispetto ai limiti fisici del catalogo.
 
-Import run on 2026-10-13 (development database, after rehearsals rolled
-back with identical counts). It replaces the hourly extract imported on
-2026-10-11 (179,767 rows loaded, 176 rejected, 359,534 measurements), whose
-`STA` observations and staging rows had been removed beforehand by the
-maintainer; the stations and their labels were kept.
+Importazione eseguita il 2026-10-13 sul database di sviluppo, dopo prove annullate
+con rollback e conteggi identici. Sostituisce l’estrazione oraria importata il
+2026-10-11 (179,767 righe caricate, 176 rifiutate, 359,534 misure), le cui
+osservazioni `STA` e righe di staging erano state precedentemente rimosse dal
+responsabile; le stazioni e le relative etichette sono state conservate.
 
-| Station | Rows | Rejected (0/0) | AIR_TEMP | REL_HUMIDITY | Period (UTC) |
+| Stazione | Righe | Rifiutate (0/0) | AIR_TEMP | REL_HUMIDITY | Periodo (UTC) |
 | --- | ---: | ---: | ---: | ---: | --- |
 | IARAREZZ2 | 1,106,396 | 711 | 1,105,685 | 1,105,685 | 2015-08-01 17:49 – 2026-10-12 20:29 |
 | ITOSCANA327 | 1,016,327 | 233 | 1,016,088 | 1,016,094 | 2015-08-10 17:33 – 2026-10-12 20:14 |
 
-Total 4,243,552 measurements, no invalid values, no duplicates, no
-conflicts, no coordinate change; 2,121,779 rows loaded; 17,302,567
-operational observations afterwards; 5 min 25 s. The cadence is one reading
-every 5 minutes (median step 5 min; 10th-90th percentile 4 min 58 s - 5 min
-2 s).
+Totale: 4,243,552 misure, nessun valore non valido, nessun duplicato, nessun
+conflitto, nessuna variazione di coordinate; 2,121,779 righe caricate;
+17,302,567 osservazioni operative al termine; durata 5 min 25 s. La cadenza è
+una lettura ogni 5 minuti (passo mediano 5 min; dal 10° al 90° percentile tra
+4 min 58 s e 5 min 2 s).
 
-Anomalies reported as delivered (imported unchanged, not corrected):
+Anomalie segnalate come fornite, importate senza modifiche né correzioni:
 
-- the 944 rejected 0/0 rows;
-- 6 ITOSCANA327 rows on 2025-12-02 from 13:14 to 13:38 UTC without
-  temperature and with humidity 1.0 % (only REL_HUMIDITY is stored);
-- IARAREZZ2 2016-04-20 13:58 and 14:03 UTC: −29.1 °C, within the physical
-  bounds but implausible for Arezzo in April;
-- 1,797 relative humidity values above 0 and below 5 % (1,794 ITOSCANA327,
-  3 IARAREZZ2).
+- le 944 righe 0/0 rifiutate;
+- 6 righe ITOSCANA327 del 2025-12-02 dalle 13:14 alle 13:38 UTC senza
+  temperatura e con umidità 1.0 % (viene memorizzata soltanto REL_HUMIDITY);
+- IARAREZZ2, 2016-04-20 alle 13:58 e 14:03 UTC: −29.1 °C, entro i limiti
+  fisici ma non plausibile per Arezzo ad aprile;
+- 1,797 valori di umidità relativa maggiori di 0 e minori di 5 %
+  (1,794 ITOSCANA327, 3 IARAREZZ2).
 
-**Re-import.** Importing a new extract into the same table is safe: new instants
-are inserted, instants already stored with the same value are duplicates,
-and a different value at a stored instant is a `conflict` - never an
-overwrite. If the new extract must **replace** the current one, do it
-deliberately, on explicit maintainer request, in one transaction: delete the
-`STA` observations, replace the content of `staging.meteo_skytel`, then run
-the import (stations and their labels are kept):
+**Reimportazione.** Importare una nuova estrazione nella stessa tabella è sicuro:
+i nuovi istanti vengono inseriti, quelli già memorizzati con lo stesso valore
+sono duplicati e un valore diverso a un istante già memorizzato è un `conflict`,
+mai una sovrascrittura. Se la nuova estrazione deve **sostituire** quella attuale,
+procedere deliberatamente, su richiesta esplicita del responsabile e in un’unica
+transazione: eliminare le osservazioni `STA`, sostituire il contenuto di
+`staging.meteo_skytel`, quindi eseguire l’importazione (stazioni ed etichette
+vengono conservate):
 
 ```sql
 BEGIN;
@@ -416,52 +447,58 @@ SELECT * FROM staging.import_skytel();
 COMMIT;
 ```
 
-### Decommissioned: aggregated AirQino
+### Importazione dismessa: AirQino aggregato
 
-`staging.import_airqino` promoted the aggregated `staging.meteo_airqino`
-extract (bucket starts) as if instantaneous. The maintainer removed its
-observations on 2026-10-09; the function was dropped on 2026-10-10 and is no
-longer in the init. The raw table remains, unread, as original data.
+`staging.import_airqino` trasferiva l’estrazione aggregata
+`staging.meteo_airqino`, i cui timestamp indicavano l’inizio dei bucket,
+trattandola come istantanea. Il responsabile ha rimosso le relative osservazioni
+il 2026-10-09; la funzione è stata eliminata il 2026-10-10 e non è più presente
+nell’inizializzazione. La tabella grezza rimane come dato originale, senza essere letta.
 
-## Transition of the existing database (2026-10-10)
+<a id="transition-of-the-existing-database-2026-10-10"></a>
 
-The development volume held the wide model (`temperature`/`humidity`
-columns). `scripts/transition_meteo_long.py` converted it once, in a single
-transaction (the script and its test were removed on 2026-10-11 and remain in
-Git history, commit `09f53fb`); it is not a migration framework and refuses any database not in
-that exact wide shape. Steps actually used:
+## Transizione del database esistente (2026-10-10)
 
-1. Backup (in ignored `data/backups/`):
+Il volume di sviluppo conteneva il modello wide, con colonne
+`temperature`/`humidity`. `scripts/transition_meteo_long.py` lo ha convertito una
+sola volta, in un’unica transazione (lo script e il relativo test sono stati
+rimossi il 2026-10-11 e rimangono nella cronologia Git, commit `09f53fb`);
+non è un framework di migrazione e rifiuta qualsiasi database che non presenti
+esattamente quella struttura wide. Passaggi effettivamente utilizzati:
+
+1. Backup nella cartella ignorata `data/backups/`:
    ```bash
    docker exec uhai-dev-db-1 pg_dump -U uhai -d uhai -Fc > data/backups/uhai-before-meteo-long-20261010.dump
    docker exec uhai-dev-db-1 pg_dump -U uhai -d uhai -s > data/backups/uhai-schema-before-meteo-long-20261010.sql
    ```
-2. Rehearsal on a restored copy (`pg_restore` into `uhai_rehearsal`), first
-   rolled back, then committed and exercised through the API; dropped after.
-3. Real run: `.venv/bin/python scripts/transition_meteo_long.py --commit
+2. Prova su una copia ripristinata (`pg_restore` in `uhai_rehearsal`), prima
+   annullata con rollback, poi confermata con commit e verificata tramite API;
+   il database di prova è stato successivamente eliminato.
+3. Esecuzione reale: `.venv/bin/python scripts/transition_meteo_long.py --commit
    --backup-file data/backups/uhai-before-meteo-long-20261010.dump`.
 
-Inside the transaction the runner guards the target (database name, wide
-shape, no dependent views/FKs), locks staging and operational tables,
-fingerprints every staging table and the existing source/network/station rows,
-snapshots the wide values, drops the old import functions and
-`uhai.meteo_observation` (RESTRICT, never CASCADE), executed the
-"meteo observation model" block of the then single `init/01-schema.sql`, replays the
-three imports with `p_replay => true`, and commits only if: every wide value
-is reproduced exactly or its absence is explained by a classified
-conflict/invalid outcome; staging and pre-existing catalog rows are unchanged;
-no series has several contexts; no value violates its bounds; no station is
-left without observations. Without `--commit` it always rolls back. Reports:
-`data/reports/meteo-long-transition/` (ignored).
+Nella transazione, lo script verifica il database di destinazione (nome,
+struttura wide, assenza di viste/FK dipendenti), blocca le tabelle di staging e
+operative, calcola impronte di ogni tabella di staging e delle righe esistenti
+di sorgenti/reti/stazioni, acquisisce un’istantanea dei valori wide, elimina le
+vecchie funzioni di importazione e `uhai.meteo_observation` (RESTRICT, mai
+CASCADE), esegue il blocco «meteo observation model» dell’allora unico
+`init/01-schema.sql`, riesegue le tre importazioni con `p_replay => true` e
+conferma soltanto se: ogni valore wide è riprodotto esattamente oppure la sua
+assenza è spiegata da un esito classificato come conflitto/non valido; staging
+e righe preesistenti dei cataloghi sono invariati; nessuna serie presenta più
+contesti; nessun valore viola i propri limiti; nessuna stazione rimane senza
+osservazioni. Senza `--commit` esegue sempre il rollback. Report nella cartella
+ignorata `data/reports/meteo-long-transition/`.
 
-Result (committed 2026-10-10T14:16Z):
+Risultato, confermato il 2026-10-10T14:16Z:
 
-| Network | Variable | Context | Observations | Stations | Period (UTC) |
+| Rete | Variabile | Contesto | Osservazioni | Stazioni | Periodo (UTC) |
 | --- | --- | --- | ---: | ---: | --- |
-| CNR/AQ | AIR_TEMP | INSTANT_UNKNOWN_LEVEL (INSTANT_4M since 2026-10-13) | 499,010 | 11 | 2026-06-01 – 2026-08-31 |
-| CNR/AQ | REL_HUMIDITY | INSTANT_UNKNOWN_LEVEL (idem) | 499,010 | 11 | 2026-06-01 – 2026-08-31 |
-| ITIS/ITIS | AIR_TEMP | UNSPECIFIED (INSTANT_UNKNOWN_LEVEL since the correction below) | 640,221 | 1 | 2013-12-31 – 2026-10-06 |
-| ITIS/ITIS | REL_HUMIDITY | UNSPECIFIED (idem) | 640,245 | 1 | 2013-12-31 – 2026-10-06 |
+| CNR/AQ | AIR_TEMP | INSTANT_UNKNOWN_LEVEL (INSTANT_4M dal 2026-10-13) | 499,010 | 11 | 2026-06-01 – 2026-08-31 |
+| CNR/AQ | REL_HUMIDITY | INSTANT_UNKNOWN_LEVEL (come sopra) | 499,010 | 11 | 2026-06-01 – 2026-08-31 |
+| ITIS/ITIS | AIR_TEMP | UNSPECIFIED (INSTANT_UNKNOWN_LEVEL dalla correzione descritta sotto) | 640,221 | 1 | 2013-12-31 – 2026-10-06 |
+| ITIS/ITIS | REL_HUMIDITY | UNSPECIFIED (come sopra) | 640,245 | 1 | 2013-12-31 – 2026-10-06 |
 | MH/SIR | AIR_TEMP | INSTANT_2M | 163,976 | 264 | 2026-08-01 – 2026-08-07 |
 | MH/SIR | REL_HUMIDITY | INSTANT_2M | 116,799 | 208 | 2026-08-01 – 2026-08-07 |
 | MH/SIR | ATM_PRESSURE | INSTANT_SURFACE | 17,341 | 30 | 2026-08-01 – 2026-08-07 |
@@ -469,276 +506,309 @@ Result (committed 2026-10-10T14:16Z):
 | MH/SIR | WIND_SPEED | INSTANT_10M | 81,310 | 146 | 2026-08-01 – 2026-08-07 |
 | MH/SIR | PRECIPITATION | SUM_900S_SURFACE | 266,473 | 397 | 2026-08-01 – 2026-08-07 |
 
-Total 3,005,695 measurements. Of the 2,559,265 wide temperature/humidity
-values (1,303,209 + 1,256,056), 2,559,261 are reproduced identically. The
-other 4 belong to SMART270 at 2026-07-01 13:35 and 19:21 UTC, where two source
-rows disagree (36.0/36.2 °C and 36.0/35.7 %; 28.2/28.3 °C and 50.1/49.8 %):
-the wide import had kept whichever row it processed first; the long import
-stores neither (8 conflicting measurements, rows left as they were). 141 SIR
-stations were added (stations with only pressure, wind or precipitation).
-Staging tables, loaded markers, existing sources/networks/stations and
-`uhai.comu_geom` are unchanged. ITIS: 7,807 rows rejected (7,741 with no
-temperature or humidity; the rest nonexistent/ambiguous DST times),
-9,705,258 non-empty values in suspended columns. SIR: 8,202 B13012 values
-suspended.
+Totale: 3,005,695 misure. Dei 2,559,265 valori di temperatura/umidità wide
+(1,303,209 + 1,256,056), 2,559,261 sono riprodotti in modo identico. Gli altri
+4 appartengono a SMART270 il 2026-07-01 alle 13:35 e 19:21 UTC, quando due
+righe sorgenti sono discordanti (36.0/36.2 °C e 36.0/35.7 %; 28.2/28.3 °C
+e 50.1/49.8 %): l’importazione wide aveva conservato la prima riga elaborata;
+l’importazione long non ne memorizza nessuna (8 misure in conflitto, righe
+lasciate invariate). Sono state aggiunte 141 stazioni SIR, con sole misure di
+pressione, vento o precipitazione. Tabelle di staging, marcatori loaded,
+sorgenti/reti/stazioni esistenti e `uhai.comu_geom` sono invariati. ITIS:
+7,807 righe rifiutate (7,741 senza temperatura o umidità; le altre con orari
+inesistenti/ambigui al cambio dell’ora legale), 9,705,258 valori non vuoti nelle
+colonne sospese. SIR: 8,202 valori B13012 sospesi.
 
-Recovery: the custom-format dump restores the whole pre-transition database
-(e.g. `pg_restore -d <new database>` for inspection); the schema-only file
-preserves the old function definitions.
+Ripristino: il dump in formato custom ripristina l’intero database precedente
+alla transizione, per esempio `pg_restore -d <new database>` per ispezionarlo;
+il file del solo schema conserva le vecchie definizioni delle funzioni.
 
-Remaining DDL differences between the live volume and a fresh init are
-historical names only: NOT NULL constraint names
-`meteo_station_external_id_not_null` and `airqino_loaded_not_null`, and the
-column order of `meteo_station` (from earlier renames).
+Le differenze DDL residue tra il volume attivo e una nuova inizializzazione
+riguardano soltanto nomi storici: i nomi dei vincoli NOT NULL
+`meteo_station_external_id_not_null` e `airqino_loaded_not_null`, e l’ordine
+delle colonne di `meteo_station`, dovuto a precedenti rinominazioni.
 
-## Corrections applied to the existing database (2026-10-10)
+## Correzioni applicate al database esistente (2026-10-10)
 
-Applied in one transaction after a backup
-(`data/backups/uhai-before-display-name-itis-context-20261010.dump`), with
-before/after fingerprints; no observation was deleted or reimported and no
-import or replay ran on real data:
+Applicate in un’unica transazione dopo un backup
+(`data/backups/uhai-before-display-name-itis-context-20261010.dump`), con impronte
+prima e dopo; nessuna osservazione è stata eliminata o reimportata e non sono
+state eseguite importazioni o replay sui dati reali:
 
-1. `uhai.meteo_variable.name` renamed to `display_name` (`ALTER TABLE ...
-   RENAME COLUMN`, plus its NOT NULL constraint name): contents, PKs and
-   relations unchanged.
-2. Import functions reinstalled from this init (`meteo_variable_definitions`,
-   `import_sir`, `import_itis`, `import_airqino2` dropped first because their
-   result columns changed); `ensure_meteo_catalog()` confirmed the stored
-   catalog.
-3. ITIS context: 1,280,466 observations (640,221 AIR_TEMP + 640,245
-   REL_HUMIDITY) of source ITIS / network ITIS moved from UNSPECIFIED to
-   INSTANT_UNKNOWN_LEVEL, resolved by codes. Values, timestamps,
-   `registered_at`, stations, staging data and `loaded` markers verified
-   identical; total observations unchanged (3,005,695); one context per series.
+1. `uhai.meteo_variable.name` rinominato in `display_name` (`ALTER TABLE ...
+   RENAME COLUMN`, oltre al nome del relativo vincolo NOT NULL): contenuti,
+   PK e relazioni invariati.
+2. Funzioni di importazione reinstallate da questa inizializzazione
+   (`meteo_variable_definitions`, `import_sir`, `import_itis`, `import_airqino2`
+   eliminate prima perché le colonne restituite erano cambiate);
+   `ensure_meteo_catalog()` ha confermato il catalogo memorizzato.
+3. Contesto ITIS: 1,280,466 osservazioni (640,221 AIR_TEMP + 640,245
+   REL_HUMIDITY) della sorgente ITIS / rete ITIS spostate da UNSPECIFIED a
+   INSTANT_UNKNOWN_LEVEL, individuati per codice. Valori, timestamp,
+   `registered_at`, stazioni, dati di staging e marcatori `loaded` verificati
+   identici; totale delle osservazioni invariato (3,005,695); un contesto per serie.
 
-## AirQino sensor height (2026-10-13)
+## Altezza dei sensori AirQino (2026-10-13)
 
-The maintainer stated that the AirQino sensors are installed about 4 m above
-ground. In one transaction on the development database: context `INSTANT_4M`
-(instant, `height_above_ground`, 4 m; also in `init/03-data.sql`) was added;
-the 998,020 CNR/AQ observations (499,010 AIR_TEMP + 499,010 REL_HUMIDITY, 11
-stations) were moved from INSTANT_UNKNOWN_LEVEL to INSTANT_4M, resolved by
-codes; `staging.import_airqino2` was reinstalled with the new context. Values,
-timestamps, `registered_at` and stations verified identical; total
-observations unchanged (13,059,015); one context per series. The height is
-approximate and applies to the whole network, not a per-station survey.
+Il responsabile ha dichiarato che i sensori AirQino sono installati a circa 4 m
+dal suolo. In un’unica transazione sul database di sviluppo: aggiunto il contesto
+`INSTANT_4M` (instant, `height_above_ground`, 4 m; anche in `init/03-data.sql`);
+spostate le 998,020 osservazioni CNR/AQ (499,010 AIR_TEMP + 499,010
+REL_HUMIDITY, 11 stazioni) da INSTANT_UNKNOWN_LEVEL a INSTANT_4M, individuati
+per codice; reinstallata `staging.import_airqino2` con il nuovo contesto.
+Valori, timestamp, `registered_at` e stazioni verificati identici; totale delle
+osservazioni invariato (13,059,015); un contesto per serie. L’altezza è
+approssimativa e si applica all’intera rete, non deriva da un rilievo per stazione.
 
-## Init split applied to the existing database (2026-10-11)
+## Suddivisione dei file di inizializzazione applicata al database esistente (2026-10-11)
 
-The single init file was split into `01-schema.sql`, `02-functions.sql` and
-`03-data.sql`. The fixed catalogs are now plain `INSERT INTO` statements, so
-`staging.ensure_meteo_catalog()`, `staging.meteo_variable_definitions()` and
-`staging.meteo_context_definitions()` were removed, and the imports no longer
-create providers, networks or catalog entries. On the existing volume, in one
-transaction: the stored providers, networks, variables and contexts were
-verified identical to `03-data.sql` (pkids differ in order only; references
-are resolved by code), the three functions were dropped and
-`02-functions.sql` was rerun. No data were modified (3,005,695 observations).
+L’unico file di inizializzazione è stato suddiviso in `01-schema.sql`,
+`02-functions.sql` e `03-data.sql`. I cataloghi fissi sono ora semplici istruzioni
+`INSERT INTO`, quindi `staging.ensure_meteo_catalog()`,
+`staging.meteo_variable_definitions()` e `staging.meteo_context_definitions()`
+sono state rimosse e le importazioni non creano più fornitori, reti o voci dei
+cataloghi. Sul volume esistente, in un’unica transazione: verificata l’identità
+di fornitori, reti, variabili e contesti memorizzati rispetto a `03-data.sql`
+(le pkid differiscono soltanto per ordine; i riferimenti vengono risolti per
+codice), eliminate le tre funzioni e rieseguito `02-functions.sql`. Nessun dato
+è stato modificato (3,005,695 osservazioni).
 
-## Regression tests
+## Test di regressione
 
-From the repository root with the development Docker database available:
+Dalla radice del repository, con il database Docker di sviluppo disponibile:
 
 ```bash
 UHAI_TEST_DB=1 .venv/bin/python -m unittest discover -s scripts/tests -v
 ```
 
 `test_import_sir_sql.py`, `test_import_itis_sql.py`,
-`test_import_airqino2_sql.py` and `test_import_skytel_sql.py` create and drop disposable databases from
-the `init/*.sql` files (synthetic data only).
+`test_import_airqino2_sql.py` e `test_import_skytel_sql.py` creano ed eliminano
+database temporanei dai file `init/*.sql`, utilizzando soltanto dati sintetici.
 
-## Satellite persistence — 28 October 2026
+<a id="satellite-persistence--28-october-2026"></a>
 
-The canonical initialization now defines six satellite tables in `uhai`:
+## Persistenza satellitare — 28 ottobre 2026
+
+L’inizializzazione canonica definisce ora sei tabelle satellitari in `uhai`:
 `satellite_platform`, `satellite_acquisition`, `satellite_grid`,
-`satellite_pixel`, `satellite_extraction`, and `sentinel2_observation`.
-Only the S2A/S2B/S2C platform catalog is seeded. No satellite files have
-been imported, and the direct Python importer is implemented (see below).
+`satellite_pixel`, `satellite_extraction` e `sentinel2_observation`.
+Viene popolato soltanto il catalogo delle piattaforme S2A/S2B/S2C. Non sono
+stati importati file satellitari ed è implementato l’importer Python diretto
+(vedere sotto).
 
-Acquisitions identify versioned source products; extractions identify
-delivered files by provider and SHA-256. Preserve original CSV/gzip and JSON
-outside PostgreSQL; retain the complete JSON in extraction metadata.
-Corrected products/deliveries create new records, never silently overwrite
-observations. The same delivery cannot be registered twice for one provider.
+Le acquisizioni identificano prodotti sorgenti versionati; le estrazioni
+identificano i file forniti mediante fornitore e SHA-256. Conservare CSV/gzip e
+JSON originali all’esterno di PostgreSQL; mantenere il JSON completo nei metadati
+dell’estrazione. Prodotti o consegne corretti creano nuovi record, senza mai
+sovrascrivere implicitamente le osservazioni. La stessa consegna non può essere
+registrata due volte per lo stesso fornitore.
 
-Grids describe full source tiles, not cropped extraction windows. Coordinates
-use zero-based source row/column. Reconstruct the full-grid origin from crop
-transform and source offsets, and leave unknown full dimensions NULL;
-do not mistake the crop `shape` for full-tile dimensions. Initially only
-north-up, unrotated projected grids in metres are supported. Grid fingerprints
-use the documented canonical spatial definition, excluding source dimensions.
-Pixel centres are constructed by a trigger and explicitly transformed into
-EPSG:32632; supplied geometry must agree within 1 mm. Referenced grid
-definitions are immutable. Pixel identity is `(grid, row, col)`.
+Le griglie descrivono i tile sorgenti completi, non le finestre ritagliate delle
+estrazioni. Le coordinate usano riga/colonna sorgenti con indice a partire da
+zero. Ricostruire l’origine della griglia completa dalla trasformazione del
+ritaglio e dagli offset sorgenti e lasciare NULL le dimensioni complete
+sconosciute; non confondere la `shape` del ritaglio con le dimensioni dell’intero
+tile. Inizialmente sono supportate soltanto griglie proiettate in metri, non
+ruotate e con nord verso l’alto. Le impronte delle griglie usano la definizione
+spaziale canonica documentata, escludendo le dimensioni sorgenti. I centri dei
+pixel vengono costruiti da un trigger e trasformati esplicitamente in
+EPSG:32632; la geometria fornita deve concordare entro 1 mm. Le definizioni
+delle griglie referenziate sono immutabili. L’identità del pixel è
+`(grid, row, col)`.
 
-Observations use one wide row per extraction/pixel. Composite foreign keys
-enforce matching grids. DN uses int4, calibrated reflectance/indices use real;
-non-finite values are rejected. Validity false requires NULL reflectance but
-preserves the original DN. Validity NULL denotes an absent band (including
-DN and reflectance); B03/B04/B08 validity is required. Missing is never zero.
-Calibration and QA policy remain versioned in the extraction metadata.
+Le osservazioni utilizzano una riga wide per estrazione/pixel. Chiavi esterne
+composte impongono la corrispondenza delle griglie. I DN usano int4, riflettanze
+calibrate e indici usano real; i valori non finiti vengono rifiutati. Validità
+false richiede riflettanza NULL ma conserva il DN originale. Validità NULL
+indica una banda assente, inclusi DN e riflettanza; la validità B03/B04/B08 è
+obbligatoria. Un valore mancante non è mai zero. Calibrazione e regole di qualità
+rimangono versionate nei metadati dell’estrazione.
 
-Import completion and scientific acceptance are independent. The future
-streaming importer must verify file hash, actual written counts, metadata,
-sensor and grid consistency before marking completion. Completion constraints
-check declared counters, not a full COUNT of observation rows. Partial loads
-are excluded by `sentinel2_observation_completed`; the `..._accepted` view also
-requires validation acceptance. These views do not choose among corrected
-versions, remove water/clouds or construct an ML dataset. Explicit version and
-feature-quality selection remains necessary. The provider-declared 10-to-20 m
-nearest sampling must be verified before accepting 20 m deliveries.
+Completamento dell’importazione e accettazione scientifica sono indipendenti.
+Il futuro importer in streaming deve verificare hash del file, conteggi
+realmente scritti, metadati, coerenza di sensore e griglia prima di marcare il
+completamento. I vincoli di completamento controllano i contatori dichiarati,
+non un COUNT completo delle righe di osservazione. I caricamenti parziali sono
+esclusi da `sentinel2_observation_completed`; la vista `..._accepted` richiede
+anche l’accettazione della validazione. Queste viste non scelgono tra versioni
+corrette, non rimuovono acqua/nubi e non costruiscono un dataset ML. Rimane
+necessaria una selezione esplicita delle versioni e della qualità delle variabili
+predittive. Il campionamento nearest da 10 a 20 m dichiarato dal fornitore deve
+essere verificato prima di accettare le consegne a 20 m.
 
-No station FK is stored on satellite observations. Join meteorological
-stations and readings using explicit spatial and temporal rules, preserving
-measurement contexts. LST and air temperature are distinct quantities.
-No ML experiment tables, Landsat observations, import automation or API
-changes are included in this schema-only increment.
+Non viene memorizzata una FK di stazione sulle osservazioni satellitari.
+Associare stazioni e letture meteorologiche mediante regole spaziali e temporali
+esplicite, preservando i contesti di misura. LST e temperatura dell’aria sono
+grandezze distinte. Questo incremento, relativo al solo schema, non include
+tabelle di esperimenti ML, osservazioni Landsat, automazione delle importazioni
+o modifiche alle API.
 
+## Importazione diretta Sentinel-2 — 28 ottobre 2026
 
-## Direct Sentinel-2 import — 28 October 2026
-
-`scripts/import_sentinel2.py` reads delivered CSV/gzip and adjacent JSON
-directly into normalized `uhai` tables. No persistent or temporary staging
-table is used. Python holds one bounded batch, a pixel-ID map and a compact duplicate bitmap
-(one bit per crop cell; under 1 MB for these 10 m windows).
-No real delivery was imported while developing this CLI.
+`scripts/import_sentinel2.py` legge CSV/gzip forniti e JSON adiacenti direttamente
+nelle tabelle normalizzate `uhai`. Non viene usata alcuna tabella di staging,
+né persistente né temporanea. Python mantiene un batch di dimensione limitata,
+una mappa degli ID dei pixel e una bitmap compatta per i duplicati (un bit per
+cella del ritaglio; meno di 1 MB per queste finestre a 10 m). Nessuna consegna
+reale è stata importata durante lo sviluppo di questa CLI.
 
 ```bash
 .venv/bin/python scripts/import_sentinel2.py --input /path/to/delivery --provider SIGEO --check-only
 .venv/bin/python scripts/import_sentinel2.py --input /path/to/delivery --provider SIGEO
 ```
 
-The first command performs full offline validation without accessing PostgreSQL;
-the second writes to the configured database. `--input` accepts a directory or
-a single CSV/CSV.gz. Directories discover `samples_*.json` (and period
-catalogs, see "Period catalog deliveries"); each JSON selects
-its declared file, preferring the actual delivered gzip over a plain sibling.
-When a plain CSV is selected but metadata hashes gzip, the matching gzip must
-exist and is read instead. Missing delivered bytes are an error, not a bypass
-of hash verification. `--metadata` overrides the sidecar path for one input.
-`--resolution 10 20` selects resolutions; `--batch-size` defaults to 100000.
-`--report` writes a new JSON report and never overwrites an existing file.
-`--env-file` defaults to repository `.env`; existing environment values win.
-Connection uses PGHOST/PGPORT/PGDATABASE/PGUSER/PGPASSWORD with existing UHAI
-development defaults (including UHAI_DB_PORT/UHAI_DB_PASSWORD fallbacks).
-Only psycopg from `scripts/requirements.txt` is needed for database imports;
-offline checking uses the Python standard library.
+Il primo comando esegue una validazione offline completa senza accedere a
+PostgreSQL; il secondo scrive nel database configurato. `--input` accetta una
+cartella o un singolo CSV/CSV.gz. Le cartelle individuano `samples_*.json` e i
+cataloghi di periodo (vedere «Consegne con cataloghi di periodo»); ogni JSON
+seleziona il file dichiarato, preferendo il gzip effettivamente fornito al CSV
+non compresso corrispondente. Quando viene selezionato un CSV non compresso ma
+i metadati riportano l’hash del gzip, il gzip corrispondente deve esistere e
+viene letto al suo posto. L’assenza dei byte consegnati è un errore, non consente
+di aggirare la verifica dell’hash. `--metadata` sostituisce il percorso dei
+metadati associati per un input. `--resolution 10 20` seleziona le risoluzioni;
+`--batch-size` ha valore predefinito 100000. `--report` scrive un nuovo report
+JSON e non sovrascrive mai un file esistente. `--env-file` usa per impostazione
+predefinita `.env` del repository; i valori di ambiente già presenti prevalgono.
+La connessione usa PGHOST/PGPORT/PGDATABASE/PGUSER/PGPASSWORD con le impostazioni
+di sviluppo UHAI esistenti, incluse UHAI_DB_PORT/UHAI_DB_PASSWORD come valori
+alternativi. Per importare nel database serve soltanto psycopg da
+`scripts/requirements.txt`; la verifica offline usa la libreria standard Python.
 
-`--source-collection` is the stable product namespace, defaulting to
-`PROVIDER/SENTINEL2_L2A`. Delivered item IDs are preserved as product IDs;
-they are not presented as independently verified complete SAFE identifiers.
-The CLI currently supports only the reviewed L2A contract, 10/20 m,
-EPSG:32632; arbitrary pixel ordering is supported. Duplicate detection is limited
-to crops of at most 200 million cells (25 MB bitmap). Unsupported conventions fail explicitly.
-Longitude/latitude are checked for finite geographic bounds but are not
-reprojected for comparison: authoritative pixel centres come from the grid.
+`--source-collection` è il namespace stabile del prodotto, con valore predefinito
+`PROVIDER/SENTINEL2_L2A`. Gli ID degli elementi forniti sono conservati come ID di
+prodotto; non vengono presentati come identificatori SAFE completi verificati
+indipendentemente. La CLI supporta attualmente soltanto il contratto L2A
+verificato, 10/20 m, EPSG:32632; supporta qualsiasi ordine dei pixel. Il rilevamento
+dei duplicati è limitato a ritagli di massimo 200 milioni di celle (bitmap da
+25 MB). Le convenzioni non supportate generano un errore esplicito. Longitudine
+e latitudine vengono verificate per valori finiti e limiti geografici, ma non
+riproiettate per confronto: i centri autorevoli dei pixel provengono dalla griglia.
 
-Source-grid width/height are now nullable. Crop transform, shape and source
-offsets in existing sidecars suffice: derive source origin by removing the
-offset. Fingerprint SHA-256 uses UTF-8 compact sorted-key JSON of srid,
-resolution_x/y, origin_x/y and rotation_x/y (origins serialized as floats;
-resolution and rotations as integers). Dimensions are excluded from identity.
-Never infer source dimensions from the crop. Known dimensions cannot change;
-unknown ones may be filled later only if they contain every persisted pixel.
-The importer validates every pixel against its declared crop; the database
-additionally checks full-grid bounds only when known.
+Larghezza e altezza della griglia sorgente ammettono ora NULL. Trasformazione,
+shape e offset sorgenti del ritaglio presenti nei metadati associati esistenti
+sono sufficienti: l’origine sorgente si ricava rimuovendo l’offset. L’impronta
+SHA-256 usa JSON UTF-8 compatto con chiavi ordinate di srid, resolution_x/y,
+origin_x/y e rotation_x/y (origini serializzate come float; risoluzioni e
+rotazioni come interi). Le dimensioni sono escluse dall’identità. Non dedurre
+mai le dimensioni sorgenti dal ritaglio. Le dimensioni note non possono
+cambiare; quelle sconosciute possono essere aggiunte successivamente soltanto
+se contengono ogni pixel persistito. L’importer verifica ogni pixel rispetto
+al ritaglio dichiarato; il database controlla inoltre i limiti della griglia
+completa soltanto quando sono noti.
 
-Each file runs in one transaction. Acquisition/grid/pixel creation, COPY and
-completion roll back together on malformed data, duplicate
-pixels, hash mismatch, count mismatch or database failure. Hashing and parsing
-share a single stream over delivered bytes; no pre-scan is required. Previously
-committed files survive a later file failure. Retrying skips identical complete
-deliveries only after verifying local content and matching metadata; incomplete
-existing deliveries or conflicting metadata fail explicitly. Imports serialize
-with an advisory transaction lock to avoid competing shared-pixel creation.
-There is no partial-file resume: retry the failed file. No failed extraction
-record survives rollback; failure details belong to CLI output/report.
+Ogni file viene elaborato in un’unica transazione. Creazione di acquisizione,
+griglia e pixel, COPY e completamento vengono annullati insieme in caso di dati
+malformati, pixel duplicati, hash o conteggi discordanti oppure errore del
+database. Hashing e parsing condividono un unico flusso sui byte forniti; non è
+necessaria una scansione preliminare. I file già confermati rimangono tali se
+un file successivo fallisce. Un nuovo tentativo salta le consegne identiche e
+complete soltanto dopo aver verificato contenuto locale e corrispondenza dei
+metadati; consegne esistenti incomplete o metadati in conflitto producono un
+errore esplicito. Le importazioni sono serializzate tramite un advisory lock
+di transazione, per evitare creazioni concorrenti dei pixel condivisi. Non è
+prevista la ripresa di un file parzialmente caricato: ritentare l’intero file
+fallito. Nessun record di estrazione fallita sopravvive al rollback; i dettagli
+dell’errore sono nell’output o nel report della CLI.
 
-Band DN, calibrated values, nulls, validity and quality flags are preserved;
-calibration/formulas and declared counters are checked. No cloud filtering,
-recalibration, nearest/mean resampling or meteorological alignment is performed.
-The importer never scientifically accepts a delivery: 10 m is `pending`,
-20 m is conservatively `flagged` until the declared 10-to-20 m nearest
-sampling is independently verified. Offline success does not verify it.
+DN delle bande, valori calibrati, null, validità e flag di qualità sono
+preservati; calibrazione/formule e contatori dichiarati vengono verificati.
+Non vengono eseguiti filtri sulle nubi, ricalibrazioni, ricampionamenti
+nearest/mean o allineamenti meteorologici. L’importer non accetta mai
+scientificamente una consegna: 10 m è `pending`, 20 m è prudenzialmente
+`flagged` finché il campionamento nearest da 10 a 20 m dichiarato non viene
+verificato indipendentemente. Il successo offline non lo verifica.
 
-Tests: `python -m unittest discover -s scripts/tests -p test_import_sentinel2.py -v`.
-Set `UHAI_TEST_DB=1` for rollback-only PostgreSQL integration tests using the
-configured connection. These consume sequence values but retain no fixtures.
+Test: `python -m unittest discover -s scripts/tests -p test_import_sentinel2.py -v`.
+Impostare `UHAI_TEST_DB=1` per i test di integrazione PostgreSQL con solo rollback
+che usano la connessione configurata. Consumano valori delle sequenze, ma non
+conservano fixture.
 
+<a id="direct-landsat-and-sentinel-3-imports--31-october-2026"></a>
 
-## Direct Landsat and Sentinel-3 imports — 31 October 2026
+## Importazioni dirette Landsat e Sentinel-3 — 31 ottobre 2026
 
-Two CLIs use `scripts/thermal_import.py` for bounded streaming, without staging:
+Due CLI utilizzano `scripts/thermal_import.py` per lo streaming con risorse
+limitate, senza staging:
 
 ```bash
 .venv/bin/python scripts/import_landsat.py --input /path/to/delivery --provider SIGEO --check-only
 .venv/bin/python scripts/import_sentinel3.py --input /path/to/delivery --provider SIGEO --check-only
 ```
 
-Remove `--check-only` to import. It otherwise never connects to PostgreSQL.
-Input is a CSV or directory of CSVs, paired with `<stem>_metadati.json`.
-Optional `--metadata` applies to one input; `--checksum-file` overrides
-`impronte_sha256.txt` next to the CSV. Missing provider checksums are reported,
-not invented: local SHA-256 is an integrity baseline, not proof of delivery.
-Integrity preflight reads bytes once; CSV parsing/COPY reads them once more
-and rehashes to detect changes. There is no second decode/process/promotion.
-`--batch-size` defaults to 50000. `--env-file`, PG* variables and UHAI defaults
-match the Sentinel-2 CLI. `--report` writes a new JSON file, never overwriting.
-Only standard Python and the existing psycopg dependency are required.
+Rimuovere `--check-only` per importare; con tale opzione non viene mai aperta una
+connessione PostgreSQL. L’input è un CSV o una cartella di CSV, associati a
+`<stem>_metadati.json`. L’opzione `--metadata` si applica a un solo input;
+`--checksum-file` sostituisce `impronte_sha256.txt` accanto al CSV. I checksum
+mancanti del fornitore vengono segnalati, non inventati: lo SHA-256 locale è un
+riferimento per l’integrità, non una prova della consegna. Il controllo
+preliminare di integrità legge i byte una volta; parsing del CSV e COPY li
+leggono una seconda volta e ricalcolano l’hash per rilevare modifiche. Non esiste
+una seconda decodifica/elaborazione/promozione. `--batch-size` ha valore
+predefinito 50000. `--env-file`, variabili PG* e impostazioni UHAI corrispondono
+alla CLI Sentinel-2. `--report` scrive un nuovo file JSON, senza sovrascrivere.
+Sono necessari soltanto Python standard e la dipendenza psycopg già presente.
 
-Shared acquisition/product/grid/pixel catalogs are reused. The extraction
-registry now permits one file to describe multiple acquisitions: identity is
-`(provider, file_sha256, acquisition, grid)` with NULLS NOT DISTINCT. Original
-full JSON is retained on each extraction. NULL grid means a geolocated swath;
-Sentinel-2/Landsat observations still require matching non-null grid FKs.
-The fixed platform catalog additionally seeds LANDSAT_8/9 and S3A/B.
+Vengono riutilizzati i cataloghi condivisi di acquisizioni, prodotti, griglie
+e pixel. Il registro delle estrazioni consente ora che un file descriva più
+acquisizioni: l’identità è `(provider, file_sha256, acquisition, grid)` con
+NULLS NOT DISTINCT. Il JSON originale completo è conservato in ogni estrazione.
+Una griglia NULL indica una scansione satellitare geolocalizzata; le osservazioni
+Sentinel-2/Landsat richiedono comunque FK di griglia corrispondenti e non nulle.
+Il catalogo fisso delle piattaforme include inoltre LANDSAT_8/9 e S3A/B.
 
-`uhai.landsat_observation` stores raw ST_B10/ST_QA, float8 Celsius LST and
-kelvin uncertainty, raw QA_PIXEL and generated decoded QA fields. Centres use
-the existing source-grid pixel catalog. Source 30 m delivery sampling and
-100 m thermal resolution are distinct and retained in metadata. ST_B10 zero
-or -9999 is missing; ST_QA -9999 is missing but zero uncertainty is valid.
-Kelvin/Celsius conversion, declared affine coordinates and every QA field
-are verified against the delivered JSON; values are not calibrated twice.
+`uhai.landsat_observation` memorizza ST_B10/ST_QA grezzi, LST Celsius float8 e
+incertezza in kelvin, QA_PIXEL grezzo e campi QA decodificati generati. I centri
+usano il catalogo esistente dei pixel della griglia sorgente. Il campionamento
+di consegna a 30 m e la risoluzione termica a 100 m sono distinti e conservati
+nei metadati. ST_B10 pari a zero o -9999 è mancante; ST_QA -9999 è mancante,
+mentre un’incertezza pari a zero è valida. Conversione kelvin/Celsius,
+coordinate affini dichiarate e ogni campo QA vengono verificati rispetto al
+JSON fornito; i valori non vengono calibrati due volte.
 
-`uhai.sentinel3_observation` stores acquisition-local row/col, native WGS84
-centre (EPSG:4326), row_reference_at, raw LST/uncertainty, float8 Celsius LST,
-kelvin uncertainty, confidence_in and generated boolean flags. No artificial
-regular grid, fixed footprint or unique-coordinate constraint is introduced.
-Repeated coordinates, cosmetic fill, duplicate flags, unfilled pixels,
-clouds and night observations are retained. DN -32768 maps to NULL calibrated
-values. Confidence 32 is both the declared missing code and unfilled bit;
-raw codes including 40 (land + unfilled) are preserved, not zero-filled.
-Row times refer to the producer sub-satellite reference, not exact pixel
-sensing time; they may extend beyond granule start/end and are not clamped.
+`uhai.sentinel3_observation` memorizza riga/colonna locali all’acquisizione,
+centro nativo WGS84 (EPSG:4326), row_reference_at, LST/incertezza grezze,
+LST Celsius float8, incertezza in kelvin, confidence_in e flag booleani generati.
+Non vengono introdotti una griglia regolare artificiale, un’impronta fissa o
+un vincolo di coordinate univoche. Coordinate ripetute, riempimenti cosmetic,
+flag duplicate, pixel unfilled, nubi e osservazioni notturne sono conservati.
+Il DN -32768 corrisponde a valori calibrati NULL. Confidence 32 è sia il codice
+dichiarato per i mancanti sia il bit unfilled; i codici grezzi, incluso 40
+(land + unfilled), sono conservati, senza sostituirli con zero. I tempi delle
+righe si riferiscono al riferimento sub-satellitare del produttore, non
+all’istante esatto di rilevamento del pixel; possono oltrepassare inizio/fine
+del granulo e non vengono limitati a tale intervallo.
 
-Every file, including all of its granules, is atomic. Counts and decoded
-quality bits must agree with metadata. Duplicate acquisition/row/col is an
-error; coincident swath centres are not. Compact per-acquisition bitmaps
-detect duplicates; the supported shape limit is 200 million cells each.
-Prior complete deliveries are skipped only after content/metadata validation;
-conflicts and late errors roll back every write in the file. A global thermal
-import advisory lock serializes these two CLIs; earlier committed files remain
-committed when a later input fails. No partial-file resume is implemented.
+Ogni file, inclusi tutti i suoi granuli, è atomico. Conteggi e bit di qualità
+decodificati devono concordare con i metadati. Una duplicazione di
+acquisizione/riga/colonna è un errore; centri coincidenti della scansione non
+lo sono. Bitmap compatte per acquisizione rilevano i duplicati; il limite di
+shape supportato è 200 milioni di celle ciascuna. Le precedenti consegne
+complete vengono saltate soltanto dopo la validazione di contenuto/metadati;
+conflitti ed errori tardivi annullano ogni scrittura nel file. Un advisory lock
+globale per l’importazione termica serializza le due CLI; i file già confermati
+rimangono tali se un input successivo fallisce. Non è implementata la ripresa
+di file parzialmente caricati.
 
-`landsat_observation_completed` / `sentinel3_observation_completed` expose only
-completed extractions. Corresponding `_accepted` views also require manual
-scientific acceptance. Importers leave validation pending; they do not filter
-clouds/copies or build a target/model. Product compatibility is checked by
-database triggers and matching-grid foreign keys. No Landsat or SLSTR real
-delivery was imported during development; rollback-only synthetic tests leave
-no fixtures (sequences can advance).
+`landsat_observation_completed` / `sentinel3_observation_completed` espongono
+soltanto estrazioni completate. Le corrispondenti viste `_accepted` richiedono
+anche l’accettazione scientifica manuale. Gli importer lasciano la validazione
+in stato pending; non filtrano nubi/copie e non costruiscono target o modelli.
+La compatibilità dei prodotti è verificata da trigger del database e chiavi
+esterne di griglia corrispondenti. Nessuna consegna reale Landsat o SLSTR è
+stata importata durante lo sviluppo; i test sintetici con solo rollback non
+lasciano fixture (le sequenze possono avanzare).
 
-Tests: `python -m unittest discover -s scripts/tests -p test_thermal_import.py -v`;
-set `UHAI_TEST_DB=1` for rollback-only database coverage. Run the existing
-`test_import_sentinel2.py` suite after changes to shared schema.
+Test: `python -m unittest discover -s scripts/tests -p test_thermal_import.py -v`;
+impostare `UHAI_TEST_DB=1` per i controlli sul database con solo rollback.
+Eseguire la suite esistente `test_import_sentinel2.py` dopo modifiche allo
+schema condiviso.
 
+## Consegne con cataloghi di periodo — 7 novembre 2026
 
-## Period catalog deliveries — 7 November 2026
-
-The October 2025 – October 2026 delivery describes each product with one
-period catalog JSON. The earlier per-file sidecar layout is still accepted;
-CSV columns are the same in both.
+La consegna ottobre 2025 – ottobre 2026 descrive ciascun prodotto mediante un
+catalogo JSON di periodo. Il precedente formato con metadati associati a ogni
+file rimane accettato; le colonne CSV sono identiche nei due formati.
 
 ```bash
 D="/path/to/BigData/Satellite"   # the delivery folder
@@ -749,52 +819,73 @@ D="/path/to/BigData/Satellite"   # the delivery folder
 
 Sentinel-2 (`import_sentinel2.py` 1.1.0):
 
-- Directories also discover `*_metadati.json` catalogs: one JSON describing
-  every file of the period. Catalogs from other products in the same tree
-  (Landsat, SLSTR) are skipped. Declared files are found by basename anywhere
-  below the catalog directory (the declared folder may be renamed, e.g.
-  `sentinel 2/`); duplicate basenames are an error. A single file needs
-  `--metadata <catalog>`.
-- Catalog-declared files that are absent locally are listed with status
-  `missing`, and the run fails unless `--allow-missing` is passed.
-- Catalogs declare no per-file SHA-256, byte count, request hash or
-  `observation_id`. The importer hashes the gzip in a preflight pass (a local
-  integrity baseline, noted in `validation_notes`), rehashes while streaming,
-  stores `request_sha256` as NULL and takes `observation_id` from the CSV
-  (constant within a file). It is filled on the acquisition if absent, and
-  verified if already stored.
-- Per-resolution `native_resolution_m`/`resampling` maps, `resampling_source =
-  native` and `nearest_tie = right-below` are required. Calibration is per
-  acquisition; SCL must be unscaled. Acquisitions listed as superseded fail.
-- Element84 item IDs (`S2C_32TQP_20260407_0_L2A`) are accepted: tile code from
-  the name, relative orbit NULL. Their calibration offset is 0 (the DN is
-  already harmonized), whereas Planetary Computer items declare -0.1. Calibrated
-  reflectances are comparable across providers; raw `*_dn` values are not.
-- The full catalog JSON is stored on each extraction, as for thermal files.
-  20 m stays `flagged`: the declared right-below nearest sampling has not been
-  independently verified.
+- Le cartelle individuano anche cataloghi `*_metadati.json`: un JSON descrive
+  tutti i file del periodo. I cataloghi di altri prodotti nello stesso albero
+  (Landsat, SLSTR) vengono saltati. I file dichiarati vengono cercati per nome
+  di base ovunque sotto la cartella del catalogo (la cartella dichiarata può
+  essere rinominata, per esempio `sentinel 2/`); nomi di base duplicati sono un
+  errore. Un singolo file richiede `--metadata <catalog>`.
+- I file dichiarati nel catalogo ma assenti localmente vengono elencati con
+  stato `missing`; l’esecuzione fallisce salvo uso di `--allow-missing`.
+- I cataloghi non dichiarano SHA-256 per file, numero di byte, hash della
+  richiesta o `observation_id`. L’importer calcola l’hash del gzip in un
+  passaggio preliminare (riferimento locale di integrità, annotato in
+  `validation_notes`), lo ricalcola durante lo streaming, memorizza
+  `request_sha256` come NULL e prende `observation_id` dal CSV (costante nel
+  file). Lo aggiunge all’acquisizione se assente e lo verifica se già presente.
+- Sono obbligatorie le mappe `native_resolution_m`/`resampling` per risoluzione,
+  `resampling_source = native` e `nearest_tie = right-below`. La calibrazione
+  è per acquisizione; SCL non deve essere scalata. Le acquisizioni elencate
+  come superseded generano un errore.
+- Sono accettati gli ID degli elementi Element84 (`S2C_32TQP_20260407_0_L2A`):
+  codice del tile ricavato dal nome, orbita relativa NULL. Il loro offset di
+  calibrazione è 0 (il DN è già armonizzato), mentre gli elementi Planetary
+  Computer dichiarano -0.1. Le riflettanze calibrate sono confrontabili tra
+  fornitori; i valori grezzi `*_dn` non lo sono.
+- Il JSON completo del catalogo è memorizzato su ogni estrazione, come per i
+  file termici. 20 m rimane `flagged`: il campionamento nearest con criterio
+  right-below dichiarato non è stato verificato indipendentemente.
 
-Landsat and SLSTR (`thermal_import.py` 1.1.0):
+Landsat e SLSTR (`thermal_import.py` 1.1.0):
 
-- `.csv.gz` inputs are read directly (the hash covers the gzip bytes). The
-  sidecar is `<stem>_metadati.json` for both `x.csv` and `x.csv.gz`. In a
-  directory, gzip wins over a plain sibling, and a delivery whose sidecar
-  declares the other product is skipped.
-- Landsat path 191 scenes arrive in EPSG:32633. Grids keep their native CRS
-  (`satellite_grid.srid` 32632 or 32633), and the pixel trigger transforms
-  centres to EPSG:32632. Other CRSs fail. Scene origins differ between
-  acquisitions, so most scenes get their own grid and pixel catalog.
-- SLSTR encodings may be keyed by `processing_baseline` (004/005). Baseline
-  004 declares no confidence nodata; raw codes are preserved either way.
-  `swath_shape` is per granule (1200–1203 rows). Platforms are compared case
-  insensitively (`Sentinel-3A`/`sentinel-3a`). SLSTR duplicate detection uses a
-  sparse per-granule set rather than bitmaps (>1,300 granules per file).
-- Acquisitions listed under `sources[].superseded_processing` fail.
+- Gli input `.csv.gz` vengono letti direttamente (l’hash copre i byte gzip).
+  Il file di metadati associato è `<stem>_metadati.json` sia per `x.csv` sia
+  per `x.csv.gz`. In una cartella, il gzip prevale sul corrispondente file non
+  compresso e una consegna i cui metadati dichiarano l’altro prodotto viene saltata.
+- Le scene Landsat path 191 arrivano in EPSG:32633. Le griglie conservano il
+  CRS nativo (`satellite_grid.srid` 32632 o 32633) e il trigger dei pixel
+  trasforma i centri in EPSG:32632. Gli altri CRS generano un errore. Le origini
+  delle scene differiscono tra acquisizioni, quindi la maggior parte delle
+  scene ha una propria griglia e un proprio catalogo di pixel.
+- Le codifiche SLSTR possono essere indicizzate per `processing_baseline`
+  (004/005). La baseline 004 non dichiara un nodata per confidence; i codici
+  grezzi sono conservati in entrambi i casi. `swath_shape` è per granulo
+  (1200–1203 righe). Le piattaforme vengono confrontate senza distinzione tra
+  maiuscole e minuscole (`Sentinel-3A`/`sentinel-3a`). Il rilevamento dei duplicati
+  SLSTR usa un insieme sparso per granulo anziché bitmap (>1,300 granuli per file).
+- Le acquisizioni elencate in `sources[].superseded_processing` generano un errore.
 
-Offline checks run against the delivery on 7 November 2026 (nothing was
-imported): SLSTR, the whole file (453,343 rows, 1,305 granules, every counter
-matching); Sentinel-2, discovery of all 448 catalog entries (437 present, 11
-declared files missing locally) plus full streaming of five representative
-files (Planetary 10/20 m, Element84 10/20 m, `20251210_S2B_parte2_20m`);
-Landsat, the whole file (41,046,240 rows, 96 scenes in EPSG:32632 and 32633,
-every counter matching).
+Verifiche offline eseguite sulla consegna il 7 novembre 2026, senza importazioni:
+SLSTR, intero file (453,343 righe, 1,305 granuli, tutti i contatori concordanti);
+Sentinel-2, individuazione di tutte le 448 voci del catalogo (437 presenti,
+11 file dichiarati assenti localmente) e lettura completa in streaming di cinque
+file rappresentativi (Planetary 10/20 m, Element84 10/20 m,
+`20251210_S2B_parte2_20m`); Landsat, intero file (41,046,240 righe, 96 scene in
+EPSG:32632 e 32633, tutti i contatori concordanti).
+
+## Riferimenti territoriali originali di QGIS
+
+La maschera rurale originale di Arezzo, i poligoni comunali/urbani QGIS e le
+statistiche altimetriche urbane sono memorizzati in `uhai.territorial_layer` /
+`territorial_feature`. L’intera maschera sorgente è conservata per documentarne
+la provenienza. La vista operativa `uhai.suhi_rural_reference` usa soltanto
+l’intersezione con il Comune di Arezzo. Consultare
+[QGIS_REFERENCE.md](QGIS_REFERENCE.md) per verifica delle sorgenti, comandi di
+importazione, gestione dei NoData e ambito scientifico limitato al comune.
+
+## Copertura termica osservata sul riferimento rurale
+
+Consultare [SUHI_THERMAL_COVERAGE.md](SUHI_THERMAL_COVERAGE.md) per la verifica
+in sola lettura di tutte le attuali acquisizioni Landsat/SLSTR, l’analisi di
+sensibilità a incertezza/copertura e la distinzione tra disponibilità delle
+osservazioni termiche rurali e target SUHI accettati.

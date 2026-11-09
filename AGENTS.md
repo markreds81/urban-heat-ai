@@ -71,8 +71,17 @@ anything, and keep it up to date when the project's rules change.
   work in the Roadmap section.
 - Do not invent scientific results, algorithms, accuracy figures or model
   performance.
-- UI text, code identifiers, comments and documentation are written in
-  **English**; conversation with the maintainer may be in Italian.
+- **Tutti i documenti del progetto devono essere prodotti e aggiornati in italiano**,
+  inclusi README, documentazione tecnica, report e nuovi contenuti documentali
+  in `AGENTS.md`. Questa regola sostituisce la precedente indicazione di
+  scrivere la documentazione in inglese.
+- Nella documentazione mantenere invariati dati, valori numerici, soglie,
+  unità di misura, formule, comandi, blocchi di codice, identificatori, percorsi,
+  nomi dei file, URL e riferimenti tecnici. Comandi e riferimenti tecnici
+  rimangono in inglese; non tradurre i nomi definiti da codice, database,
+  API o prodotti esterni.
+- UI text, code identifiers and code comments remain in **English**;
+  conversation with the maintainer is in Italian.
 - Prefer clarity over cleverness: this repository is also a teaching artefact
   for an academic internship.
 
@@ -599,7 +608,7 @@ every counter matching).
 ## Satellite data restart — 7 November 2026
 
 - The 1 November database pilot reports and the August sample satellite data
-  in the database (and its backup) were a test and have been deleted. The
+  in the database (and its backup) were a test and have been deleted.
   The restored pilot code was subsequently removed. Do not restore or reuse
   retired ML programs or their results from Git history.
 - `SIGEO` is the provider label of every satellite delivery (formerly recorded
@@ -637,3 +646,72 @@ and QGIS scientific originals. The maintainer confirmed delivery checksums and
 the Arezzo municipal boundary; these confirmations do not establish a rural
 reference. Do not duplicate observation tables or materialize large datasets.
 No replacement ML experiment is authorized by the deletion request.
+
+
+## Original rural reference imported — 8 November 2026
+
+The maintainer provided the original Arezzo QGIS project. The complete source
+mask is preserved as provenance, but the maintainer subsequently clarified that
+the operational rural reference is **only inside the municipality of Arezzo**.
+The original exterior was a preparation margin, not part of the study domain.
+Do not request additional exterior satellite coverage or use exterior rural cells.
+`uhai.territorial_layer` / `territorial_feature` preserve four versioned source
+layers in EPSG:3003. The mask source is
+`worldcover_rural_elevation_filtered_arezzo.tif`: 55,325 rural 10 m cells,
+with 27,667 centres inside and 27,658 outside the QGIS municipality.
+Zero/excluded and NoData states are distinct and fully preserved. Its 12,528,376
+pixel round trip matches exactly. See database/QGIS_REFERENCE.md for hashes,
+source criteria, intermediate raster defects and replay/verification commands.
+The 230–270 m elevation predicate is verified pixel-equivalent, not a recovered
+processing log. The accompanying WorldCover document states
+SUHII(x,t)=LST(x,t)-LST_rural(t); no time-dependent rural temperature or SUHI
+series was computed by this import. Use the ordinary view
+`uhai.suhi_rural_reference`, which intersects the original class-1 rural mask
+with the municipal boundary: currently 82 features and 2.7664946777 square km.
+It contains no positive-area portion outside the municipality. Original source
+cells/NoData remain unchanged; no duplicate observation table is created.
+The QGIS regional boundary and provider ISTAT 2026 boundary are not certified
+geometrically identical, but this does not authorize expanding the study area.
+Assess valid satellite coverage within the municipal rural reference. Earlier
+exterior-request GeoJSON files and instructions are obsolete and were removed.
+
+
+## Municipal rural thermal coverage audit — 8 November 2026
+
+Read-only audit results are in database/SUHI_THERMAL_COVERAGE.md and ignored
+data/reports/suhi-thermal-coverage-20261108-run02. All 96 Landsat scenes
+geometrically cover ~99.91% of the adopted municipal rural mask. With source QA,
+52 scenes cover >=80% of rural area and 49 cover >=80% of both rural and the
+QGIS urban polygon. Adding uncertainty <=3 K gives 42/30 scenes; <=2 K gives 6/3.
+These are sensitivity scenarios, NOT agreed final acceptance thresholds.
+The pointwise SUHII equation does not automatically require 80% of the urban
+polygon; that is an additional diagnostic. No rural temperature mean, SUHI
+target, replacement LST model or scientific acceptance mutation was produced.
+SLSTR gives QA-valid rural centres on 238 daytime / 221 nighttime UTC dates
+(<=3 K), but without footprints this does not establish areal coverage or
+pure-rural sensing. Do not equate these counts with validated SUHI dates.
+The audit is repeatable using scripts/audit_suhi_thermal_coverage.py and its
+independent verifier. Source flags and input availability still need an explicit
+operational rule before constructing SUHI or a complete model feature vector.
+
+
+## Direct SUHI model authorization and implementation — 8 November 2026
+
+The maintainer subsequently explicitly authorized creating and training SUHI
+with all available complete inputs. `suhi/` is a fresh direct-SUHI pipeline,
+not a restoration of the deleted LST experiment. The binding prohibition on
+reusing that experiment remains. Target is same-acquisition Landsat LST minus
+the area-weighted municipal rural mean; negative anomalies remain valid.
+Protocol and results: suhi/README.md and suhi/RESULTS.md. Core requires S2,
+preceding daytime SLSTR, paired urban weather and static covariates; missing
+inputs reject prediction. SIR is an explicit extended contract, never fallback.
+Layer 5 AREZZO_STATIC_COVARIATES_100M registers 38,479 derived cells with hashes;
+original four QGIS layers and raw observations are unchanged. Adopted uncertainty
+<=3 K, >=80% rural purity/reference coverage and 100 m resolution are provisional
+study decisions fixed before scores, not universally validated thresholds.
+380,536 complete cells/30 dates; core test MAE 2.044 °C, RMSE 2.673 °C on seven
+dates (April/June/July only). Strong positive SUHI is substantially underestimated.
+The SIR headline 1.569 °C uses a different cohort; matched core is 1.559 °C, so
+do not claim SIR improvement. Test results are now inspected: any further tuning
+requires acknowledging reuse or obtaining a new independent holdout. No LST or
+rural mean as predictor, no imputation, no continuous annual availability claim.

@@ -1027,4 +1027,31 @@ CREATE OR REPLACE VIEW uhai.sentinel3_observation_accepted AS SELECT o.* FROM uh
 
 
 
+-- BEGIN MUNICIPAL RURAL REFERENCE
+CREATE OR REPLACE VIEW uhai.suhi_rural_reference AS
+WITH versions AS (
+ SELECT l.*,count(*) OVER(PARTITION BY code) AS version_count
+ FROM uhai.territorial_layer l
+ WHERE code IN ('AREZZO_RURAL_MASK_QGIS','AREZZO_MUNICIPAL_BOUNDARY_QGIS')
+), rural AS (
+ SELECT f.* FROM uhai.territorial_feature f JOIN versions l ON l.pkid=f.fk_territorial_layer
+ WHERE l.code='AREZZO_RURAL_MASK_QGIS' AND l.version_count=1
+ AND f.class_value=1 AND NOT f.is_nodata
+), boundary AS (
+ SELECT l.pkid AS layer_id,public.ST_UnaryUnion(public.ST_Collect(f.geom)) AS geom
+ FROM uhai.territorial_feature f JOIN versions l ON l.pkid=f.fk_territorial_layer
+ WHERE l.code='AREZZO_MUNICIPAL_BOUNDARY_QGIS' AND l.version_count=1
+ GROUP BY l.pkid
+)
+SELECT r.pkid AS fk_territorial_feature,r.fk_territorial_layer,
+ b.layer_id AS boundary_layer_id,r.source_feature_id,
+ clipped.geom::public.geometry(MultiPolygon,3003) AS geom
+FROM rural r CROSS JOIN boundary b
+CROSS JOIN LATERAL (
+ SELECT public.ST_Multi(public.ST_CollectionExtract(public.ST_Intersection(r.geom,b.geom),3)) AS geom
+) clipped
+WHERE NOT public.ST_IsEmpty(clipped.geom);
+COMMENT ON VIEW uhai.suhi_rural_reference IS 'Operational rural reference: original QGIS rural mask intersected with Arezzo municipal boundary, EPSG:3003. User clarified municipal-only scope on 2026-11-08; exterior source cells are excluded from analysis, no exterior satellite request. Original layers remain unchanged. Exact polygon intersection, not whole-cell centre selection. Multiple source versions yield no selection until version policy is resolved explicitly. No temperature aggregation or SUHI calculation.';
+-- END MUNICIPAL RURAL REFERENCE
+
 COMMIT;

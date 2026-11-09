@@ -1,228 +1,257 @@
-> **Database transition (2026-10-07):** fresh PostgreSQL 18/PostGIS on native
-> ARM64, SIR data imported into `staging` (405 stations, 735,411 observations),
-> and the Celsius model in `uhai`, with provider/network catalogs, 11 AirQino stations and 7,730 observations. The meteo API still needs adaptation to
-> this model; the feature descriptions below describe the preceding application
-> version. See [database setup](database/README.md) before starting the API.
+> **Transizione del database (2026-10-07):** nuova installazione PostgreSQL 18/PostGIS
+> su ARM64 nativo, dati SIR importati in `staging` (405 stazioni, 735,411 osservazioni)
+> e modello in Celsius in `uhai`, con cataloghi di fornitori/reti, 11 stazioni
+> AirQino e 7,730 osservazioni. L’API meteorologica deve ancora essere adattata
+> a questo modello; le descrizioni delle funzionalità riportate sotto si riferiscono
+> alla versione precedente dell’applicazione. Consultare la
+> [configurazione del database](database/README.md) prima di avviare l’API.
 
 # Urban Heat AI (UHAI)
 
-**UHAI** (*Urban Heat AI*) is an experimental project about the identification
-and analysis of **Urban Heat Islands (UHI)** starting from geospatial,
-satellite, climate and environmental data.
+**UHAI** (*Urban Heat AI*) è un progetto sperimentale dedicato all’identificazione
+e all’analisi delle **isole di calore urbane (UHI)** a partire da dati geospaziali,
+satellitari, climatici e ambientali.
 
-The long-term goal is a map-centric **Web GIS platform** where geospatial layers
-and analysis tools can be combined, and where machine learning / AI models can
-later support the study of urban heat phenomena.
+L’obiettivo a lungo termine è una **piattaforma Web GIS** incentrata sulla mappa,
+in cui combinare layer geospaziali e strumenti di analisi e, successivamente,
+impiegare modelli di Machine Learning e intelligenza artificiale a supporto
+dello studio dei fenomeni termici urbani.
 
-The project is developed as part of a university internship for a Master's
-programme in AI Engineering. It is **experimental and academic**: it does not
-produce validated scientific results and is not an operational service.
+Il progetto è sviluppato nell’ambito di un tirocinio universitario per un
+Master in AI Engineering. Ha carattere **sperimentale e accademico**: non produce
+risultati scientifici validati e non costituisce un servizio operativo.
 
-## Data sources
+<a id="data-sources"></a>
 
-MeteoHub v0.1 JSON Lines exports can be imported locally, including the tested
-SIR Toscana export. Automatic download and Web GIS integration are not implemented.
+## Sorgenti dei dati
 
-Sentinel-2, Sentinel-3 and Landsat tabular deliveries now have direct importers
-and normalized database tables. Automatic satellite acquisition remains planned.
-The source roles are:
+Le esportazioni MeteoHub v0.1 JSON Lines possono essere importate localmente,
+inclusa l’esportazione SIR Toscana verificata. Il download automatico e
+l’integrazione nel Web GIS non sono implementati.
 
-- **Sentinel-2** (Copernicus) — multispectral optical imagery.
-- **Sentinel-3** (Copernicus) — SLSTR thermal observations.
-- **Landsat 8** (USGS/NASA) — thermal infrared bands.
-- **Climate and environmental data** from public bodies such as ARPA.
+Le consegne tabellari Sentinel-2, Sentinel-3 e Landsat dispongono ora di importer
+diretti e tabelle normalizzate nel database. L’acquisizione satellitare automatica
+rimane prevista per il futuro. Le sorgenti hanno i seguenti ruoli:
 
-## Technology stack
+- **Sentinel-2** (Copernicus) — immagini ottiche multispettrali.
+- **Sentinel-3** (Copernicus) — osservazioni termiche SLSTR.
+- **Landsat 8** (USGS/NASA) — bande dell’infrarosso termico.
+- **Dati climatici e ambientali** di enti pubblici come ARPA.
 
-| Area | Technology | Status |
+<a id="technology-stack"></a>
+
+## Tecnologie utilizzate
+
+| Ambito | Tecnologia | Stato |
 | --- | --- | --- |
-| Frontend | React + TypeScript + Vite | in use |
-| GIS frontend | OpenLayers | in use |
-| Backend | Python + FastAPI | read API implemented |
-| Database | PostgreSQL + PostGIS | local development service |
+| Frontend | React + TypeScript + Vite | in uso |
+| Frontend GIS | OpenLayers | in uso |
+| Backend | Python + FastAPI | API di lettura implementata |
+| Database | PostgreSQL + PostGIS | servizio locale di sviluppo |
 
-## Current status
+<a id="current-status"></a>
 
-Sprint 1 delivered a first working prototype of the Web GIS interface. A
-local PostGIS development service holds imported station observations
-(source → network → station → observation), exposed read-only by a
-Python/FastAPI backend. The frontend now consumes that backend: a
-**meteorological observations layer** lets a user pick a variable of the
-operational catalog (air temperature, relative humidity, station pressure,
-wind speed/direction, 15-minute precipitation) and a UTC reference instant, load a
-GeoJSON point layer onto the OpenLayers map, and inspect one station's
-observation on click. The sidebar is organized as two tabs, **Explore**
-(layer management) and **Details** (whatever is currently selected on the
-map), prepared to grow into a general Web GIS shell for future layer and
-detail types. Satellite ingestion and normalization into PostgreSQL/PostGIS are
-implemented. No trained model is currently retained. The modelling target is
-SUHI under the agreed equation and QGIS rural-reference mask; an LST estimator
-is not a substitute for that target.
+## Stato attuale
 
-### Sidebar organization: Explore and Details tabs
+Lo Sprint 1 ha prodotto un primo prototipo funzionante dell’interfaccia Web GIS.
+Un servizio PostGIS locale di sviluppo contiene le osservazioni importate delle
+stazioni (sorgente → rete → stazione → osservazione), esposte in sola lettura da
+un backend Python/FastAPI. Il frontend utilizza ora questo backend: un **layer
+delle osservazioni meteorologiche** consente di scegliere una variabile del
+catalogo operativo (temperatura dell’aria, umidità relativa, pressione di stazione,
+velocità/direzione del vento, precipitazione su 15 minuti) e un istante di
+riferimento UTC, caricare un layer di punti GeoJSON sulla mappa OpenLayers e
+ispezionare l’osservazione di una stazione con un clic. La barra laterale è
+organizzata nelle due schede **Explore** (gestione dei layer) e **Details**
+(elemento attualmente selezionato sulla mappa), predisposte per evolvere in
+un’interfaccia Web GIS generale con nuovi tipi di layer e dettagli.
+L’ingestione satellitare e la normalizzazione in PostgreSQL/PostGIS sono
+implementate. Un modello diretto della SUHI è stato addestrato usando il
+riferimento rurale comunale QGIS e ingressi completi satellitari, meteorologici
+urbani e statici. Consultare [metodo e riproduzione](suhi/README.md) e
+[valutazione e limiti](suhi/RESULTS.md). In assenza di ingressi obbligatori non
+viene prodotta alcuna previsione; l’inferenza del modello non è integrata nel Web GIS.
 
-- **Explore**: one section per layer (currently OpenStreetMap, municipal
-  boundaries and the meteorological observations layer), each with an independent visibility
-  toggle and, where there is anything to configure, an expand/collapse
-  toggle for its controls — collapsing the controls never hides the layer
-  on the map, and hiding the layer never collapses its controls.
-- **Details**: shows exactly one thing at a time for whatever is selected
-  on the map — a station, an Area Of Interest, or (if a single click hits
-  more than one of them) a compact chooser to disambiguate which one to
-  inspect, never guessing based on the order two separate map interactions
-  happened to fire in. A short prompt is shown when nothing is selected.
-  Selecting something on the map (or finishing an AOI drawing) switches to
-  this tab automatically.
-- Both tabs stay mounted at all times (only hidden via the standard HTML
-  `hidden` attribute, following the WAI-ARIA tabs pattern, with keyboard
-  arrow-key navigation between them): switching tabs, or expanding/
-  collapsing a layer's controls, never recreates the map, never reloads
-  data, and never loses an in-progress filter, the loaded layer or the AOI.
-- The Area Of Interest draw/cancel/delete actions, plus a "My location"
-  button that centers the map on the current position from the browser's
-  Geolocation API, live in a small toolbar overlaid on the map itself (top
-  right, clear of OpenLayers' own zoom and attribution controls), not in
-  the sidebar.
+<a id="sidebar-organization-explore-and-details-tabs"></a>
 
-### What Sprint 1 implements
+### Organizzazione della barra laterale e schede Explore e Details
 
-- React + TypeScript + Vite frontend, started locally with a single command.
-- Map-centric layout: header, full-height map, **sidebar on the right**
-  (Explore/Details tabs, see above).
-- OpenStreetMap background layer rendered with OpenLayers, initial view over
-  central Italy, managed in Explore's "Base map" section.
-- Area Of Interest (AOI) tool, in a small toolbar overlaid on the map: draw a
-  polygon, select it by clicking it on the map, delete it, draw a new one.
-  One AOI at a time.
-- AOI detail in the Details tab: geometry type, number of vertices,
-  **geodesic** area (m²/km², computed with `ol/sphere`, not as planar Web
-  Mercator area), bounding box and centre in EPSG:4326.
+- **Explore**: una sezione per layer (attualmente OpenStreetMap, confini comunali
+  e osservazioni meteorologiche), ciascuna con un comando indipendente di
+  visibilità e, quando vi sono impostazioni, un comando per espandere o
+  comprimere i controlli. Comprimere i controlli non nasconde mai il layer
+  sulla mappa e nascondere il layer non ne comprime mai i controlli.
+- **Details**: mostra un solo elemento alla volta, quello selezionato sulla
+  mappa: una stazione, un’area di interesse oppure, se un clic intercetta più
+  elementi, un selettore compatto per scegliere quale ispezionare. Non viene
+  dedotta la scelta dall’ordine in cui si attivano due interazioni cartografiche
+  distinte. Quando nulla è selezionato compare un breve invito alla selezione.
+  Selezionare un elemento sulla mappa o completare il disegno di un’AOI attiva
+  automaticamente questa scheda.
+- Entrambe le schede rimangono sempre montate, soltanto nascoste tramite
+  l’attributo HTML standard `hidden`, seguendo il modello di schede WAI-ARIA
+  con navigazione mediante frecce della tastiera. Cambiare scheda o espandere/
+  comprimere i controlli di un layer non ricrea la mappa, non ricarica i dati
+  e non perde filtri in preparazione, layer caricato o AOI.
+- Le azioni di disegno/annullamento/eliminazione dell’area di interesse e il
+  pulsante "My location", che centra la mappa sulla posizione attuale ottenuta
+  tramite la Geolocation API del browser, sono in una piccola barra degli
+  strumenti sovrapposta alla mappa, in alto a destra, senza interferire con
+  i controlli OpenLayers di zoom e attribuzione, anziché nella barra laterale.
 
-### What the meteorological observations layer implements
+<a id="what-sprint-1-implements"></a>
 
-- In Explore's "Meteorological observations" section (expandable/
-  collapsible independently of the layer's own visibility toggle): variable
-  selection from the operational catalog (air temperature by default),
-  with the selected variable's overall data extent (observation count and
-  first/last UTC instant), a UTC reference instant (initially suggested from
-  the latest observation of that variable, never overriding a manual
-  choice), a maximum age tolerance (presets **Exact**, **15 min**,
-  **30 min**, **1 h**, or **Custom** for a free-form value, with the same
-  validation regardless of how it was set; **15 min** by default), and an
-  explicit **Load/Refresh
-  layer** action.
-- A **"Changes not applied"** notice appears the moment the controls above
-  differ from what is actually loaded on the map, and disappears again once
-  a load applies them - it is never possible to mistake an in-progress
-  filter change for what is displayed.
-- The variable list (code, display name, unit) comes from the backend's operational
-  catalog (`uhai.meteo_variable`, via `/api/v1/meteo/variables`); the
-  frontend does not hardcode it. Every query - layer, availability,
-  calendar, instant counts, history - considers only observations of the
-  selected variable (the long model stores no row for a missing value).
-- Every observation carries its **measurement context** (temporal
-  processing and level, e.g. "Instantaneous, 2 m above ground" or
-  "Accumulated over 15 min ending at the observed time"). The legend lists
-  the contexts of the loaded stations and warns when they differ; the
-  station detail shows its own. An accumulation is never presented as an
-  instantaneous value, and an undocumented height is said to be undocumented.
-  Switching variable cancels a layer load still in flight and discards late
-  responses for the previous variable.
-- A dedicated OpenLayers `VectorLayer`, reprojecting the backend's
-  EPSG:4326 GeoJSON into the map view's EPSG:3857 explicitly on read.
-  Reloading replaces its features without recreating the map or any other
-  layer/interaction.
-- Click a station to see its detail in the **Details** tab: name and code
-  (unique within its network), source and network (readable name and code),
-  elevation in metres, EPSG:4326 coordinates, the displayed variable with
-  value, unit and measurement context, the observation instant, the instant the source system
-  registered it (when the source supplies it), and the age relative to the
-  requested instant. All times are UTC and labelled so; an absent value
-  (e.g. unknown elevation or registration time) reads "Not available",
-  never zero or an invented value. Closing it and
-  clicking the very same station again reopens it immediately. The detail
-  closes itself, or updates to the same station's new value, when the layer
-  is reloaded and that station is no longer (or still) present.
-- Values are shown exactly as the backend returns them, in the unit of
-  their variable (°C, %, hPa, m/s, °, mm) - with numeric formatting only
-  (`frontend/src/utils/unitDisplay.ts`). There is no unit conversion
-  anywhere in the frontend.
-- A simple linear colour scale (not a heatmap or interpolation) over the
-  currently loaded values, with a legend reporting variable, unit and the
-  loaded min/max. Circular quantities (wind direction) get no colour scale,
-  since a linear one would place 359° and 1° at opposite ends.
-- Distinct, explicit states for backend-unavailable, HTTP failures
-  (including invalid parameters), loading, and an empty result; a failed
-  reload keeps the previous layer visible and says so, rather than
-  discarding it or showing a partial result as complete.
-- OpenStreetMap and every AOI tool keep working exactly as before, including
-  with the backend stopped.
-- **Geographic scope**: "Entire network", "Area of interest" (only
-  selectable once an AOI is drawn) or "Around Arezzo", applied consistently
-  to the layer *and* to the data-availability calendar/summary below - never
-  to only one of them. The AOI option always uses its **bounding box**,
-  labelled as such (not an exact filter on the drawn polygon). Redrawing or
-  deleting the AOI while it is the active scope is never silent: it surfaces
-  as "Changes not applied" (and blocks reloading if there is no longer an
-  AOI to scope to) until the user explicitly reloads.
-- **Around Arezzo**: stations within **Radius (km)** (default 30, decimals
-  allowed, greater than 0 and at most 1000) of the conventional centre of
-  Arezzo - longitude 11.88068, latitude 43.46276, EPSG:4326 - border
-  included. The filter is computed by the backend with PostGIS
-  `ST_DWithin` on `geography` (geodesic distance on the WGS84 spheroid, not
-  a road distance; see `backend/README.md`, "Geographic scope"). An invalid
-  radius is reported next to the field and blocks every request using it.
-  Changing the radius or the mode only marks "Changes not applied": the
-  points, the summary ("Within 30 km of Arezzo") and a dashed outline of the
-  circle keep describing the last successful load until Load/Refresh. The
-  outline is drawn from the scope echoed by the backend, as a geodesic
-  circle reprojected explicitly to EPSG:3857; it is indicative (the
-  backend filter is authoritative), cannot be selected or edited, does not
-  intercept clicks, and never moves or zooms the map. Switching between the
-  three modes keeps both the drawn AOI and the typed radius.
-- **Data availability**: a navigable UTC calendar for the displayed month
-  (day cells) and, once a day is picked, its 24 UTC hours - both coloured by
-  *distinct station count* (never observation count alone), with the same
-  numbers also given as text/title/aria-label so nothing depends on colour
-  alone. Clicking an hour sets the reference instant to its start *without*
-  loading the layer. Below it, an instant summary distinguishes "exactly at
-  this instant" from "anywhere within the current tolerance, including
-  exact matches" - two different questions that are never merged into one
-  count. All of this reacts to the in-preparation selection (variable,
-  instant, tolerance, scope), independently of whatever is actually
-  loaded on the map. See `backend/README.md`, "Temporal availability", for
-  the exact semantics and the endpoints behind it.
-- **Observation history** (Details, for the inspected station): an explicit
-  UTC "From"/"To" range and a Load action over
-  `/stations/{pkid}/observations`, using the variable of the layer that
-  opened the detail (not Explore's in-preparation filters). Handles pagination without
-  truncating silently - it keeps fetching pages until complete or until a
-  client-side display cap is hit, in which case it says so and asks for a
-  narrower range rather than showing a partial series as complete. Plotted
-  as unconnected points (no line, no interpolation across gaps) in a small
-  hand-rolled SVG chart, plus the same data as a plain table (with the
-  source registration time, when available).
+### Funzionalità implementate nello Sprint 1
 
-### What is not implemented yet
+- Frontend React + TypeScript + Vite, avviabile localmente con un solo comando.
+- Interfaccia incentrata sulla mappa: intestazione, mappa a tutta altezza,
+  **barra laterale a destra** con schede Explore/Details, come descritto sopra.
+- Layer di sfondo OpenStreetMap rappresentato con OpenLayers, vista iniziale
+  sull’Italia centrale, gestito nella sezione "Base map" di Explore.
+- Strumento Area Of Interest (AOI), in una piccola barra sovrapposta alla mappa:
+  disegnare un poligono, selezionarlo con un clic, eliminarlo e disegnarne uno
+  nuovo. È presente una sola AOI alla volta.
+- Dettagli dell’AOI nella scheda Details: tipo di geometria, numero di vertici,
+  area **geodetica** (m²/km², calcolata con `ol/sphere`, non come area piana
+  Web Mercator), bounding box e centro in EPSG:4326.
 
-WMS/WMTS services, automatic data acquisition, LST/UHI computation in the
-Web GIS, validated AI models, AOI persistence, and any spatial or
-temporal interpolation/sampling (the calendar and station chart show
-exactly what was observed, never a filled-in or resampled series).
+<a id="what-the-meteorological-observations-layer-implements"></a>
 
-## Backend read API
+### Funzionalità del layer delle osservazioni meteorologiche
 
-A Python + FastAPI backend under [`backend/`](backend/README.md) exposes
-read-only endpoints over the operational meteorological tables
-(source → network → station → observation) already imported into PostGIS, including the GeoJSON point layer
-(`/api/v1/meteo/layers/observations`) the frontend's meteorological
-observations layer consumes. See [`backend/README.md`](backend/README.md)
-for setup, configuration, the full endpoint list, the GeoJSON contract, the
-per-variable selection rules, and example calls against real data.
-It is a plain observed-data read API: no LST/UHI computation, no AI/model
-code, no write endpoints.
+- Nella sezione "Meteorological observations" di Explore, espandibile e
+  comprimibile indipendentemente dalla visibilità del layer: selezione della
+  variabile dal catalogo operativo (temperatura dell’aria come predefinita),
+  con disponibilità complessiva della variabile scelta (conteggio delle
+  osservazioni e primo/ultimo istante UTC), istante di riferimento UTC
+  (inizialmente suggerito dall’osservazione più recente della variabile, senza
+  mai sovrascrivere una scelta manuale), tolleranza massima di anzianità
+  (valori predefiniti **Exact**, **15 min**, **30 min**, **1 h**, oppure
+  **Custom** per un valore libero, con la stessa validazione indipendentemente
+  dalla modalità di impostazione; valore predefinito **15 min**) e un’azione
+  esplicita **Load/Refresh layer**.
+- L’avviso **"Changes not applied"** compare non appena i controlli precedenti
+  differiscono da quanto effettivamente caricato sulla mappa e scompare quando
+  un caricamento applica le modifiche: un filtro in preparazione non può essere
+  confuso con ciò che è visualizzato.
+- L’elenco delle variabili (codice, etichetta leggibile, unità) proviene dal
+  catalogo operativo del backend (`uhai.meteo_variable`, tramite
+  `/api/v1/meteo/variables`); non è codificato direttamente nel frontend.
+  Ogni query — layer, disponibilità, calendario, conteggi per istante,
+  cronologia — considera soltanto le osservazioni della variabile selezionata
+  (il modello long non memorizza righe per valori mancanti).
+- Ogni osservazione include il proprio **contesto di misura**, elaborazione
+  temporale e livello, per esempio "Instantaneous, 2 m above ground" o
+  "Accumulated over 15 min ending at the observed time". La legenda elenca
+  i contesti delle stazioni caricate e segnala quando differiscono; il dettaglio
+  della stazione mostra il proprio. Un accumulo non viene mai presentato come
+  valore istantaneo e un’altezza non documentata viene dichiarata tale.
+  Cambiare variabile annulla un caricamento del layer ancora in corso e scarta
+  risposte tardive relative alla variabile precedente.
+- Un `VectorLayer` OpenLayers dedicato riproietta esplicitamente in lettura
+  il GeoJSON EPSG:4326 del backend in EPSG:3857 della vista cartografica.
+  Il ricaricamento sostituisce gli elementi senza ricreare la mappa o altri
+  layer/interazioni.
+- Un clic su una stazione ne mostra i dettagli in **Details**: nome e codice
+  (univoco nella rete), sorgente e rete (nome leggibile e codice), quota in
+  metri, coordinate EPSG:4326, variabile visualizzata con valore, unità e
+  contesto di misura, istante dell’osservazione, istante di registrazione nel
+  sistema sorgente (quando fornito) e anzianità rispetto all’istante richiesto.
+  Tutti gli orari sono UTC ed etichettati come tali; un valore assente, per
+  esempio quota o istante di registrazione sconosciuti, appare come
+  "Not available", mai come zero o un valore inventato. Chiudere il dettaglio
+  e fare nuovamente clic sulla stessa stazione lo riapre immediatamente.
+  Il dettaglio si chiude o si aggiorna al nuovo valore della stessa stazione
+  quando il layer viene ricaricato e la stazione non è più presente o lo è ancora.
+- I valori sono mostrati esattamente come restituiti dal backend, nell’unità
+  della variabile (°C, %, hPa, m/s, °, mm), con sola formattazione numerica
+  (`frontend/src/utils/unitDisplay.ts`). Il frontend non esegue conversioni
+  di unità in alcun punto.
+- Una semplice scala cromatica lineare, non una heatmap o un’interpolazione,
+  sui valori attualmente caricati, con legenda di variabile, unità e minimo/
+  massimo caricati. Le grandezze circolari, come la direzione del vento, non
+  ricevono una scala cromatica: una scala lineare collocherebbe 359° e 1°
+  agli estremi opposti.
+- Stati distinti ed espliciti per backend non disponibile, errori HTTP
+  (inclusi parametri non validi), caricamento e risultato vuoto; un ricaricamento
+  fallito mantiene visibile il layer precedente e lo segnala, anziché eliminarlo
+  o presentare un risultato parziale come completo.
+- OpenStreetMap e tutti gli strumenti AOI continuano a funzionare come prima,
+  anche con il backend arrestato.
+- **Ambito geografico**: "Entire network", "Area of interest", selezionabile
+  soltanto dopo aver disegnato un’AOI, oppure "Around Arezzo", applicati
+  coerentemente sia al layer sia al calendario/riepilogo di disponibilità
+  descritto sotto, mai a uno soltanto. L’opzione AOI utilizza sempre la
+  **bounding box**, indicata come tale, non un filtro esatto sul poligono
+  disegnato. Ridisegnare o eliminare l’AOI mentre è l’ambito attivo viene sempre
+  segnalato con "Changes not applied" e impedisce il ricaricamento se non
+  esiste più un’AOI da usare come ambito, finché l’utente non ricarica esplicitamente.
+- **Around Arezzo**: stazioni entro **Radius (km)** (valore predefinito 30,
+  decimali ammessi, maggiore di 0 e massimo 1000) dal centro convenzionale di
+  Arezzo — longitudine 11.88068, latitudine 43.46276, EPSG:4326 — incluso il
+  bordo. Il backend calcola il filtro con PostGIS `ST_DWithin` su `geography`
+  (distanza geodetica sull’ellissoide WGS84, non stradale; vedere
+  `backend/README.md`, "Geographic scope"). Un raggio non valido viene
+  segnalato accanto al campo e blocca ogni richiesta che lo utilizza.
+  Cambiare raggio o modalità imposta soltanto "Changes not applied": punti,
+  riepilogo ("Within 30 km of Arezzo") e contorno tratteggiato del cerchio
+  continuano a descrivere l’ultimo caricamento riuscito fino a Load/Refresh.
+  Il contorno è disegnato dall’ambito restituito dal backend, come cerchio
+  geodetico riproiettato esplicitamente in EPSG:3857; è indicativo (il filtro
+  del backend è autorevole), non selezionabile né modificabile, non intercetta
+  clic e non sposta né ingrandisce mai la mappa. Il passaggio tra le tre
+  modalità conserva sia l’AOI disegnata sia il raggio inserito.
+- **Data availability**: calendario UTC navigabile per il mese visualizzato,
+  con celle giornaliere e, dopo la scelta di un giorno, le sue 24 ore UTC.
+  Entrambi sono colorati in base al *numero di stazioni distinte*, mai al solo
+  numero di osservazioni, con gli stessi conteggi anche come testo/title/
+  aria-label, affinché nulla dipenda soltanto dal colore. Un clic su un’ora
+  imposta l’istante di riferimento al suo inizio *senza* caricare il layer.
+  Il riepilogo sottostante distingue «esattamente in questo istante» da
+  «in qualsiasi momento entro la tolleranza attuale, incluse le corrispondenze
+  esatte»: domande diverse che non vengono mai fuse in un conteggio unico.
+  Tutto risponde alla selezione in preparazione (variabile, istante,
+  tolleranza, ambito), indipendentemente da ciò che è effettivamente caricato
+  sulla mappa. Per semantica esatta ed endpoint consultare
+  `backend/README.md`, "Temporal availability".
+- **Cronologia delle osservazioni** (Details, per la stazione ispezionata):
+  intervallo UTC esplicito "From"/"To" e azione Load su
+  `/stations/{pkid}/observations`, usando la variabile del layer che ha aperto
+  il dettaglio, non i filtri in preparazione di Explore. La paginazione viene
+  gestita senza troncamenti impliciti: continua a recuperare pagine fino al
+  completamento o al limite di visualizzazione lato client; in quest’ultimo
+  caso lo segnala e richiede un intervallo più ristretto, senza mostrare una
+  serie parziale come completa. I dati sono rappresentati come punti non
+  collegati, senza linee né interpolazioni delle lacune, in un piccolo grafico
+  SVG realizzato direttamente, e in una semplice tabella con gli stessi dati,
+  incluso l’istante di registrazione nella sorgente quando disponibile.
 
-## Repository structure
+<a id="what-is-not-implemented-yet"></a>
+
+### Funzionalità non ancora implementate
+
+Servizi WMS/WMTS, acquisizione automatica dei dati, calcolo LST/UHI nel Web GIS,
+modelli AI validati, persistenza dell’AOI e qualsiasi interpolazione o
+campionamento spaziale o temporale (calendario e grafico delle stazioni mostrano
+esattamente quanto osservato, mai una serie completata o ricampionata).
+
+<a id="backend-read-api"></a>
+
+## API di lettura del backend
+
+Un backend Python + FastAPI in [`backend/`](backend/README.md) espone endpoint
+in sola lettura sulle tabelle meteorologiche operative (sorgente → rete →
+stazione → osservazione) già importate in PostGIS, incluso il layer di punti
+GeoJSON (`/api/v1/meteo/layers/observations`) utilizzato dal layer meteorologico
+del frontend. Consultare [`backend/README.md`](backend/README.md) per
+installazione, configurazione, elenco completo degli endpoint, contratto GeoJSON,
+regole di selezione per variabile ed esempi di chiamata sui dati reali.
+È una semplice API di lettura dei dati osservati: nessun calcolo LST/UHI,
+nessun codice AI/modelli, nessun endpoint di scrittura.
+
+<a id="repository-structure"></a>
+
+## Struttura del repository
 
 ```text
 urban-heat-ai/
@@ -248,40 +277,50 @@ urban-heat-ai/
 └── .gitignore
 ```
 
-## Requirements
+<a id="requirements"></a>
 
-- **Node.js >= 20.19** (developed with Node 22) and **npm 10+**.
-- A modern browser.
-- Internet access: OpenStreetMap tiles are loaded from the public tile servers.
+## Requisiti
 
-## Development database
+- **Node.js >= 20.19** (sviluppato con Node 22) e **npm 10+**.
+- Un browser moderno.
+- Accesso a Internet: i tile OpenStreetMap sono caricati dai server pubblici.
 
-Run `docker compose up -d --wait` from the repository root to initialize the
-`uhai` database with PostGIS and a persistent data volume. Docker is required.
-See [database/README.md](database/README.md) for credentials and lifecycle details.
-The `uhai` schema contains `meteo_source`, `meteo_network`, `meteo_station`,
-the `meteo_variable` and `meteo_context` catalogs and the long
-`meteo_observation` table (one row per station, variable and instant), with
-explicit sequences and spatial/time-series indexes; raw imported data live
-separately in `staging` and are never read by the API. See
-[database/README.md](database/README.md) for the model, the import functions
-and the verified source mappings.
+<a id="development-database"></a>
 
-## Import MeteoHub observations
+## Database di sviluppo
 
-The [Python importer](scripts/README.md) loads MeteoHub v0.1 JSON Lines into
-the staging tables (`staging.sir_*`), with streaming reads, atomic
-transactions per file and duplicate detection. Original values, full levels
-and time ranges are preserved. A small verified WMO Table B catalog supplies
-variable names and normalized unit associations, without converting stored
-values. See the [importer documentation](scripts/README.md).
+Eseguire `docker compose up -d --wait` dalla radice del repository per
+inizializzare il database `uhai` con PostGIS e un volume dati persistente.
+È necessario Docker. Consultare [database/README.md](database/README.md) per
+credenziali e dettagli del ciclo di vita. Lo schema `uhai` contiene
+`meteo_source`, `meteo_network`, `meteo_station`, i cataloghi `meteo_variable`
+e `meteo_context` e la tabella long `meteo_observation` (una riga per stazione,
+variabile e istante), con sequenze esplicite e indici spaziali/per serie temporali;
+i dati grezzi importati risiedono separatamente in `staging` e non sono mai letti
+dall’API. Consultare [database/README.md](database/README.md) per modello,
+funzioni di importazione e corrispondenze verificate delle sorgenti.
 
-The importer does not touch the operational `uhai` tables read by the API.
-New staging rows are promoted separately, with unit conversion and the
-verified variable/context mappings, by `SELECT * FROM staging.import_sir();`
-(see [database/README.md](database/README.md)).
+<a id="import-meteohub-observations"></a>
 
-## Install and run the frontend
+## Importazione delle osservazioni MeteoHub
+
+L’[importer Python](scripts/README.md) carica MeteoHub v0.1 JSON Lines nelle
+tabelle di staging (`staging.sir_*`), con letture in streaming, transazioni
+atomiche per file e rilevamento dei duplicati. Valori originali, livelli completi
+e intervalli temporali sono conservati. Un piccolo catalogo WMO Table B
+verificato fornisce nomi delle variabili e associazioni normalizzate delle unità,
+senza convertire i valori memorizzati. Consultare la
+[documentazione dell’importer](scripts/README.md).
+
+L’importer non modifica le tabelle operative `uhai` lette dall’API. Le nuove
+righe di staging vengono trasferite separatamente, con conversione delle unità
+e corrispondenze verificate tra variabili e contesti, mediante
+`SELECT * FROM staging.import_sir();` (vedere
+[database/README.md](database/README.md)).
+
+<a id="install-and-run-the-frontend"></a>
+
+## Installazione e avvio del frontend
 
 ```bash
 cd frontend
@@ -290,10 +329,10 @@ cp .env.example .env.local   # only needed if the backend is not at the default 
 npm run dev
 ```
 
-The development server prints the local URL (by default
-<http://localhost:5173>).
+Il server di sviluppo stampa l’URL locale, per impostazione predefinita
+<http://localhost:5173>.
 
-Other available commands:
+Altri comandi disponibili:
 
 ```bash
 npm run typecheck   # TypeScript checking (tsc -b)
@@ -303,10 +342,12 @@ npm run build       # type check + Vite production build into frontend/dist
 npm run preview     # serve the production build locally
 ```
 
-### Running the frontend against the backend
+<a id="running-the-frontend-against-the-backend"></a>
 
-The meteorological observations layer needs the backend running (see
-[`backend/README.md`](backend/README.md)):
+### Esecuzione del frontend collegato al backend
+
+Il layer delle osservazioni meteorologiche richiede che il backend sia in
+esecuzione (vedere [`backend/README.md`](backend/README.md)):
 
 ```bash
 docker compose up -d --wait                                    # PostGIS
@@ -314,215 +355,265 @@ docker compose up -d --wait                                    # PostGIS
 cd frontend && npm run dev                                      # frontend, in another terminal
 ```
 
-The frontend reads the backend's base URL from `VITE_UHAI_API_BASE_URL`
-(see `frontend/.env.example`), defaulting to `http://127.0.0.1:8000` — the
-same default port `backend/README.md` uses — so no configuration is needed
-when both run locally with their documented defaults. Every other part of
-the app (OpenStreetMap, AOI tools) keeps working even with the backend
-stopped; only the meteo panel reports it as unavailable.
+Il frontend legge l’URL di base del backend da `VITE_UHAI_API_BASE_URL`
+(vedere `frontend/.env.example`), con valore predefinito
+`http://127.0.0.1:8000`, la stessa porta predefinita di `backend/README.md`.
+Non occorre quindi alcuna configurazione se entrambi vengono eseguiti localmente
+con i valori predefiniti documentati. Ogni altra parte dell’applicazione,
+OpenStreetMap e strumenti AOI, continua a funzionare anche con il backend
+arrestato; soltanto il pannello meteorologico ne segnala l’indisponibilità.
 
-## Using the prototype
+<a id="using-the-prototype"></a>
 
-1. Open the application: the OpenStreetMap map is centred on central Italy,
-   the sidebar opens on the **Explore** tab. Click **My location** in the
-   map toolbar at any time to recentre the map on your current position, if
-   the browser grants permission.
-2. In the map's own toolbar (top right), click **Draw AOI**.
-3. Click on the map to add the polygon vertices, double-click to close it.
-   Clicking a meteo station marker while drawing does nothing - it never
-   interrupts the drawing or changes what is inspected.
-4. The new AOI is selected automatically and the sidebar switches to
-   **Details**, showing its geometry type, vertex count, geodesic area,
-   centre and bounding box. Click **Close** there, or click the AOI again on
-   the map to reopen it (also from Explore, without losing the AOI). Click
-   **Delete AOI** in the map toolbar to remove it, then draw a new one if
-   needed.
-5. Back in **Explore**, in "Meteorological observations": pick a variable
-   (air temperature in °C by default, or relative humidity in %), and
-   choose a **geographic scope** ("Entire network", "Area of interest" -
-   only selectable once you have drawn one; it uses the AOI's bounding box,
-   not an exact filter on the polygon - or "Around Arezzo", with a radius in
-   kilometres, 30 by default).
-6. Use **Data availability** to pick a good instant: browse the calendar
-   (day cells show distinct station count for that day), click a day to see
-   its 24 UTC hours, and click an hour to set the reference instant to its
-   start - this never loads the layer by itself. The summary below it shows
-   how many stations have an observation *exactly* at that instant versus
-   *anywhere within* the current tolerance (a preset, or "Custom" for a
-   specific number of seconds) - two different counts, kept distinct.
-7. Click **Load layer** to actually load it. Changing any of the above
-   afterwards (including the scope, or redrawing/deleting the AOI while it
-   is the active scope) shows a **"Changes not applied"** notice next to the
-   button until the next load succeeds; the legend and summary below keep
-   describing what is actually on the map throughout.
-8. Click a point on the map to see that station's observation in
-   **Details**: station name and code, source and network, elevation,
-   coordinates, value and unit, observation and source-registration times
-   (UTC), and age relative to the requested instant. If the click
-   also hits the AOI, a compact chooser lets you pick which one to inspect.
-   Below it, set a UTC **From**/**To** range and click **Load series** to
-   see that station's own observation history as a small scatter chart
-   (unconnected points - see "What the meteorological observations layer
-   implements" above) plus a plain table.
-9. Change the selection and click **Refresh layer** to reload; if it fails,
-   the map keeps showing the previous load and the panel says so explicitly,
-   while still offering to retry.
+## Utilizzo del prototipo
 
-## Roadmap
+1. Aprire l’applicazione: la mappa OpenStreetMap è centrata sull’Italia centrale
+   e la barra laterale si apre su **Explore**. Fare clic su **My location**
+   nella barra degli strumenti della mappa per ricentrarla sulla propria
+   posizione attuale, se il browser concede l’autorizzazione.
+2. Nella barra degli strumenti della mappa, in alto a destra, fare clic su
+   **Draw AOI**.
+3. Fare clic sulla mappa per aggiungere i vertici del poligono, doppio clic
+   per chiuderlo. Un clic su un marcatore meteorologico durante il disegno
+   non produce effetti: non interrompe il disegno né cambia l’elemento ispezionato.
+4. La nuova AOI viene selezionata automaticamente e la barra laterale passa
+   a **Details**, mostrando tipo di geometria, numero di vertici, area geodetica,
+   centro e bounding box. Fare clic su **Close** oppure nuovamente sull’AOI
+   sulla mappa per riaprirne il dettaglio, anche da Explore, senza perdere
+   l’AOI. Usare **Delete AOI** nella barra della mappa per eliminarla, quindi
+   disegnarne una nuova se necessario.
+5. Tornare in **Explore**, nella sezione "Meteorological observations": scegliere
+   una variabile (temperatura dell’aria in °C come predefinita o umidità relativa
+   in %) e un **ambito geografico**: "Entire network", "Area of interest"
+   (selezionabile soltanto dopo averne disegnata una; usa la bounding box
+   dell’AOI, non un filtro esatto sul poligono) oppure "Around Arezzo", con
+   raggio in chilometri, predefinito 30.
+6. Usare **Data availability** per scegliere un istante opportuno: scorrere il
+   calendario (le celle mostrano il numero di stazioni distinte per giorno),
+   fare clic su un giorno per visualizzarne le 24 ore UTC e su un’ora per
+   impostare l’istante al suo inizio, senza caricare automaticamente il layer.
+   Il riepilogo mostra quante stazioni hanno un’osservazione *esattamente* in
+   quell’istante rispetto a *qualsiasi momento entro* la tolleranza attuale
+   (predefinita o "Custom" per un numero specifico di secondi): due conteggi
+   diversi, mantenuti distinti.
+7. Fare clic su **Load layer** per caricare effettivamente il layer. Modifiche
+   successive, incluso l’ambito o il ridisegno/eliminazione dell’AOI quando
+   usata come ambito, mostrano **"Changes not applied"** accanto al pulsante
+   fino al successivo caricamento riuscito; legenda e riepilogo continuano
+   sempre a descrivere ciò che è realmente sulla mappa.
+8. Fare clic su un punto sulla mappa per vedere l’osservazione della stazione
+   in **Details**: nome e codice della stazione, sorgente e rete, quota,
+   coordinate, valore e unità, istanti di osservazione e registrazione nella
+   sorgente (UTC) e anzianità rispetto all’istante richiesto. Se il clic
+   intercetta anche l’AOI, un selettore compatto permette di scegliere cosa
+   ispezionare. Impostare sotto un intervallo UTC **From**/**To** e fare clic
+   su **Load series** per vedere la cronologia della stazione in un piccolo
+   grafico a dispersione (punti non collegati; vedere «Funzionalità del layer
+   delle osservazioni meteorologiche») e in una semplice tabella.
+9. Modificare la selezione e fare clic su **Refresh layer** per ricaricare;
+   in caso di errore, la mappa mantiene il caricamento precedente e il pannello
+   lo segnala esplicitamente, consentendo comunque di riprovare.
 
-### Available now (Sprint 1)
+<a id="roadmap"></a>
 
-- OpenStreetMap base map with OpenLayers.
-- Map-centric layout with right sidebar (Explore/Details tabs) and a map-
-  overlaid AOI toolbar.
-- Polygon AOI: draw, select, delete.
-- AOI detail (Details tab) with geodesic area and EPSG:4326 bounding box.
+## Piano di sviluppo
 
-### Available now (backend read API)
+<a id="available-now-sprint-1"></a>
 
-- Python + FastAPI read API over the operational meteorological tables:
-  stations with source/network, the operational variable catalog,
-  station time series, temporal availability and a GeoJSON observations
-  layer. See [`backend/README.md`](backend/README.md).
+### Disponibile ora nello Sprint 1
 
-### Available now (meteorological observations layer)
+- Mappa di base OpenStreetMap con OpenLayers.
+- Interfaccia incentrata sulla mappa con barra laterale destra, schede
+  Explore/Details e barra degli strumenti AOI sovrapposta alla mappa.
+- AOI poligonale: disegno, selezione, eliminazione.
+- Dettagli AOI in Details, con area geodetica e bounding box EPSG:4326.
 
-- Frontend variable/instant selection backed by the API (Explore
-  tab, tolerance presets, "changes not applied" notice), an OpenLayers point
-  layer, a station detail view (Details tab) and a value-based legend.
-  See "What the meteorological observations layer implements" above.
-- A single click resolving against more than one selectable element (a
-  station and the AOI) offers an explicit chooser instead of guessing.
-- Geographic scope (entire network / AOI bounding box / Around Arezzo radius), a data-availability
-  calendar and hour grid with an exact-vs-tolerance instant summary, and a
-  per-station observation history chart - see "What the meteorological
-  observations layer implements" above and `backend/README.md`'s "Temporal
-  availability" section for the exact semantics.
+<a id="available-now-backend-read-api"></a>
 
-### Future (not implemented, not yet designed in detail)
+### Disponibile ora nell’API di lettura del backend
 
-- A richer station time-series chart (connected lines over a verified
-  nominal acquisition calendar, zoom/pan, multi-variable overlay) - this
-  sprint's chart deliberately stays to unconnected points over a
-  user-chosen range, see "What the meteorological observations layer
-  implements" above.
-- Automatic layer refresh on map pan/zoom (this sprint loads the layer only
-  on an explicit action).
-- AOI persistence and GeoJSON import/export.
-- Additional base maps and raster/vector overlays.
-- Automatic acquisition and broader time-series coverage of satellite products.
-- Automatic acquisition and Web GIS display of climate/environmental observations.
-- Reconstruct the agreed SUHI equation and the rural-reference mask developed
-  in QGIS before preparing a new model dataset.
-- SUHI modelling with explicitly required inputs: if a required input is missing,
-  do not emit a prediction. Define and validate any alternative method separately.
+- API di lettura Python + FastAPI sulle tabelle meteorologiche operative:
+  stazioni con sorgente/rete, catalogo operativo delle variabili, serie
+  temporali delle stazioni, disponibilità temporale e layer di osservazioni
+  GeoJSON. Consultare [`backend/README.md`](backend/README.md).
 
-## License and data attribution
+<a id="available-now-meteorological-observations-layer"></a>
 
-Map tiles are © [OpenStreetMap](https://www.openstreetmap.org/copyright)
-contributors. Future datasets will keep their own licences and attributions,
-which will be documented together with their provenance.
+### Disponibile ora nel layer delle osservazioni meteorologiche
 
-## Temperature comparability report
+- Selezione di variabile/istante nel frontend tramite API (scheda Explore,
+  tolleranze predefinite, avviso "Changes not applied"), layer di punti
+  OpenLayers, dettaglio della stazione in Details e legenda basata sui valori.
+  Vedere «Funzionalità del layer delle osservazioni meteorologiche».
+- Un clic che intercetta più elementi selezionabili, come una stazione e
+  l’AOI, presenta un selettore esplicito senza dedurre la scelta.
+- Ambito geografico (intera rete / bounding box AOI / raggio Around Arezzo),
+  calendario di disponibilità e griglia oraria con riepilogo per istante
+  distinto tra corrispondenze esatte ed entro tolleranza, grafico della
+  cronologia per stazione. Per la semantica esatta vedere «Funzionalità del
+  layer delle osservazioni meteorologiche» e la sezione "Temporal availability"
+  di `backend/README.md`.
 
-A reproducible, read-only audit is available in `scripts/analyze_temperatures.py`.
-It reports temperature contexts, observed cadence, diagnostic missing slots,
-exact temporal overlap and explicitly separate backward-tolerance scenarios.
-An optional original JSONL file can be reconciled by timestamp counts.
-See [audit instructions](scripts/README.md#temperature-comparability-audit).
-Generated HTML/JSON/CSV artifacts live under ignored `data/reports/`; no
-interpolation, urban/rural classification or quality certification is implied.
+<a id="future-not-implemented-not-yet-designed-in-detail"></a>
 
-## Tuscany municipal boundaries
+### Sviluppi futuri non implementati né ancora progettati nel dettaglio
 
-Explore → Municipal boundaries toggles the imported boundary layer and offers
-case-insensitive name search. Click a result or the **Arezzo** shortcut to show
-only that municipality, fit the map and open its attributes in Details.
-**Show all municipalities** restores the regional layer. These controls do not
-filter weather observations or change the drawn AOI. Clicking a municipality
-also opens Details; overlapping stations/AOI/municipalities use the existing
-explicit chooser. Boundary controls can be collapsed independently of visibility.
+- Un grafico più ricco delle serie temporali delle stazioni, con linee collegate
+  su un calendario nominale di acquisizione verificato, zoom/spostamento e
+  sovrapposizione di più variabili. Il grafico di questo sprint mantiene
+  deliberatamente punti non collegati sull’intervallo scelto dall’utente;
+  vedere «Funzionalità del layer delle osservazioni meteorologiche».
+- Aggiornamento automatico dei layer allo spostamento/zoom della mappa
+  (in questo sprint il caricamento avviene soltanto con un’azione esplicita).
+- Persistenza dell’AOI e importazione/esportazione GeoJSON.
+- Ulteriori mappe di base e layer raster/vettoriali sovrapposti.
+- Acquisizione automatica e maggiore copertura temporale dei prodotti satellitari.
+- Acquisizione automatica e visualizzazione Web GIS delle osservazioni climatiche/ambientali.
+- Validazione indipendente stagionale e su altri anni e miglioramento delle
+  prestazioni sulle anomalie SUHI estreme.
+- Integrazione nel Web GIS della pipeline esistente delle variabili predittive
+  SUHI e dei contratti espliciti di inferenza.
 
-The read API groups the parts of `uhai.comu_geom` by `codcom`. Source data stay
-in EPSG:3003; display geometry is simplified by 20 source metres and transformed
-to EPSG:4326, then explicitly to EPSG:3857 in OpenLayers. The display geometry
-is not intended for cadastral measurements or analysis. No migration modifies
-the imported table. Dates/licensing of the imported shapefile are not recorded
-by this feature; the layer reflects the supplied dataset, not a claim of current
-administrative coverage. Missing boundary data produce a retryable layer error
-without preventing use of weather observations.
+<a id="license-and-data-attribution"></a>
 
-## Measurement variables and units
+## Licenza e attribuzione dei dati
 
-Operational observations are long: one `value` per station, variable and
-instant, in the unit of its `uhai.meteo_variable` entry, e.g. `AIR_TEMP`
-(air temperature, degrees Celsius), `REL_HUMIDITY` (relative humidity,
-percent 0–100), `ATM_PRESSURE` (station pressure, hPa), `WIND_SPEED` (m/s),
-`WIND_DIRECTION` (degrees from true north), `PRECIPITATION` (mm accumulated
-over the observation's context period). `elevation` is station elevation in
-metres, in both staging and uhai. Original SIR observations in staging keep
-their original catalog units (e.g. K, Pa); conversion belongs to the
-operational import, never to staging ingestion.
+I tile cartografici sono © dei contributori
+[OpenStreetMap](https://www.openstreetmap.org/copyright).
+I dataset futuri manterranno licenze e attribuzioni proprie, documentate
+insieme alla provenienza.
 
-## Observation timestamps
+<a id="temperature-comparability-report"></a>
 
-- `observed_at`: the instant when the station observed the event.
-- `registered_at`: the instant when the system to which the station belongs
-  registered that event. This is **not** the UHAI ingestion timestamp.
+## Report sulla confrontabilità delle temperature
 
-Both fields use `timestamptz`. `registered_at` is nullable and has no default.
-Copy it only when explicitly supplied by the source, preserving the instant
-and normalizing its presentation to UTC. If unavailable, leave it NULL: do
-not substitute the current time, the observation time or a file timestamp.
-It is not part of the station/variable/observed_at uniqueness key.
+In `scripts/analyze_temperatures.py` è disponibile una verifica riproducibile
+in sola lettura. Riporta contesti delle temperature, cadenza osservata, intervalli
+mancanti a fini diagnostici, sovrapposizione temporale esatta e scenari separati
+ed espliciti di tolleranza verso il passato. È possibile riconciliare un file
+JSONL originale facoltativo tramite conteggi dei timestamp. Consultare le
+[istruzioni della verifica](scripts/README.md#temperature-comparability-audit).
+I file HTML/JSON/CSV generati si trovano nella cartella ignorata `data/reports/`;
+non sono implicate interpolazione, classificazione urbana/rurale o certificazione
+di qualità.
 
-Operational station naming: `uhai.meteo_station.code` is the source station
-identifier, unique within fk_meteo_network. `display_name` is the readable
-label. SIR staging keeps its original `external_id` field; do not rename it
-implicitly when adapting the operational model.
+<a id="tuscany-municipal-boundaries"></a>
 
-## Operational provider and network hierarchy
+## Confini comunali della Toscana
 
-`uhai.meteo_source` stores uppercase provider `code` (unique, enforced by a CHECK constraint) and `display_name`.
-`uhai.meteo_network` references it through `fk_meteo_source`; network codes
-are unique within a provider. `uhai.meteo_station` now references only
-`fk_meteo_network`, with uniqueness on `(fk_meteo_network, code)`. The former
-station `source` and `network` text columns no longer exist. All catalog PKs
-are int4 with explicit owned sequences. Foreign keys prevent deleting referenced
-providers/networks. SIR staging fields remain unchanged.
+Explore → Municipal boundaries attiva/disattiva il layer dei confini importati
+e offre una ricerca per nome senza distinzione tra maiuscole e minuscole.
+Fare clic su un risultato o sulla scorciatoia **Arezzo** per mostrare soltanto
+quel comune, adattare la vista e aprirne gli attributi in Details.
+**Show all municipalities** ripristina il layer regionale. Questi controlli
+non filtrano le osservazioni meteorologiche né modificano l’AOI disegnata.
+Un clic su un comune apre Details; in caso di sovrapposizioni tra stazioni,
+AOI e comuni viene usato il selettore esplicito esistente. I controlli dei
+confini possono essere compressi indipendentemente dalla visibilità.
 
-Fresh initialization (`database/init/01-schema.sql` tables,
-`02-functions.sql` functions, `03-data.sql` fixed data) seeds only the
-providers, networks, variables and contexts, as plain `INSERT INTO`
-statements. The import functions (`staging.import_sir`, `staging.import_itis`,
-`staging.import_airqino2`, `staging.import_skytel`) look them up by code - never by hardcoded PKs - and
-fail if one is missing. The former aggregated AirQino import (`staging.import_airqino`) is
-decommissioned; its raw table is kept only as original data.
+L’API di lettura raggruppa le parti di `uhai.comu_geom` per `codcom`. I dati
+sorgenti rimangono in EPSG:3003; la geometria di visualizzazione è semplificata
+di 20 metri nel sistema sorgente e trasformata in EPSG:4326, poi esplicitamente
+in EPSG:3857 in OpenLayers. La geometria visualizzata non è destinata a misure
+catastali o analisi. Nessuna migrazione modifica la tabella importata. Date e
+licenze dello shapefile importato non sono registrate da questa funzionalità;
+il layer rispecchia il dataset fornito, senza attestare l’attualità dei confini
+amministrativi. Dati dei confini mancanti producono un errore del layer con
+possibilità di riprovare, senza impedire l’uso delle osservazioni meteorologiche.
 
-A network's provider represents the current supplier. Changing it must not
-be interpreted as rewriting historical import provenance; record that provenance
-separately. An automated historical import log is not yet implemented.
+<a id="measurement-variables-and-units"></a>
 
-The operational observations were rebuilt in the long model on 2026-10-10
-from the staging tables (SIR, ITIS, AirQino instantaneous). AirQino
-observations use context INSTANT_4M since 2026-10-13 (sensors about 4 m above
-ground). SkyTel Arezzo (2 stations, instantaneous readings every 5 minutes) was
-imported with `staging.import_skytel` on 2026-10-13, replacing the hourly
-extract of 2026-10-11. See `database/README.md` for the source mappings, the measurement contexts, the
-`loaded`/replay policy, the transition procedure and its verified counts.
+## Variabili misurate e unità
 
-## Satellite database schema
+Le osservazioni operative seguono il modello long: un `value` per stazione,
+variabile e istante, nell’unità della relativa voce `uhai.meteo_variable`,
+per esempio `AIR_TEMP` (temperatura dell’aria, gradi Celsius), `REL_HUMIDITY`
+(umidità relativa, percentuale 0–100), `ATM_PRESSURE` (pressione di stazione,
+hPa), `WIND_SPEED` (m/s), `WIND_DIRECTION` (gradi dal nord geografico),
+`PRECIPITATION` (mm accumulati nel periodo del contesto dell’osservazione).
+`elevation` è la quota della stazione in metri, sia nello staging sia in uhai.
+Le osservazioni SIR originali nello staging conservano le unità originali del
+catalogo, per esempio K e Pa; la conversione appartiene all’importazione
+operativa, mai all’ingestione nello staging.
 
-The six satellite persistence tables, direct-import contract and quality-filtered
-views are documented in [database/README.md](database/README.md#satellite-persistence--28-october-2026).
-Only the platform catalog (Sentinel-2, Landsat 8/9, Sentinel-3) is seeded; direct satellite CSV/gzip ingestion is implemented in `scripts/import_sentinel2.py`.
-No satellite observations are currently imported.
+<a id="observation-timestamps"></a>
 
+## Timestamp delle osservazioni
 
-### Thermal satellite deliveries
+- `observed_at`: l’istante in cui la stazione ha osservato l’evento.
+- `registered_at`: l’istante in cui il sistema a cui appartiene la stazione
+  ha registrato l’evento. **Non** è il timestamp di ingestione in UHAI.
 
-Landsat and native-swath Sentinel-3 observations have dedicated database
-tables and direct CSV importers (`scripts/import_landsat.py` and
-`scripts/import_sentinel3.py`). Both support offline validation, bounded
-batches, atomic file imports and replay checks. No thermal delivery has been
-imported yet. See [database documentation](database/README.md#direct-landsat-and-sentinel-3-imports--31-october-2026).
+Entrambi i campi usano `timestamptz`. `registered_at` ammette NULL e non ha
+valore predefinito. Copiarlo soltanto quando esplicitamente fornito dalla
+sorgente, preservando l’istante e normalizzandone la presentazione in UTC.
+Se non disponibile, lasciarlo NULL: non sostituirlo con l’ora attuale,
+l’istante dell’osservazione o il timestamp di un file. Non fa parte della
+chiave univoca stazione/variabile/observed_at.
+
+Denominazione delle stazioni operative: `uhai.meteo_station.code` è
+l’identificatore sorgente della stazione, univoco all’interno di
+fk_meteo_network. `display_name` è l’etichetta leggibile. Lo staging SIR
+conserva il campo originale `external_id`; non rinominarlo implicitamente
+nell’adattamento del modello operativo.
+
+<a id="operational-provider-and-network-hierarchy"></a>
+
+## Gerarchia operativa di fornitori e reti
+
+`uhai.meteo_source` memorizza `code` del fornitore in maiuscolo, univoco tramite
+vincolo CHECK, e `display_name`. `uhai.meteo_network` lo referenzia tramite
+`fk_meteo_source`; i codici delle reti sono univoci nel fornitore.
+`uhai.meteo_station` referenzia ora soltanto `fk_meteo_network`, con unicità su
+`(fk_meteo_network, code)`. Le precedenti colonne testuali `source` e `network`
+della stazione non esistono più. Tutte le PK dei cataloghi sono int4 con sequenze
+esplicite associate tramite ownership. Le chiavi esterne impediscono
+l’eliminazione di fornitori/reti referenziati. I campi dello staging SIR
+rimangono invariati.
+
+L’inizializzazione di un database vuoto (`database/init/01-schema.sql` per le
+tabelle, `02-functions.sql` per le funzioni, `03-data.sql` per i dati fissi)
+popola soltanto fornitori, reti, variabili e contesti, con semplici istruzioni
+`INSERT INTO`. Le funzioni di importazione (`staging.import_sir`,
+`staging.import_itis`, `staging.import_airqino2`, `staging.import_skytel`)
+li cercano per codice, mai tramite PK codificate direttamente, e falliscono
+se una voce manca. La precedente importazione AirQino aggregata
+(`staging.import_airqino`) è dismessa; la tabella grezza viene conservata
+soltanto come dato originale.
+
+Il fornitore di una rete rappresenta quello attuale. Una sua modifica non deve
+essere interpretata come riscrittura della provenienza storica delle importazioni;
+registrare tale provenienza separatamente. Un registro storico automatizzato
+delle importazioni non è ancora implementato.
+
+Le osservazioni operative sono state ricostruite nel modello long il 2026-10-10
+dalle tabelle di staging (SIR, ITIS, AirQino istantaneo). Dal 2026-10-13 le
+osservazioni AirQino usano il contesto INSTANT_4M, con sensori a circa 4 m dal
+suolo. SkyTel Arezzo (2 stazioni, letture istantanee ogni 5 minuti) è stato
+importato tramite `staging.import_skytel` il 2026-10-13, sostituendo l’estrazione
+oraria del 2026-10-11. Consultare `database/README.md` per corrispondenze delle
+sorgenti, contesti di misura, regole `loaded`/replay, procedura di transizione
+e conteggi verificati.
+
+<a id="satellite-database-schema"></a>
+
+## Schema del database satellitare
+
+Le sei tabelle di persistenza satellitare, il contratto di importazione diretta
+e le viste filtrate per qualità sono documentati in
+[database/README.md](database/README.md#satellite-persistence--28-october-2026).
+Viene prepopolato soltanto il catalogo delle piattaforme (Sentinel-2,
+Landsat 8/9, Sentinel-3); l’ingestione satellitare diretta CSV/gzip è implementata
+in `scripts/import_sentinel2.py`. Le osservazioni satellitari sono importate;
+la copertura attuale del modello è documentata nei [risultati SUHI](suhi/RESULTS.md).
+
+<a id="thermal-satellite-deliveries"></a>
+
+### Consegne satellitari termiche
+
+Le osservazioni Landsat e Sentinel-3 su scansione nativa dispongono di tabelle
+dedicate e importer CSV diretti (`scripts/import_landsat.py` e
+`scripts/import_sentinel3.py`). Entrambi supportano validazione offline, batch
+di dimensione limitata, importazioni atomiche per file e controlli di replay.
+Le consegne termiche sono state importate. Consultare la
+[documentazione del database](database/README.md#direct-landsat-and-sentinel-3-imports--31-october-2026).
