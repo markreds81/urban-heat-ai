@@ -1,0 +1,413 @@
+# Modello SUHI in due componenti (A + B)
+
+Modello concordato il 10 novembre 2026. La pipeline diretta descritta in
+[README.md](README.md) resta invariata e serve da baseline documentata.
+
+> **Correzione del 10 novembre 2026.** La prima esecuzione della componente A
+> conteneva un errore di indicizzazione: righe e colonne delle celle
+> Sentinel-2 risultavano scambiate. I predittori spettrali erano quindi
+> associati a celle sbagliate. I run `suhi-a-dataset-20261110`,
+> `suhi-a-model-20261110` e `suhi-b-dataset-20261110` sono marcati
+> `INVALIDATO.md` e non vanno usati. Tutti i numeri qui riportati provengono
+> dai run `-run02`. Un test di regressione e un controllo dell'impronta
+> Sentinel-2 nel builder impediscono che l'errore si ripeta.
+
+## Scomposizione del target
+
+L'equazione concordata `SUHI(x,t) = LST(x,t) − LST_rurale(t)` viene scomposta
+in modo esatto:
+
+```text
+SUHI(x,t) = A(x,t) + B(t)
+A(x,t)    = LST(x,t) − mediana_comunale LST(t)        componente spaziale
+B(t)      = mediana_comunale LST(t) − LST_rurale(t)   intensità della scena
+```
+
+- **A** descrive in quali parti del comune una scena è più calda o più fredda
+  della mediana comunale. Non dipende dal riferimento rurale.
+- **B** è un solo valore per acquisizione. Contiene tutta la dipendenza dal
+  riferimento rurale adottato (`uhai.suhi_rural_reference`, invariato).
+
+La diagnosi che motiva la scomposizione: nel modello diretto il 74%
+dell'errore quadratico sul test era uno scarto costante per data.
+
+## Regole comuni (fissate prima di calcolare qualsiasi punteggio)
+
+- **Griglia.** 100 m in EPSG:32632, la stessa del layer
+  `AREZZO_STATIC_COVARIATES_100M` (38.479 celle con centro nel comune).
+- **Etichetta Landsat.** Media d'area della LST con QA clear, senza
+  fill/nubi/cirri/ombre/neve/acqua e incertezza ≤3 K, supporto ≥80% della
+  cella. Riproiezione esplicita da EPSG:32632/32633.
+- **Scene ammesse per A.** Almeno l'80% delle celle comunali con etichetta
+  valida: **33 scene su 96**. Una mediana calcolata su un sottoinsieme
+  spazialmente selettivo sarebbe distorta.
+- **Riferimento rurale per B.** Regola adottata dalla pipeline diretta: media
+  pesata per area dei pixel a 30 m validi, ciascuno rurale per almeno l'80%,
+  con copertura valida ≥80% del riferimento. È disponibile in 40 scene; i
+  valori coincidono con la pipeline diretta (differenza massima 0,0000 °C).
+- **B osservato.** Disponibile dove esistono entrambi i termini: 33 scene.
+- **Sentinel-2.** Composito mediano delle acquisizioni chiare (SCL 4/5) entro
+  ±15 giorni dalla scena. B03/B04/B08 dalla consegna a 10 m, B11/B12 dalla
+  consegna a 20 m (nativa per queste bande). Il campionamento 10→20 m della
+  consegna a 20 m, ancora `flagged`, non viene usato. I pixel sono annidati
+  esattamente nelle celle da 100 m (aggregazione esatta in SQL). Il builder
+  si ferma se il supporto Sentinel-2 raggiunge meno del 95% delle celle
+  comunali; il valore attuale è il 99,97%.
+- **Covariate statiche.** Ricalcolate con rasterio dai raster QGIS originali
+  (hash verificati); coincidono esattamente con il layer registrato.
+- **Nessuna imputazione**: un input mancante significa nessuna previsione.
+- **Precipitazioni non disponibili.** Il database operativo non contiene
+  precipitazioni: per SIR sono importate solo temperatura e umidità. La
+  pioggia antecedente proposta nella review quindi non è utilizzabile.
+
+## Componente A
+
+### Predittori (33, solo superficie e terreno)
+
+| Gruppo | Feature |
+|---|---|
+| Terreno | `elevation` (m), `slope` (gradi), `northness`, `eastness` |
+| Copertura del suolo | `builtup_distance` (m), frazioni WorldCover 10/20/30/40/50/60/80/90 |
+| Geometria solare | `solar_elevation`, `cos_incidence` |
+| Spettrali | `ndvi`, `ndbi`, `mndwi`, `brightness` |
+| Contesto | medie focali 300 m e 900 m di NDVI, NDBI, edificato, alberi; acqua a 900 m |
+
+Note di metodo:
+
+- **Terreno.** Gradiente di Horn sul DTM a 10 m (EPSG:3003). Le normali sono
+  ruotate al nord geografico (convergenza −2,002°) e mediate a 100 m.
+  `cos_incidence` usa la posizione del sole (equazioni NOAA); le ombre
+  portate non sono modellate.
+- **Feature escluse per costruzione.** NDMI è identico a −NDBI e non viene
+  aggiunto. Il B02 manca, quindi l'albedo non è calcolabile: `brightness` è
+  solo un indicatore di luminosità ottica.
+- **Dati non disponibili.** Mancano edifici e superfici impermeabili, che
+  Sigeo attualmente non possiede.
+
+### Validazione
+
+Validazione incrociata spazio-temporale con 5 fold "diagonali":
+
+1. **Blocchi temporali.** Blocchi di 8 giorni assegnati ai fold tramite
+   ordinamento SHA-256.
+2. **Blocchi spaziali.** Blocchi di 3 × 3 km, assegnati allo stesso modo.
+3. **Test del fold k.** Righe con fold temporale = k e fold spaziale = k.
+4. **Esclusioni dal training.** Il training esclude tutto il fold temporale
+   k, le celle entro 500 m dai blocchi spaziali di k e le acquisizioni entro
+   24 ore da una data di test.
+
+Gli iperparametri sono fissati a priori, senza tuning:
+
+- Ridge;
+- Random Forest (200 alberi, foglia minima 20);
+- XGBoost (600 iterazioni, profondità 6).
+
+Ogni data ha lo stesso peso totale nel training.
+
+### Risultati (`data/reports/suhi-a-model-20261110-run02`)
+
+Dataset: 1.187.114 celle-data, 33 date; valutate fuori fold 239.490.
+
+| Modello | MAE | MAE per data | RMSE | R² | R² mediano per data | MAE celle urbane |
+|---|---:|---:|---:|---:|---:|---:|
+| Anomalia zero | 3,743 | 3,703 | 4,530 | −0,004 | −0,016 | — |
+| Ridge | 1,363 | 1,369 | 1,755 | 0,849 | 0,876 | 1,566 |
+| Random Forest | 1,150 | **1,145** | 1,466 | 0,895 | 0,872 | **1,171** |
+| XGBoost | 1,239 | 1,233 | 1,571 | 0,879 | 0,871 | 1,420 |
+
+- **Errore per data.** Random Forest va da 0,66 a 1,88 °C; nessuna data è
+  anomala.
+- **Errore per classe dominante.** Alberi 1,08 °C; agricolo 1,37 °C;
+  edificato 1,31 °C.
+
+### Interpretazione (SHAP su XGBoost, deciso a priori)
+
+| Gruppo | Media \|SHAP\| tutte le celle (°C) | Celle urbane (°C) |
+|---|---:|---:|
+| Vegetazione | 2,41 | **3,51** |
+| Terreno | 0,93 | 0,97 |
+| Geometria solare | 0,66 | 0,92 |
+| Edificato | 0,62 | 0,97 |
+| Luminosità ottica | 0,23 | 0,31 |
+| Acqua | 0,08 | 0,09 |
+| Agricolo/suolo nudo | 0,04 | 0,03 |
+
+- **Feature principali.** `tree_ctx900`, `elevation`, `ndvi_ctx300` e
+  `tree_ctx300`: conta la vegetazione del vicinato più di quella della
+  singola cella.
+- **Celle urbane.** La vegetazione resta il primo fattore. Edificato e
+  terreno vengono subito dopo, con lo stesso peso.
+- **Conferma indipendente.** L'importanza per permutazione raggruppata fuori
+  fold dà lo stesso ordine: vegetazione ≫ edificato.
+
+## Componente B
+
+### Predittori di scena (nessuna temperatura Landsat)
+
+- **Sentinel-2.** Dallo stesso composito della componente A:
+  - NDVI e NDBI medi del riferimento rurale, pesati per frazione rurale
+    della cella;
+  - mediane comunali di NDVI e NDBI;
+  - il loro contrasto (comune − rurale).
+- **Tempo e sole.** Elevazione solare e fase annuale (seno/coseno del giorno
+  dell'anno).
+- **Meteo urbano** (solo per l'ablazione). Temperatura e umidità di ITIS e
+  SkyTel: lettura appaiata più recente entro 30 minuti prima
+  dell'acquisizione, mediana sulle stazioni. AirQino è escluso perché copre
+  solo l'estate. Il meteo manca per le ultime 3 scene di ottobre 2026.
+
+### Validazione e candidati
+
+Validazione leave-one-block-out su blocchi di 8 giorni, con embargo di
+24 ore. I candidati sono fissati a priori:
+
+- media del training;
+- regressione OLS sul solo contrasto NDVI;
+- Ridge (alpha 1) sui descrittori Sentinel-2 e sulla fase solare/annuale;
+- lo stesso Ridge con l'aggiunta del meteo, solo come ablazione.
+
+Il modello primario è il migliore senza meteo.
+
+| Coorte | Modello | Scene | MAE | RMSE | R² |
+|---|---|---:|---:|---:|---:|
+| Sentinel-2 | Media | 33 | 3,443 | 3,918 | −0,111 |
+| Sentinel-2 | Contrasto NDVI | 33 | 1,768 | 2,395 | 0,585 |
+| Sentinel-2 | **Ridge S2** | 33 | **1,305** | 1,717 | 0,787 |
+| Con meteo | Ridge S2 | 30 | 1,299 | 1,732 | 0,799 |
+| Con meteo | Ridge S2 + meteo | 30 | 1,341 | 1,716 | 0,803 |
+
+### Cosa mostra B
+
+- **B è quasi sempre negativo.** La mediana del comune è più fredda del
+  riferimento rurale (campi coltivati tra 230 e 270 m): circa 0 °C a
+  marzo–aprile, fino a −11 °C ad agosto.
+- **B segue lo stato dei campi.** La correlazione con l'NDVI del riferimento
+  rurale è 0,85; con l'NDBI rurale −0,84; con il contrasto NDVI
+  comune − rurale −0,80. Quando i campi sono mietuti e secchi diventano molto
+  più caldi del resto del comune.
+- **Il meteo urbano non aggiunge nulla** a parità di scene (1,34 contro
+  1,30 °C).
+- **Il 4 giugno 2026 è un caso anomalo.** Il B osservato è +1,17 °C, quello
+  previsto −4,92 °C. Il riferimento rurale quel giorno è insolitamente
+  fresco (27,3 °C contro i 31–35 °C delle date vicine). Un composito di
+  ±15 giorni senza dati di pioggia o irrigazione non può spiegare un
+  cambiamento così breve. È la stessa data che fa fallire il modello diretto.
+
+**Conseguenza per la tesi.** Con il riferimento rurale adottato, il SUHI di
+Arezzo misurato da Landsat è dominato, nella stagione calda, dallo stato
+fenologico dei campi di riferimento più che dal calore della città. È un
+argomento forte per l'analisi di sensibilità del riferimento rurale, da
+decidere con il maintainer.
+
+## Ricomposizione A + B
+
+Su ogni cella fuori fold della componente A si calcola
+`SUHI_hat = A_hat + B_hat`. A_hat non ha mai visto la data e B_hat non ha mai
+visto il blocco di 8 giorni.
+
+| Variante (239.490 celle, 33 date) | MAE | MAE per data | MAE urbano |
+|---|---:|---:|---:|
+| SUHI = 0 | 6,267 | 6,194 | 2,751 |
+| A_hat + media di B | 3,791 | 3,776 | 3,735 |
+| **A_hat + B_hat** | **1,622** | **1,602** | **1,688** |
+| A_hat + B osservato (B perfetto) | 1,150 | 1,145 | 1,171 |
+| A osservato + B_hat (A perfetto) | 1,319 | 1,305 | 1,359 |
+
+Le due righe con un oracolo isolano le fonti dell'errore: le parti dovute
+ad A e a B hanno un peso simile.
+
+### Confronto con il modello diretto, sulle stesse celle e date
+
+Il confronto usa 20.027 celle su 6 date di test del modello diretto; i
+target coincidono esattamente.
+
+| Modello | MAE | MAE per data | MAE urbano |
+|---|---:|---:|---:|
+| Diretto (`suhi-model-20261108`, core) | 1,991 | 2,087 | 3,120 |
+| **A + B** | **1,482** | **1,616** | **1,659** |
+
+| Data | Diretto | A + B |
+|---|---:|---:|
+| 2026-04-09 | 0,90 | 0,72 |
+| 2026-04-10 | 1,10 | 0,74 |
+| 2026-06-04 | 5,31 | 5,31 |
+| 2026-06-20 | 1,48 | 0,85 |
+| 2026-07-15 | 2,06 | 0,93 |
+| 2026-07-31 | 1,68 | 1,13 |
+
+Cautele, da riportare insieme ai numeri:
+
+1. **Il confronto non è una prova su dati mai visti.** Le date di test del
+   modello diretto erano già state ispezionate, e quella diagnosi ha
+   motivato la scomposizione.
+2. **I due modelli usano informazioni diverse.** Il composito Sentinel-2 di
+   ±15 giorni usa anche immagini successive alla scena: A + B è una stima
+   retrospettiva. Il modello diretto usava solo dati precedenti
+   all'acquisizione.
+3. **Il campione è piccolo.** Sono 6 date, e il 4 giugno resta un fallimento
+   identico per entrambi.
+
+## Sensibilità del riferimento rurale
+
+Run `data/reports/suhi-reference-sensitivity-20261110-run02`, script
+`suhi/reference_sensitivity.py`. Tutte le varianti sono **interne al comune**
+e derivano dai raster QGIS originali con hash verificati:
+
+| Variante | Definizione | Area (km²) |
+|---|---|---:|
+| `cropland` | WorldCover 40 | 49,02 |
+| `cropland_500m` | WorldCover 40 e distanza dall'edificato ≥500 m | 2,82 |
+| `adopted` | come sopra e quota DTM 230–270 m (riferimento adottato) | 2,77 |
+| `nonurban_nonwater` | ogni classe tranne 50 (edificato) e 80 (acqua), come in letteratura | 364,11 |
+| `nonurban_500m_230_270` | intermedia: come sopra, a ≥500 m dall'edificato e a quota 230–270 m | 3,63 |
+
+Regole:
+
+- **Aggregazione.** La regola resta quella adottata: pixel Landsat a 30 m
+  puri all'80% e pixel validi che coprono ≥80% dell'area della maschera.
+  Ogni variante è calcolata con media e con mediana pesate per area.
+- **Controllo di ricostruzione.** La variante adottata ricostruita dai raster
+  differisce dal riferimento ufficiale, basato sui poligoni, al massimo di
+  0,008 °C (media 0,002 °C) sulle 33 scene.
+- **Cosa cambia.** La componente A è indipendente dal riferimento: cambiano
+  solo B, la SUHII urbana e il SUHI ricomposto. Il modello B (Ridge S2) viene
+  riaddestrato per ogni variante, con i descrittori Sentinel-2 calcolati
+  sulla maschera di quella variante.
+
+| Variante | Statistica | Copertura max (senza nubi) | Scene | SUHII urbano estate (°C) | SUHII urbano primavera (°C) | Quota scene SUHII>0 | MAE B LOBO (°C) | MAE SUHI ricomposto per data (°C) |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| cropland | media/mediana | 0,768 | 0 | — | — | — | — | — |
+| cropland_500m | media | 0,863 | 33 | −0,75 | 4,05 | 42% | 1,39 | 1,63 |
+| cropland_500m | mediana | 0,863 | 33 | −1,39 | 4,94 | 42% | 1,75 | 1,88 |
+| adopted | media | 0,872 | 33 | −0,84 | 4,03 | 42% | 1,41 | 1,64 |
+| adopted | mediana | 0,872 | 33 | −1,42 | 4,93 | 42% | 1,76 | 1,88 |
+| nonurban_nonwater | media | 0,974 | 32 | +7,11 | 5,34 | 100% | 0,18 | 1,12 |
+| nonurban_nonwater | mediana | 0,974 | 32 | +7,86 | 5,57 | 100% | 0,11 | 1,15 |
+| nonurban_500m_230_270 | media | 0,908 | 33 | +0,15 | 4,16 | 48% | 1,19 | 1,50 |
+| nonurban_500m_230_270 | mediana | 0,908 | 33 | −0,67 | 4,88 | 42% | 1,51 | 1,71 |
+
+"SUHII urbano" è la LST media del poligono urbano QGIS meno il riferimento;
+"estate" va da giugno ad agosto, "primavera" da marzo a maggio.
+
+Cosa emerge:
+
+1. **Il segno estivo del SUHI dipende dal riferimento.**
+   - Riferimento sui campi coltivati: d'estate la città risulta in media
+     *più fresca* (−0,8 °C), perché i campi mietuti e secchi sono molto
+     caldi.
+   - Riferimento sull'intero territorio non urbano e non d'acqua: la città
+     risulta *più calda* (+7,1 °C), sempre positiva.
+   - In primavera, con i campi ancora verdi, le due definizioni concordano
+     (+4 / +5 °C).
+2. **Il filtro decisivo è la distanza di 500 m.** Il filtro di quota
+   230–270 m cambia l'area da 2,82 a 2,77 km² e la SUHII di circa 0,1 °C.
+3. **Media o mediana spostano il risultato di circa 0,6 °C.** La mediana
+   rende la SUHII estiva più negativa per i riferimenti agricoli.
+4. **`cropland` non è calcolabile con la regola adottata.** I campi sono
+   molto frammentati: anche senza nubi i pixel puri all'80% coprono al
+   massimo il 76,8% dell'area, sotto la soglia dell'80%. È un limite
+   strutturale della regola, non della disponibilità di dati. Per
+   includerla servirebbe una regola diversa (per esempio la copertura
+   rispetto all'area dei soli pixel puri), da decidere.
+5. **Un B più prevedibile non rende migliore un riferimento.** Con
+   `nonurban_nonwater` il riferimento (364 km² su 386) coincide quasi con la
+   mediana comunale, quindi B ≈ 0 è banale da prevedere e l'errore del SUHI
+   ricomposto si riduce a quello di A. Questo non dice quale riferimento sia
+   scientificamente più corretto. Quel riferimento include però boschi e
+   rilievi fino a circa 1000 m: confonde l'effetto urbano con quello di
+   quota e vegetazione.
+
+6. **La variante intermedia resta vicina a quella agricola.** La maschera
+   `nonurban_500m_230_270` (richiesta dal maintainer il 10 novembre 2026) è
+   composta per il 76,3% da terreno agricolo, l'11,9% da alberi, l'11,4% da
+   praterie e lo 0,4% da arbusti. Nella fascia di quota della città e
+   lontano dall'edificato, il territorio è quasi tutto agricolo. La SUHII
+   urbana estiva si sposta di circa 1 °C rispetto all'adottata (+0,15 contro
+   −0,84 °C con la media) ma resta vicina allo zero. Le date di luglio e
+   agosto restano negative.
+7. **Il +7 °C del riferimento ampio viene da boschi e quota.** La maschera
+   `nonurban_nonwater` è per il 68,7% boscata. Solo il 28,5% del territorio
+   non urbano sta nella fascia 230–270 m e solo il 24,2% a ≥500 m
+   dall'edificato. Quel riferimento confronta quindi la città soprattutto
+   con i boschi collinari più alti: l'effetto città si somma agli effetti di
+   quota e vegetazione.
+
+**Conclusione per la tesi.** A parità di quota e lontano dall'edificato, il
+territorio di riferimento di Arezzo è agricolo. Rispetto a questo territorio,
+la SUHI urbana diurna è:
+
+- **positiva in primavera**, circa +4/+5 °C con tutte le definizioni
+  confrontabili;
+- **vicina allo zero o negativa in piena estate**, da −1,4 a +0,2 °C secondo
+  la variante e la statistica, perché i campi mietuti si scaldano più della
+  città.
+
+Il valore estivo fortemente positivo (+7/+8 °C) si ottiene solo
+confrontando la città con boschi e rilievi.
+
+**Decisione del maintainer (10 novembre 2026): resta il riferimento
+adottato**, con la media pesata per area. Le altre varianti restano analisi
+di sensibilità da riportare nella tesi.
+
+## Limiti
+
+- **Pochi dati di scena.** 33 date, concentrate tra aprile e ottobre 2026;
+  l'inverno è quasi assente. Conclusioni valide soprattutto per il giorno
+  nella stagione calda (passaggio Landsat verso le 11–12 ora locale).
+- **Lieve ottimismo nella scelta dei modelli.** La stessa validazione
+  incrociata stima e sceglie il migliore tra configurazioni fisse (3 per A,
+  3 per B).
+- **Associazioni, non causalità.** SHAP descrive il modello, non gli effetti
+  di un intervento.
+- **`solar_elevation` è costante entro una data.** In A modula l'ampiezza
+  della scena, appresa su 33 date.
+- **Mappa in-sample.** La mappa di `maps.png` è prodotta sulla stessa data
+  usata per addestrare il modello finale: è illustrativa.
+- **Dati di copertura non contemporanei.** WorldCover 2021 e il DTM sono
+  precedenti alle osservazioni.
+- **Variabili mancanti.** Edifici, impermeabilizzazione e precipitazioni.
+
+## Riproduzione
+
+Ambiente dedicato con Python 3.11, senza il Python di QGIS:
+
+```bash
+/opt/homebrew/bin/python3.11 -m venv suhi/.venv
+suhi/.venv/bin/pip install -r suhi/requirements.txt
+brew install libomp   # runtime OpenMP richiesto da XGBoost su macOS
+```
+
+Pipeline, sempre su directory di output nuove:
+
+```bash
+suhi/.venv/bin/python suhi/spatial_static.py --project-dir "<Vault>/UHAI/Arezzo" --output data/reports/suhi-a-static-NEW
+suhi/.venv/bin/python suhi/spatial_dataset.py --static data/reports/suhi-a-static-NEW --output data/reports/suhi-a-dataset-NEW
+suhi/.venv/bin/python suhi/spatial_train.py --dataset data/reports/suhi-a-dataset-NEW --output data/reports/suhi-a-model-NEW
+suhi/.venv/bin/python suhi/intensity_dataset.py --a-dataset data/reports/suhi-a-dataset-NEW --output data/reports/suhi-b-dataset-NEW
+suhi/.venv/bin/python suhi/intensity_train.py --b-dataset data/reports/suhi-b-dataset-NEW --a-model data/reports/suhi-a-model-NEW --direct-model data/reports/suhi-model-20261108 --output data/reports/suhi-ab-model-NEW
+suhi/.venv/bin/python suhi/reference_sensitivity.py --project-dir "<Vault>/UHAI/Arezzo" --a-dataset data/reports/suhi-a-dataset-NEW --a-model data/reports/suhi-a-model-NEW --b-dataset data/reports/suhi-b-dataset-NEW --output data/reports/suhi-reference-sensitivity-NEW
+suhi/.venv/bin/python -m unittest suhi/tests/test_spatial.py suhi/tests/test_intensity.py
+```
+
+Run correnti:
+
+- `suhi-a-static-20261110`;
+- `suhi-a-dataset-20261110-run02`;
+- `suhi-a-model-20261110-run02`;
+- `suhi-b-dataset-20261110-run02`;
+- `suhi-ab-model-20261110-run02`;
+- `suhi-reference-sensitivity-20261110-run02` (circa 10 minuti; il run senza suffisso contiene le prime quattro varianti con valori identici).
+
+La catena completa richiede circa 25 minuti, quasi tutti per aggregare
+Sentinel-2. Ogni run salva policy, codice, hash, versioni, predizioni fuori
+fold, SHAP e figure. Nessuna tabella o vista del database viene creata o
+modificata.
+
+## Prossimi passi possibili
+
+1. **Precipitazioni.** Acquisirle (per esempio SIR B13011) e verificare se
+   spiegano casi come il 4 giugno.
+2. **Edifici e impermeabilizzazione.** Da fonti aperte verificate, con
+   un'ablazione con e senza il layer.
+3. **Piattaforma.** Esporre mappe A, B e SUHI e mappe SHAP nella
+   piattaforma Web GIS.

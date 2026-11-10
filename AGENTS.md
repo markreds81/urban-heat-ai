@@ -715,3 +715,53 @@ The SIR headline 1.569 °C uses a different cohort; matched core is 1.559 °C, s
 do not claim SIR improvement. Test results are now inspected: any further tuning
 requires acknowledging reuse or obtaining a new independent holdout. No LST or
 rural mean as predictor, no imputation, no continuous annual availability claim.
+
+
+## Modello SUHI in due componenti (A + B) — 10 novembre 2026
+
+Su richiesta del maintainer, il target concordato viene scomposto in modo
+esatto: `SUHI(x,t) = A(x,t) + B(t)`, con `A = LST − mediana comunale LST` e
+`B = mediana comunale − LST_rurale`. La pipeline diretta in `suhi/` resta
+invariata come baseline. Il riferimento rurale adottato non cambia; va
+rivalutato solo dopo i risultati e su richiesta del maintainer.
+
+- Codice: `suhi/spatial_*.py` (componente A) e `suhi/intensity_*.py`
+  (componente B e ricomposizione); test in `suhi/tests/test_spatial.py` e
+  `test_intensity.py`. Documentazione e risultati: `suhi/MODELLO_SPAZIALE.md`.
+- Ambiente dedicato `suhi/.venv` (Python 3.11, `suhi/requirements.txt`,
+  XGBoost/SHAP; su macOS richiede `brew install libomp`). Non usare il Python
+  di QGIS per questo lavoro.
+- Regole fissate prima dei punteggi: scene con ≥80% delle celle comunali
+  valide (33 su 96), composito Sentinel-2 ±15 giorni (B03/B04/B08 a 10 m,
+  B11/B12 a 20 m nativi), CV spazio-temporale diagonale per A (blocchi di
+  8 giorni e di 3 km, buffer 500 m, embargo 24 h), leave-one-block-out per B,
+  iperparametri fissi. Nessuna imputazione.
+- Predittori di A solo di superficie e terreno; predittori di B solo di
+  scena (Sentinel-2 rurale/comunale, fase solare e annuale; meteo urbano
+  solo come ablazione). Nessuna LST o riferimento rurale come predittore.
+- Il primo run (senza suffisso `-run02`) aveva righe e colonne Sentinel-2
+  scambiate ed è marcato `INVALIDATO.md`: non usarlo. Il builder ora si ferma
+  se il supporto Sentinel-2 copre meno del 95% delle celle comunali.
+- Risultati `-run02`: A, MAE per data fuori fold 1,15 °C (Random Forest),
+  contro 3,70 dell'anomalia zero; B, MAE 1,31 °C (Ridge S2, 33 scene);
+  SUHI ricomposto 1,60 °C. Sulle stesse 20.027 celle e 6 date del test del
+  modello diretto: 1,62 contro 2,09 °C (MAE per data). Quel test era già
+  stato ispezionato e A + B usa Sentinel-2 successivo alla scena: non
+  presentarlo come prova su dati mai visti.
+- B è dominato dallo stato dei campi del riferimento rurale (correlazione
+  0,85 con il loro NDVI); il database operativo non contiene precipitazioni.
+  Sigeo non dispone di dati su edifici o impermeabilizzazione.
+- Sensibilità del riferimento rurale (`suhi/reference_sensitivity.py`, run
+  `suhi-reference-sensitivity-20261110`), solo varianti interne al comune:
+  d'estate la SUHII urbana è −0,8 °C con il riferimento adottato e +7,1 °C con
+  il riferimento "non urbano e non d'acqua"; in primavera le due concordano
+  (+4/+5 °C). Il filtro di quota 230–270 m è quasi ininfluente; la variante
+  "tutti i campi" non raggiunge la copertura dell'80% per frammentazione
+  (massimo 76,8%). La variante intermedia richiesta dal maintainer (non
+  urbano e non d'acqua, ≥500 m dall'edificato, 230–270 m; run
+  `suhi-reference-sensitivity-20261110-run02`) è per il 76% agricola e dà
+  +0,15 °C in estate (mediana −0,67), +4,2 °C in primavera.
+- **Decisione del maintainer (10 novembre 2026): resta il riferimento rurale
+  adottato** (`uhai.suhi_rural_reference`, media pesata per area). Le altre
+  varianti sono solo analisi di sensibilità da riportare nella tesi, non
+  alternative operative.

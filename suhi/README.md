@@ -1,5 +1,10 @@
 # Direct SUHI prediction
 
+> Dal 10 novembre 2026 questa pipeline è la baseline documentata. Il lavoro
+> corrente è il modello in due componenti A + B: vedi
+> [MODELLO_SPAZIALE.md](MODELLO_SPAZIALE.md) (ambiente dedicato `suhi/.venv`,
+> non il Python di QGIS).
+
 The implemented target is **SUHII(x,t) = LST(x,t) − mean_rural_LST(t)**, in °C.
 The reference is the original QGIS rural mask intersected with the Arezzo
 municipal boundary (`uhai.suhi_rural_reference`, 2.7664946777 km²). Exterior

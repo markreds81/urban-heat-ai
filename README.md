@@ -271,6 +271,7 @@ urban-heat-ai/
 │   └── tests/
 ├── database/            # initialization SQL and database documentation
 ├── scripts/             # MeteoHub importer and tests
+├── suhi/                # SUHI pipelines: direct baseline and spatial component A (see suhi/MODELLO_SPAZIALE.md)
 ├── docker-compose.yaml  # persistent development PostGIS service (+ optional backend profile)
 ├── AGENTS.md            # guidelines for AI agents working on this repository
 ├── README.md
