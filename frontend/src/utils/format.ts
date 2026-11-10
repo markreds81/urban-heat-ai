@@ -24,3 +24,9 @@ export function formatDegrees(value: number): string {
 export function formatLonLat([lon, lat]: [number, number]): string {
   return `${formatDegrees(lon)}, ${formatDegrees(lat)}`
 }
+
+/** Degrees Celsius with two decimals; `signed` prefixes positive values with +. */
+export function formatCelsius(value: number | null | undefined, signed = false): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return '—'
+  return `${signed && value > 0 ? '+' : ''}${value.toFixed(2)} °C`
+}

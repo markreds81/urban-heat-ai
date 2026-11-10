@@ -403,11 +403,39 @@ Sentinel-2. Ogni run salva policy, codice, hash, versioni, predizioni fuori
 fold, SHAP e figure. Nessuna tabella o vista del database viene creata o
 modificata.
 
+## Mappe per il Web GIS
+
+`suhi/export_maps.py` esporta, per ognuna delle 33 date, 12 mappe in file JSON
+(run `data/reports/suhi-maps-20261110`, circa 60 MB, circa 5 minuti):
+
+- **Osservato e derivato.** LST, A osservato e SUHI osservato.
+- **Modello.** A previsto e SUHI previsto (A previsto + B previsto).
+- **Spiegazione.** 7 mappe SHAP per gruppo di feature.
+
+Come sono prodotte le mappe di modello:
+
+- **Cross-fitting temporale.** Ogni data è prevista e spiegata da un modello
+  XGBoost addestrato senza il suo fold temporale e con un embargo di 24 ore.
+  Gli stessi luoghi in altre date sono stati visti in training: le mappe sono
+  "a data esclusa", non spazialmente indipendenti.
+- **Errore.** Il MAE medio di A così ottenuto è 1,18 °C.
+- **Scelta di XGBoost.** Si usa XGBoost, non Random Forest (il migliore in
+  CV), perché i valori SHAP esatti si sommano esattamente alla previsione
+  mostrata.
+- **B.** È la previsione leave-one-block-out del Ridge S2.
+
+Il backend legge l'export tramite `UHAI_SUHI_MAPS_DIR` (vedere
+`backend/README.md`).
+
+```bash
+suhi/.venv/bin/python suhi/export_maps.py --a-dataset data/reports/suhi-a-dataset-20261110-run02 --b-dataset data/reports/suhi-b-dataset-20261110-run02 --ab-model data/reports/suhi-ab-model-20261110-run02 --output data/reports/suhi-maps-NEW
+```
+
 ## Prossimi passi possibili
 
 1. **Precipitazioni.** Acquisirle (per esempio SIR B13011) e verificare se
    spiegano casi come il 4 giugno.
 2. **Edifici e impermeabilizzazione.** Da fonti aperte verificate, con
    un'ablazione con e senza il layer.
-3. **Piattaforma.** Esporre mappe A, B e SUHI e mappe SHAP nella
-   piattaforma Web GIS.
+3. **Piattaforma.** Inferenza su richiesta e mappe per le date senza Landsat
+   (oggi il Web GIS mostra solo le 33 date esportate).

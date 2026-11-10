@@ -765,3 +765,11 @@ rivalutato solo dopo i risultati e su richiesta del maintainer.
   adottato** (`uhai.suhi_rural_reference`, media pesata per area). Le altre
   varianti sono solo analisi di sensibilità da riportare nella tesi, non
   alternative operative.
+- Web GIS (10 novembre 2026): sezione «Surface urban heat island» in Explore
+  con mappe per data di LST, A e SUHI osservati, A e SUHI del modello e SHAP
+  per gruppo. Le mappe sono file prodotti da `suhi/export_maps.py` (XGBoost
+  in cross-fitting temporale; MAE medio di A 1,18 °C) e serviti in sola
+  lettura da `/api/v1/suhi/maps*` tramite `UHAI_SUHI_MAPS_DIR`, con verifica
+  SHA-256; non vanno caricate nel database. La griglia EPSG:32632 è
+  riproiettata da OpenLayers tramite proj4 (`frontend/src/map/suhiLayer.ts`).
+  Ogni layer dichiara se è osservato, derivato, modello o spiegazione.

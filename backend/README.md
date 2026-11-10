@@ -512,3 +512,27 @@ ST_Transform to EPSG:4326. Independently simplified adjacent boundaries can
 have small visual discrepancies; these are not authoritative analysis geometry.
 Response metadata states both CRSs and simplification tolerance. The frontend
 loads this small regional catalog once, then searches and filters locally.
+
+<a id="suhi-maps-api"></a>
+
+## API delle mappe SUHI (sola lettura, basata su file)
+
+Endpoint che servono le mappe esportate da `suhi/export_maps.py`. Non leggono
+né scrivono il database: i risultati del modello restano fuori dalle tabelle
+operative.
+
+| Endpoint | Contenuto |
+|---|---|
+| `GET /api/v1/suhi/maps` | indice: date, layer (`observed`/`derived`/`model`/`explanation`), unità, scale dei colori, valori di scena (B, riferimento rurale, mediana comunale), limiti |
+| `GET /api/v1/suhi/maps/grid` | griglia a 100 m in EPSG:32632: bounds, shape, `iy`/`ix` (riga 0 a nord) e `cell_row`/`cell_col` |
+| `GET /api/v1/suhi/maps/{date}/{layer_id}` | un valore per cella nell'ordine della griglia, in centesimi di °C (`scale` = 0.01); `null` = nessun valore |
+
+- **Configurazione.** `UHAI_SUHI_MAPS_DIR` indica la directory dell'export,
+  assoluta o relativa alla radice del repository. Se manca, o se un file non
+  corrisponde all'hash SHA-256 del manifest, la risposta è 503. Data o layer
+  sconosciuti danno 404. L'API meteo non è influenzata.
+- **Implementazione.** `app/services/suhi_maps.py` (nessuna dipendenza
+  numerica), `app/routers/suhi.py`, `app/schemas/suhi.py`.
+- **Test.** `tests/test_suhi_maps.py` usa un export sintetico e non richiede
+  il database.
+

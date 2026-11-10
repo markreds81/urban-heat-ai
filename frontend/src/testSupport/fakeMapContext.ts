@@ -10,6 +10,7 @@
  */
 import type Feature from 'ol/Feature'
 import Draw from 'ol/interaction/Draw'
+import ImageLayer from 'ol/layer/Image'
 import VectorLayer from 'ol/layer/Vector'
 import VectorSource from 'ol/source/Vector'
 import View from 'ol/View'
@@ -93,6 +94,7 @@ export function createFakeMapContext(): FakeMapContext {
     municipalityLayer,
     radiusSource,
     radiusLayer,
+    suhiLayer: new ImageLayer({ visible: false }),
   } as unknown as MapContext
 
   return {

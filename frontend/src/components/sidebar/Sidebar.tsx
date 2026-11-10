@@ -1,6 +1,7 @@
 import type { MunicipalitiesController } from '../../hooks/useMunicipalities'
 import type { MapSelectionController } from '../../hooks/useMapSelection'
 import type { MeteoLayerController } from '../../hooks/useMeteoLayer'
+import type { SuhiMapsController } from '../../hooks/useSuhiMaps'
 import type { AoiSummary } from '../../types/aoi'
 import { DetailsTab } from './DetailsTab'
 import { ExploreTab } from './ExploreTab'
@@ -19,6 +20,7 @@ interface SidebarProps {
   isBaseLayerVisible: boolean
   onBaseLayerVisibleChange: (visible: boolean) => void
   municipalities?: MunicipalitiesController
+  suhi?: SuhiMapsController
   meteo: MeteoLayerController
   mapSelection: MapSelectionController
   aoi: AoiSummary | null
@@ -37,6 +39,7 @@ export function Sidebar({
   onBaseLayerVisibleChange,
   meteo,
   municipalities,
+  suhi,
   mapSelection,
   aoi,
 }: SidebarProps) {
@@ -53,6 +56,7 @@ export function Sidebar({
             isBaseLayerVisible={isBaseLayerVisible}
             onBaseLayerVisibleChange={onBaseLayerVisibleChange}
             municipalities={municipalities}
+            suhi={suhi}
             meteo={meteo}
             aoi={aoi}
           />

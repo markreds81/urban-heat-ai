@@ -70,7 +70,10 @@ implementate. Un modello diretto della SUHI è stato addestrato usando il
 riferimento rurale comunale QGIS e ingressi completi satellitari, meteorologici
 urbani e statici. Consultare [metodo e riproduzione](suhi/README.md) e
 [valutazione e limiti](suhi/RESULTS.md). In assenza di ingressi obbligatori non
-viene prodotta alcuna previsione; l’inferenza del modello non è integrata nel Web GIS.
+viene prodotta alcuna previsione. Il modello corrente in due componenti (A + B) è
+descritto in [suhi/MODELLO_SPAZIALE.md](suhi/MODELLO_SPAZIALE.md); le sue mappe
+già calcolate sono consultabili nel Web GIS (vedere «Mappe SUHI nel Web GIS»).
+Il Web GIS non esegue inferenza: mostra file esportati in precedenza.
 
 <a id="sidebar-organization-explore-and-details-tabs"></a>
 
@@ -230,10 +233,48 @@ viene prodotta alcuna previsione; l’inferenza del modello non è integrata nel
 
 ### Funzionalità non ancora implementate
 
-Servizi WMS/WMTS, acquisizione automatica dei dati, calcolo LST/UHI nel Web GIS,
-modelli AI validati, persistenza dell’AOI e qualsiasi interpolazione o
+Servizi WMS/WMTS, acquisizione automatica dei dati, calcolo LST/UHI o inferenza
+del modello nel Web GIS (le mappe SUHI sono file esportati), modelli AI validati, persistenza dell’AOI e qualsiasi interpolazione o
 campionamento spaziale o temporale (calendario e grafico delle stazioni mostrano
 esattamente quanto osservato, mai una serie completata o ricampionata).
+
+<a id="suhi-maps-web-gis"></a>
+
+### Mappe SUHI nel Web GIS
+
+Nella scheda **Explore** la sezione «Surface urban heat island» mostra, per
+ciascuna delle 33 acquisizioni Landsat del modello, una mappa a scelta tra:
+
+| Mappa | Tipo | Contenuto |
+|---|---|---|
+| Land surface temperature | osservato | LST Landsat della cella |
+| Anomaly A (observed) | derivato | LST − mediana comunale |
+| SUHI (observed) | derivato | LST − riferimento rurale adottato |
+| Anomaly A (model) | modello | previsione XGBoost, data esclusa dal training |
+| SUHI (model) | modello | A previsto + B previsto |
+| SHAP: <gruppo> | spiegazione | contributo SHAP di un gruppo di feature ad A previsto |
+
+- **Valori di scena.** Per la data scelta la sezione riporta mediana
+  comunale, riferimento rurale, intensità B osservata e prevista, SUHI medio
+  del poligono urbano ed errore del modello A.
+- **Lettura puntuale.** Il valore della cella sotto il puntatore viene
+  mostrato nella sezione.
+- **Scale dei colori.** Ogni layer ha una scala comune a tutte le date; le
+  mappe SHAP condividono un'unica scala, così le intensità sono confrontabili
+  tra gruppi.
+- **Celle vuote.** Mancano dove non c'è LST Landsat valida o un predittore
+  completo: non viene riempito nulla.
+
+**CRS.** La griglia è a 100 m in EPSG:32632 e viene disegnata come immagine
+in quella proiezione. OpenLayers la riproietta esplicitamente in EPSG:3857
+tramite proj4 (`frontend/src/map/suhiLayer.ts`).
+
+**Origine dei dati.** Le mappe non sono nel database. Le produce
+`suhi/export_maps.py` (vedere `suhi/MODELLO_SPAZIALE.md`) e il backend le
+legge, in sola lettura e con verifica SHA-256, dalla directory indicata da
+`UHAI_SUHI_MAPS_DIR` (`backend/.env.example`). Senza questa variabile la
+sezione segnala che le mappe non sono disponibili; il resto della
+piattaforma continua a funzionare.
 
 <a id="backend-read-api"></a>
 
@@ -271,7 +312,7 @@ urban-heat-ai/
 │   └── tests/
 ├── database/            # initialization SQL and database documentation
 ├── scripts/             # MeteoHub importer and tests
-├── suhi/                # SUHI pipelines: direct baseline and spatial component A (see suhi/MODELLO_SPAZIALE.md)
+├── suhi/                # SUHI pipelines: direct baseline, A + B model, map export (see suhi/MODELLO_SPAZIALE.md)
 ├── docker-compose.yaml  # persistent development PostGIS service (+ optional backend profile)
 ├── AGENTS.md            # guidelines for AI agents working on this repository
 ├── README.md
@@ -472,8 +513,8 @@ arrestato; soltanto il pannello meteorologico ne segnala l’indisponibilità.
 - Acquisizione automatica e visualizzazione Web GIS delle osservazioni climatiche/ambientali.
 - Validazione indipendente stagionale e su altri anni e miglioramento delle
   prestazioni sulle anomalie SUHI estreme.
-- Integrazione nel Web GIS della pipeline esistente delle variabili predittive
-  SUHI e dei contratti espliciti di inferenza.
+- Inferenza del modello SUHI su richiesta nel Web GIS (oggi si consultano
+  soltanto mappe esportate) e mappe per le date senza Landsat.
 
 <a id="license-and-data-attribution"></a>
 
