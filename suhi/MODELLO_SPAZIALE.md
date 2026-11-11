@@ -574,6 +574,40 @@ Il backend legge l'export tramite `UHAI_SUHI_MAPS_DIR` (vedere
 suhi/.venv/bin/python suhi/export_maps.py --a-dataset data/reports/suhi-a-dataset-20261110-run02 --b-dataset data/reports/suhi-b-dataset-20261110-run02 --ab-model data/reports/suhi-ab-model-20261110-run02 --output data/reports/suhi-maps-NEW
 ```
 
+## Pacchetto dei risultati per la tesi
+
+`suhi/thesis_pack.py` raccoglie in una sola cartella figure (PNG a 300 dpi e
+PDF) e tabelle (CSV e Markdown) con etichette e didascalie in italiano.
+Legge solo i run definitivi, ne verifica gli hash e rifiuta quelli marcati
+`INVALIDATO.md`. Non ricalcola nulla e scrive un indice (`INDICE.md`) con
+didascalie e run sorgenti di ogni elemento.
+
+```bash
+suhi/.venv/bin/python suhi/thesis_pack.py --output data/reports/tesi-risultati-NEW
+```
+
+Run corrente: `data/reports/tesi-risultati-20261111`, con 9 figure e
+7 tabelle:
+
+- **Figure:**
+  1. disponibilità delle scene;
+  2. scomposizione A + B;
+  3. errore di A;
+  4. interpretazione SHAP;
+  5. componente B;
+  6. confronto con il modello diretto;
+  7. sensibilità del riferimento rurale;
+  8. ablazioni;
+  9. mappe del modello.
+- **Tabelle:**
+  1. componente A;
+  2. importanza dei gruppi;
+  3. componente B;
+  4. ricomposizione e confronto;
+  5. sensibilità;
+  6. ablazioni;
+  7. dati e fonti.
+
 ## Prossimi passi possibili
 
 1. **Precipitazioni.** Acquisirle (per esempio SIR B13011) e verificare se
