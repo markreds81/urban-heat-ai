@@ -45,6 +45,24 @@ CONTEXT_FEATURES = (
 )
 FEATURES = TERRAIN_FEATURES + LANDCOVER_FEATURES + SOLAR_FEATURES + SPECTRAL_FEATURES + CONTEXT_FEATURES
 
+# Optional urban covariates from ISPRA's Carta nazionale del consumo di suolo
+# (10 m, EPSG:7794): shares of the 10 m pixels of each 100 m cell. They extend
+# the base set only in the ablation feature sets below; FEATURES is unchanged
+# so earlier runs stay reproducible.
+ISPRA_FEATURES = ["consumed_soil", "buildings_share", "paved_share"] + [
+    f"{v}_ctx{w}" for v in ["consumed_soil", "buildings_share"] for w in CONTEXT_WINDOWS]
+# Optional heights from the Regione Toscana DSM 2021 (1 m) minus the 10 m DTM
+# (suhi/heights.py): m above ground and m3 of volume per m2 of cell.
+HEIGHT_FEATURES = ["surface_height", "building_volume", "tree_volume"] + [
+    f"{v}_ctx{w}" for v in ["building_volume", "tree_volume"] for w in CONTEXT_WINDOWS]
+FEATURE_SETS = {"base": FEATURES, "ispra": FEATURES + ISPRA_FEATURES, "heights": FEATURES + HEIGHT_FEATURES}
+
+# Official legend of the 2025 edition (Legenda_QGIS_2025_v8.qml); 255 is NoData.
+ISPRA_CONSUMED_CODES = [1, 11, 12, 111, 112, 113, 114, 115, 116, 117, 118, 121, 122, 123, 124, 125, 126]
+ISPRA_BUILDING_CODES = [111]
+ISPRA_PAVED_CODES = [112, 113, 116]
+ISPRA_NODATA = 255
+
 # Feature groups used to aggregate SHAP values for interpretation.
 GROUPS = {
     "vegetation": ["ndvi", "ndvi_ctx300", "ndvi_ctx900", "tree_ctx300", "tree_ctx900",
@@ -57,6 +75,15 @@ GROUPS = {
     "terrain": ["elevation", "slope", "northness", "eastness"],
     "solar geometry": ["solar_elevation", "cos_incidence"],
 }
+
+ISPRA_GROUP = {"soil sealing (ISPRA)": ISPRA_FEATURES, "heights (DSM 2021)": HEIGHT_FEATURES}
+
+
+def groups_for(features: list[str]) -> dict[str, list[str]]:
+    """SHAP/permutation groups restricted to (and covering) the given features."""
+    groups = {g: [c for c in cols if c in features] for g, cols in {**GROUPS, **ISPRA_GROUP}.items()}
+    return {g: cols for g, cols in groups.items() if cols}
+
 
 # Columns that must never be predictors (target, its sources and evaluation metadata).
 FORBIDDEN_PREDICTORS = {"target_a", "landsat_temperature", "municipal_median", "target_coverage",
@@ -145,6 +172,39 @@ def average_to_grid(values, src_transform, src_epsg, grid: Grid, nodata=-9999.0)
     reproject(valid.astype("float32"), coverage, **common)
     mean[mean == nodata] = np.nan
     return mean, coverage
+
+
+def class_shares_to_grid(path, grid: Grid, classes: dict[str, list[int]], nodata: int):
+    """Shares of categorical 10 m classes in every analysis cell, from any CRS.
+
+    Reads only the window of the source raster covering the grid (plus a
+    margin) and area-averages 0/1 class masks onto the grid with an explicit
+    reprojection. Returns ({name: share}, coverage); NoData pixels count as
+    missing, so shares are relative to the valid pixels.
+    """
+    import rasterio
+    from rasterio.warp import transform_bounds
+    from rasterio.windows import Window, from_bounds
+
+    with rasterio.open(path) as ds:
+        left, bottom, right, top = transform_bounds(f"EPSG:{GRID_SRID}", ds.crs, grid.xmin, grid.ymin,
+                                                    grid.xmax, grid.ymax, densify_pts=21)
+        margin = 10 * max(ds.res)
+        window = from_bounds(left - margin, bottom - margin, right + margin, top + margin, ds.transform)
+        # Clip to the raster extent so the window transform matches the data read.
+        window = window.round_offsets().round_lengths().intersection(Window(0, 0, ds.width, ds.height))
+        codes = ds.read(1, window=window)
+        transform = ds.window_transform(window)
+        epsg = ds.crs.to_epsg()
+    if epsg is None:
+        raise ValueError(f"{path} has no EPSG code; refusing an implicit CRS")
+    valid = codes != nodata
+    shares = {}
+    for name, members in classes.items():
+        mask = np.where(valid, np.isin(codes, members).astype(float), np.nan)
+        shares[name], _ = average_to_grid(mask, transform, epsg, grid)
+    _, coverage = average_to_grid(np.where(valid, 1.0, np.nan), transform, epsg, grid)
+    return shares, coverage, epsg
 
 
 def focal_mean(array, size: int, min_fraction: float):

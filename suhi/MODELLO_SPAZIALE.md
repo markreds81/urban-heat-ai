@@ -403,6 +403,149 @@ Sentinel-2. Ogni run salva policy, codice, hash, versioni, predizioni fuori
 fold, SHAP e figure. Nessuna tabella o vista del database viene creata o
 modificata.
 
+## Covariate urbane ISPRA: ablazione (10 novembre 2026)
+
+**Fonte.** ISPRA, *Carta nazionale del consumo di suolo*:
+- edizione 2025, anno di riferimento 2025, file `SC_2025_RDN_v8.tif`;
+- raster nazionale a 10 m in EPSG:7794 (RDN2008 / Italy zone), `uint8`,
+  NoData 255;
+- licenza CC BY 4.0 IT;
+- scaricato dal sito ISPRA (`groupware.sinanet.isprambiente.it`) il 10
+  novembre 2026, con autorizzazione del maintainer;
+- conservato come originale in `Vault/UHAI/Arezzo/data/ispra/raw/`, SHA-256
+  `0c1314d64db572ab4b0da4936b765c973b45adc9ce6cf0746c42ec5c4d07df28`.
+
+**Classi.** Le classi seguono la legenda ufficiale
+`Legenda_QGIS_2025_v8.qml`:
+
+| Feature | Codici ISPRA |
+|---|---|
+| `consumed_soil` | 1, 11, 12, 111–118, 121–126 (consumo di suolo) |
+| `buildings_share` | 111 (edifici, fabbricati) |
+| `paved_share` | 112, 113, 116 (strade pavimentate, sede ferroviaria, altre aree pavimentate) |
+
+**Calcolo delle frazioni.**
+- Ogni frazione è calcolata sui pixel validi a 10 m della cella da 100 m,
+  dopo una riproiezione esplicita da EPSG:7794 a EPSG:32632; si legge solo
+  la finestra che copre la griglia.
+- Si aggiunge il contesto a 300 e 900 m di suolo consumato ed edifici.
+- Il codice 1 (consumo non sottoclassificato) conta come consumato ma non
+  come pavimentato.
+- I codici 2 e 201–206 contano come non consumati.
+- Le covariate di base restano identiche (`suhi-a-static-20261110-run02`).
+- Valori ottenuti: suolo consumato 8,6% nel comune e 56% nel poligono
+  urbano; edifici 21% nel poligono urbano.
+
+**Ablazione** (`suhi/spatial_ablation.py`, run
+`suhi-a-ablation-ispra-20261110`). Confronta `base` e `ispra` sulle stesse
+1.187.114 righe, con la stessa CV diagonale, lo stesso sottocampione di
+training per fold e gli stessi iperparametri:
+
+| Modello | MAE per data, base | MAE per data, ISPRA | Differenza (IC 95%) | Differenza nelle celle urbane (IC 95%) |
+|---|---:|---:|---:|---:|
+| Ridge | 1,369 | 1,373 | +0,004 [−0,003, +0,012] | +0,023 [−0,049, +0,107] |
+| Random Forest | 1,145 | 1,147 | +0,002 [−0,001, +0,007] | −0,005 [−0,025, +0,016] |
+| XGBoost | 1,227 | 1,228 | +0,001 [−0,007, +0,008] | +0,003 [−0,031, +0,034] |
+
+Valori in °C; intervalli con bootstrap a blocchi di 8 giorni.
+
+**Esito: nessun miglioramento misurabile.** Tutte le differenze sono
+inferiori a 0,03 °C e gli intervalli contengono lo zero. Con SHAP il gruppo
+ISPRA pesa 0,10 °C su tutte le celle e 0,23 °C su quelle urbane, contro
+3,47 °C della vegetazione nelle celle urbane.
+
+**Interpretazione.** L'informazione su edificato e superfici impermeabili è
+già contenuta, alla scala di 100 m, nei predittori esistenti: NDBI e
+luminosità ottica di Sentinel-2, frazioni WorldCover e loro contesto.
+
+**Decisione.** Il modello di riferimento resta `base`; le mappe del Web GIS
+e la componente B non cambiano. È un risultato da riportare nella tesi:
+l'aggiunta di dati urbanistici dedicati non spiega varianza ulteriore
+dell'anomalia LST diurna. Resta aperta l'altezza degli edifici e degli alberi
+(LiDAR), che nessuno dei predittori attuali descrive.
+
+## Altezze dal DSM 2021: ablazione (11 novembre 2026)
+
+**Fonte.** Regione Toscana, DSM 2021 da autocorrelazione di immagini:
+- 1 m, volo dal 20/7/2021 al 21/8/2021, licenza CC BY 4.0, titolarità della
+  Regione Toscana; citazione: "Fonte dei dati: Regione Toscana – DSM 2021";
+- 74 fogli `DSM_<elemento>.zip` (1,58 GB) scaricati l'11 novembre 2026, con
+  autorizzazione del maintainer, dal link indicato nella scheda ufficiale di
+  ogni foglio (`.../geoscopio/download/altimetria/DSM_autocorrelazione_2021/`);
+- il foglio 299024 risponde 404;
+- originali in `Vault/UHAI/Arezzo/data/dsm2021/raw/`; SHA-256 e URL in
+  `data/dsm2021/download_manifest.json`.
+
+Durante la lavorazione 9 zip sono spariti dalla cartella sincronizzata con
+Google Drive. Sono stati riscaricati e coincidono byte per byte (stesso
+SHA-256).
+
+Non usato: il LiDAR 2019–2021, che è "solo per enti pubblici".
+
+**CRS.** Gli ASCII grid non hanno `.prj`. Metadati e quadro di unione
+dichiarano RDN2008 / UTM 32N (EPSG:6707): ogni foglio viene controllato
+contro il quadro di unione (angolo di origine entro 1 m, griglia contenuta
+nel riquadro; 3 fogli di confine con l'Umbria sono più piccoli del riquadro).
+
+**Calcolo (`suhi/heights.py`).**
+- Altezza sopra il terreno = DSM − DTM a 10 m, interpolato bilinearmente
+  sul foglio.
+- Edifici dalla classe ISPRA 111, alberi dalla classe WorldCover 10, con
+  ricampionamento nearest.
+- Feature per cella:
+  - `surface_height`: altezza media sopra il terreno;
+  - `building_volume` e `tree_volume`: m³ per m² di cella, somma delle
+    altezze positive;
+  - contesto a 300 e 900 m dei due volumi.
+- Una cella riceve un valore solo se ha almeno l'80% di pixel DSM validi;
+  oggi tutte le 38.479 celle ne hanno uno.
+- Le trasformazioni EPSG:7794/3003 → 6707 → 32632 sono esplicite.
+
+**Plausibilità** (run `suhi-a-static-20261111`; le covariate precedenti
+restano identiche):
+- altezza implicita degli edifici, nelle celle con più del 20% di edifici:
+  mediana 6,3 m, 90° percentile 11,6 m;
+- alberi nelle celle boscose: mediana 7,5 m;
+- campi: circa 0 m (mediana −0,18 m, 5°–95° percentile −2,0 / +2,3 m).
+
+Il DSM è fotogrammetrico e il DTM ha passo 10 m: le altezze dei singoli
+pixel hanno un errore dell'ordine di 1–2 m, ridotto dalla media su 100 m.
+
+**Ablazione** (run `suhi-a-ablation-heights-20261111`): stesse 1.187.114 righe
+e stessa CV dell'ablazione ISPRA.
+
+| Modello | MAE per data, base | MAE per data, altezze | Differenza (IC 95%) | Differenza nelle celle urbane (IC 95%) |
+|---|---:|---:|---:|---:|
+| Ridge | 1,369 | 1,356 | −0,014 [−0,032, +0,005] | −0,008 [−0,044, +0,029] |
+| Random Forest | 1,145 | 1,143 | −0,002 [−0,014, +0,009] | −0,003 [−0,021, +0,014] |
+| XGBoost | 1,227 | 1,209 | −0,018 [−0,031, −0,004] | −0,019 [−0,044, +0,007] |
+
+Valori in °C.
+
+**Esito.**
+- **XGBoost** migliora in modo statisticamente distinguibile da zero ma
+  piccolo, circa l'1,5%.
+- **Random Forest**, il modello migliore, non cambia.
+- **Celle urbane:** nessuna differenza distinguibile da zero.
+
+**SHAP.**
+- Il gruppo "altezze" pesa 1,06 °C (1,39 °C nelle celle urbane), ma quasi
+  tutto viene dal volume arboreo di contesto (`tree_volume_ctx900` 0,62,
+  `tree_volume_ctx300` 0,43). Il peso della vegetazione scende in parallelo
+  da 2,35 a 1,57 °C.
+- Il volume edificato pesa al massimo 0,04 °C.
+
+**Interpretazione.** Il volume arboreo è una descrizione tridimensionale
+della stessa vegetazione già rappresentata da copertura arborea e NDVI: il
+modello la preferisce, ma l'informazione aggiunta è minima. L'altezza degli
+edifici, a 100 m e di giorno, non spiega l'anomalia LST oltre a quanto già
+spiegano gli altri predittori.
+
+**Decisione.** Il modello di riferimento resta `base`. Il risultato da
+riportare nella tesi: né l'impermeabilizzazione né le altezze di edifici e
+alberi migliorano sensibilmente il modello, perché a questa scala la
+vegetazione del vicinato e il terreno spiegano già la variabilità spaziale.
+
 ## Mappe per il Web GIS
 
 `suhi/export_maps.py` esporta, per ognuna delle 33 date, 12 mappe in file JSON
@@ -435,7 +578,5 @@ suhi/.venv/bin/python suhi/export_maps.py --a-dataset data/reports/suhi-a-datase
 
 1. **Precipitazioni.** Acquisirle (per esempio SIR B13011) e verificare se
    spiegano casi come il 4 giugno.
-2. **Edifici e impermeabilizzazione.** Da fonti aperte verificate, con
-   un'ablazione con e senza il layer.
-3. **Piattaforma.** Inferenza su richiesta e mappe per le date senza Landsat
+2. **Piattaforma.** Inferenza su richiesta e mappe per le date senza Landsat
    (oggi il Web GIS mostra solo le 33 date esportate).

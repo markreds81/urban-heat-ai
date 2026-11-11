@@ -773,3 +773,23 @@ rivalutato solo dopo i risultati e su richiesta del maintainer.
   SHA-256; non vanno caricate nel database. La griglia EPSG:32632 è
   riproiettata da OpenLayers tramite proj4 (`frontend/src/map/suhiLayer.ts`).
   Ogni layer dichiara se è osservato, derivato, modello o spiegazione.
+- Covariate urbane ISPRA (10 novembre 2026): carta del consumo di suolo 2025
+  (`SC_2025_RDN_v8.tif`, EPSG:7794, CC BY 4.0 IT), scaricata con
+  autorizzazione del maintainer nel Vault (`data/ispra/raw/`), con classi
+  della legenda ufficiale. `spatial_static.py --ispra` aggiunge suolo
+  consumato, edifici, superfici pavimentate e il loro contesto
+  (`suhi-a-static-20261110-run02`); `spatial_ablation.py` confronta i
+  feature set sulle stesse righe. Risultato: nessun miglioramento (differenze
+  ≤0,005 °C su tutte le celle, IC 95% che contengono lo zero): il modello
+  di riferimento resta `base`. Copernicus HRL Imperviousness 2024 richiede
+  il download da parte del maintainer (account); non è ancora integrato.
+- Altezze (11 novembre 2026): il LiDAR regionale 2019–2021 è "solo per enti
+  pubblici" e non va usato. Si usa il DSM 2021 fotogrammetrico della Regione
+  Toscana (1 m, CC BY 4.0): 74 fogli scaricati con autorizzazione dal link
+  della scheda ufficiale (`data/dsm2021/raw/`, manifesto SHA-256 in
+  `data/dsm2021/download_manifest.json`; 299024 non disponibile).
+  `suhi/heights.py` calcola altezza media, volume edificato (ISPRA 111) e
+  volume arboreo (WorldCover 10) da DSM − DTM 10 m (`suhi-a-static-20261111`).
+  Ablazione `suhi-a-ablation-heights-20261111`: Random Forest invariato
+  (−0,002 °C), XGBoost −0,018 °C; il guadagno viene dal volume arboreo,
+  che sostituisce la copertura arborea. Il modello di riferimento resta `base`.

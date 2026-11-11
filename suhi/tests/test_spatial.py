@@ -156,6 +156,52 @@ class Sentinel2Indexing(unittest.TestCase):
         self.assertEqual(s2_footprint_check(cache, iy, ix, minimum=0.7), 0.75)
 
 
+class UrbanCovariates(unittest.TestCase):
+    def test_class_shares_from_a_categorical_raster(self):
+        import tempfile
+        import rasterio
+        from rasterio.transform import from_origin
+        from spatial_common import class_shares_to_grid
+        # One 100 m cell = 10 x 10 pixels at 10 m in EPSG:32632: 30 buildings (111),
+        # 20 generic consumption (1), 40 not consumed (2), 10 NoData (255).
+        codes = np.full((10, 10), 2, dtype="uint8")
+        codes[:3] = 111
+        codes[3:5] = 1
+        codes[9] = 255
+        grid = Grid(700000.0, 4800000.0, 700100.0, 4800100.0, 1, 1)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "codes.tif"
+            with rasterio.open(path, "w", driver="GTiff", width=10, height=10, count=1, dtype="uint8",
+                               crs="EPSG:32632", transform=from_origin(700000, 4800100, 10, 10), nodata=255) as ds:
+                ds.write(codes, 1)
+            shares, coverage, epsg = class_shares_to_grid(path, grid, {"consumed": [1, 111], "buildings": [111]}, 255)
+        self.assertEqual(epsg, 32632)
+        self.assertAlmostEqual(float(coverage[0, 0]), 0.9)
+        self.assertAlmostEqual(float(shares["consumed"][0, 0]), 50 / 90, places=5)
+        self.assertAlmostEqual(float(shares["buildings"][0, 0]), 30 / 90, places=5)
+
+    def test_ascii_grid_reader(self):
+        from heights import read_ascii_grid
+        text = (b"ncols 3\nnrows 2\nxllcorner 100.5\nyllcorner 200.0\ncellsize 1\nnodata_value -9999\n"
+                b"1 2 3\n4 -9999 6\n")
+        array, xll, yll, size = read_ascii_grid(text)
+        self.assertEqual((xll, yll, size), (100.5, 200.0, 1.0))
+        self.assertEqual(array.shape, (2, 3))
+        self.assertTrue(np.isnan(array[1, 1]))
+        self.assertEqual(float(array[0, 2]), 3.0)  # first data row is the northern row
+        with self.assertRaises(ValueError):
+            read_ascii_grid(text.replace(b"6\n", b"\n"))
+
+    def test_feature_sets_and_groups(self):
+        from spatial_common import FEATURE_SETS, ISPRA_FEATURES, groups_for
+        self.assertEqual(FEATURE_SETS["base"], FEATURES)
+        self.assertEqual(FEATURE_SETS["ispra"], FEATURES + ISPRA_FEATURES)
+        for features in FEATURE_SETS.values():
+            grouped = [f for cols in groups_for(features).values() for f in cols]
+            self.assertEqual(sorted(grouped), sorted(features))
+            self.assertFalse(set(features) & FORBIDDEN_PREDICTORS)
+
+
 class Contracts(unittest.TestCase):
     def test_no_target_leakage(self):
         self.assertFalse(set(FEATURES) & FORBIDDEN_PREDICTORS)
