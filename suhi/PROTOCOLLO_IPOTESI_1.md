@@ -243,3 +243,61 @@ ambigui.
 7. **Permutazione.** Gruppo `sentinel3` = `s3_lst`, `s3_distance`,
    `s3_offset_s`, aggiunto ai sette gruppi del modello A; permutazione entro
    data sui modelli M2 e M3.
+
+## 13. Aggiunta — obiettivo del prodotto e test esterno, 12 novembre 2026
+
+Scritta dopo l'esito del paragrafo 8 (run `lst-fusion-model-20261112`) e dopo
+il conteggio dei giorni mappabili (`lst-fusion-mappable-days-20261112`, solo
+coperture), **prima** di leggere qualsiasi valore delle scene di test qui
+definite. I verdetti del paragrafo 8 restano invariati.
+
+**Obiettivo.** Il maintainer conferma come obiettivo principale la produzione
+di mappe di LST e SUHI nei giorni senza Landsat utilizzabile (179 giorni con
+Sentinel-3 su ≥80% delle celle comunali, contro le 33 date della coorte). La
+caratterizzazione delle anomalie nelle date osservate (modello A) è un
+obiettivo secondario, nato dopo il modello diretto e dichiarato come tale.
+
+**Domanda del test esterno.** I modelli validati sulle 33 date limpide
+mantengono le loro prestazioni nei giorni parzialmente nuvolosi, cioè nelle
+condizioni d'uso del prodotto?
+
+**Scene di test.** Scene Landsat della consegna escluse dalla coorte per
+copertura comunale insufficiente (`insufficient_municipal_coverage`) che:
+
+1. non sono mai state usate da alcun modello: si escludono il 9 novembre 2025
+   e il 21 giugno 2026, usati dal modello diretto;
+2. hanno un granulo Sentinel-3 secondo le regole del paragrafo 4 (±60 minuti,
+   il più vicino nel tempo) che copre almeno l'80% delle celle comunali;
+3. distano più di 24 ore da ogni acquisizione della coorte (stesso embargo
+   della validazione);
+4. hanno almeno 1.000 celle etichettate e complete.
+
+Le scene escluse da ciascuna regola sono elencate nel report. Etichette,
+predittori e assegnazione Sentinel-3 seguono esattamente le regole dei
+paragrafi 3–4 e 12, senza la soglia dell'80% di copertura Landsat. Nessuna
+imputazione.
+
+**Modelli.** M0–M4 e i controlli di plausibilità, addestrati una sola volta
+su tutte le righe delle 33 date della coorte con la procedura dei fold
+(massimo 20.000 celle per data, peso uguale per data, seme 20261110,
+iperparametri invariati). Nessuna modifica dopo questo addestramento.
+
+**Metrica e regole.** Identiche al paragrafo 8 e al paragrafo 12.4: MAE per
+data della LST; confronti M1 contro M0, M2 contro M1, M3 contro M1; bootstrap
+dei blocchi di 8 giorni delle date di test (stessa origine temporale), 10.000
+ricampionamenti, correzione di Holm a 0,05. Gli esiti si riportano qualunque
+siano. Se i verdetti differiscono da quelli del paragrafo 8, la tesi riporta
+entrambi e li discute.
+
+**Metriche descrittive.** MAE per data di ciascun modello rispetto alla stima
+della validazione incrociata; MAE per scena in funzione della copertura
+valida (correlazione di Spearman); MAE delle celle entro 300 m da una cella
+comunale non valida (possibile contaminazione da nubi) e oltre; MAE per
+stagione. La SUHI non è valutata: con meno dell'80% delle celle valide il
+riferimento rurale ufficiale non è definito.
+
+**Limiti dichiarati.** Le scene sono state contate e se ne conosce la
+copertura, ma nessun valore di temperatura è stato letto. I pixel vicini
+alle nubi possono essere contaminati anche se la QA li indica come limpidi.
+Due delle scene escluse dalla regola 1 e l'intera consegna appartengono allo
+stesso anno: non è un test su un anno indipendente.

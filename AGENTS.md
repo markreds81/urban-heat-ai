@@ -824,3 +824,29 @@ rivalutato solo dopo i risultati e su richiesta del maintainer.
 - Contesto: Sigeo sostiene il percorso di studi del maintainer per acquisire
   competenze di AI e Machine Learning riutilizzabili nei propri progetti; la
   tesi va valutata come lavoro di data science applicato alle isole di calore.
+
+
+## Esito dell'esperimento dell'ipotesi 1 — 12 novembre 2026
+
+- Protocollo `suhi/PROTOCOLLO_IPOTESI_1.md` (commit 19c1538, chiarimenti
+  14c4b64, codice 7092404, tutti precedenti all'esecuzione). Run:
+  `lst-fusion-phase0-20261112`, `lst-fusion-dataset-20261112`,
+  `lst-fusion-model-20261112`. Fold verificati identici al modello A
+  (237.144 righe di test, nessuna differenza).
+- Fase 0: tutte le 33 date con Sentinel-3 su ≥91% delle celle comunali; la
+  consegna SLSTR è ritagliata sul comune.
+- MAE per data della LST: M0 calibrazione 3,32 °C, M1 Ridge 2,78, M2 Random
+  Forest 4,47, M3 XGBoost 5,38, M4 4,58. Verdetti a regola fissata (Holm
+  0,05): M1 contro M0 **conferma** (Δ 0,54 °C); M2 contro M1 e M3 contro M1
+  **smentita** (Δ −1,69 e −2,60 °C).
+- Diagnosi a posteriori, non parte delle regole: gli alberi descrivono meglio
+  la distribuzione entro la scena (correlazione mediana entro data 0,95
+  contro 0,86 del Ridge) ma sbagliano il livello della scena (errore medio
+  assoluto del livello per data 4,3–5,2 °C contro 1,9). Predittori costanti
+  entro la data (`solar_elevation`, `s3_offset_s`) identificano la data e
+  permettono agli alberi di memorizzare il livello delle date di
+  addestramento. Qualsiasi variante che ne derivi è esplorativa e richiede
+  un nuovo protocollo.
+- SUHI ricavata (secondaria): M2 1,97 °C, M3 2,19, M1 2,71 per data; non
+  confrontabile direttamente con A + B (righe e stimatore del riferimento
+  diversi).
