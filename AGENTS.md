@@ -793,3 +793,34 @@ rivalutato solo dopo i risultati e su richiesta del maintainer.
   Ablazione `suhi-a-ablation-heights-20261111`: Random Forest invariato
   (−0,002 °C), XGBoost −0,018 °C; il guadagno viene dal volume arboreo,
   che sostituisce la copertura arborea. Il modello di riferimento resta `base`.
+
+
+## Revoca del rifiuto della stima LST e adozione dell'ipotesi 1 — 12 novembre 2026
+
+- Il maintainer revoca il rifiuto dell'8 novembre 2026 sulla stima della LST:
+  stimare la LST a scala fine è di nuovo un obiettivo ammesso. La regola "non
+  sostituire la stima della LST alla previsione della SUHI" non è più
+  vincolante; la SUHI resta un prodotto derivato dalla LST con il riferimento
+  rurale adottato (`uhai.suhi_rural_reference`, media pesata per area).
+- Il codice, i modelli e le previsioni della LST v1 cancellati non vanno
+  ripristinati dalla cronologia Git: il nuovo lavoro riparte da un protocollo
+  scritto e approvato prima dell'esecuzione.
+- Si adotta la proposta del documento `Analisi ipotesi modello.md` del Vault,
+  concordata con i responsabili Sigeo: **ipotesi 1** (stima ML della LST a
+  100 m da LST Sentinel-3 e covariate fini) come modello principale,
+  **ipotesi 2** (calibrazione lineare Sentinel-3 → Landsat aggregato) come
+  baseline. Domanda di ricerca: in quale misura covariate territoriali e un
+  modello ML migliorano, rispetto alla calibrazione intersensore, la stima
+  della LST a scala fine su date non usate in addestramento.
+- La prima parte di quel documento è una conversazione con un chatbot: i
+  valori di accuratezza e i parametri fisici che contiene non sono verificati
+  e non vanno citati come risultati o riferimenti.
+- I modelli diretto e A + B restano analisi esplorative già eseguite sulle
+  stesse 33 date: vanno dichiarati come tali, non presentati come ipotesi
+  iniziali. Le date sono già state esaminate.
+- Le stazioni restano un riscontro qualitativo, mai una verità a terra della
+  LST. Modello LST → temperatura dell'aria, kriging, multi-city e reti
+  neurali restano fuori dallo studio.
+- Contesto: Sigeo sostiene il percorso di studi del maintainer per acquisire
+  competenze di AI e Machine Learning riutilizzabili nei propri progetti; la
+  tesi va valutata come lavoro di data science applicato alle isole di calore.
