@@ -198,3 +198,48 @@ Sono associazioni descritte dal modello, non effetti causali.
 - Modello diretto e A + B sono presentati come analisi esplorative precedenti.
 - L'esito del paragrafo 8 determina le affermazioni principali, qualunque esso
   sia.
+
+## 12. Chiarimenti di implementazione — 12 novembre 2026, prima dell'addestramento
+
+Scritti dopo la fase 0 (che contiene solo conteggi di copertura) e prima di
+qualsiasi addestramento o punteggio. Non cambiano domanda, coorte, modelli,
+validazione né regole di decisione; precisano punti che il testo lasciava
+ambigui.
+
+1. **Ingressi di M1–M4.** Il paragrafo 4 elenca tre ingressi derivati da
+   Sentinel-3 (`s3_lst`, distanza dal centro `s3_distance`, scarto temporale
+   `s3_offset_s`); la tabella del paragrafo 6 li abbrevia in "`s3_lst` + 28
+   covariate". Vale il paragrafo 4: M1–M4 usano i tre ingressi Sentinel-3 più
+   le 28 covariate. M0 usa solo `s3_lst`. L'incertezza SLSTR è conservata come
+   provenienza, non come predittore.
+2. **Fold identici al modello A.** Fold temporali e spaziali sono assegnati
+   sull'intero dataset del modello A, con la stessa origine temporale e lo
+   stesso seme, prima di scartare le righe senza `s3_lst`.
+3. **M0.** In ogni fold, la media Landsat di ciascun supporto (data, centro
+   SLSTR) è calcolata su tutte le righe di addestramento del fold, prima del
+   sottocampionamento; la regressione α + β · `s3_lst` è stimata con minimi
+   quadrati pesati, con peso totale uguale per data.
+4. **Bootstrap e Holm.** 10.000 ricampionamenti dei blocchi di 8 giorni, seme
+   20261110. Per ogni confronto, Δ = MAE per data del modello più semplice
+   meno quello del più complesso (Δ > 0 favorisce il più complesso); p-value
+   bilaterale bootstrap = 2 · min(P(Δ* ≤ 0), P(Δ* ≥ 0)), con minimo 1/10.000.
+   Correzione di Holm a passi discendenti sui tre confronti principali,
+   livello complessivo 0,05: l'intervallo riportato per ciascun confronto ha
+   il livello corrispondente al suo passo (1 − 0,05/3, 1 − 0,05/2, 1 − 0,05).
+   Conferma se il confronto è significativo e Δ > 0, smentita se è
+   significativo e Δ < 0, altrimenti non conclusivo.
+5. **SUHI ricavata.** Per ogni data, la LST è stimata su tutte le celle
+   etichettate con `s3_lst` dal modello del fold che esclude quella data.
+   Riferimento rurale stimato = media della LST stimata pesata per l'area di
+   intersezione di ciascuna cella da 100 m con `uhai.suhi_rural_reference`
+   (trasformato esplicitamente da EPSG:3003 a EPSG:32632). La SUHI osservata
+   usa invece il riferimento ufficiale (`rural_temperature` del dataset B,
+   pixel con purezza ≥80%). I due stimatori del riferimento sono diversi: si
+   riporta anche lo scarto tra il riferimento pesato per celle calcolato
+   sulla LST osservata e quello ufficiale, per separare l'effetto dello
+   stimatore da quello del modello.
+6. **Controlli di plausibilità.** "Media di addestramento" = media della LST
+   di addestramento con peso uguale per data.
+7. **Permutazione.** Gruppo `sentinel3` = `s3_lst`, `s3_distance`,
+   `s3_offset_s`, aggiunto ai sette gruppi del modello A; permutazione entro
+   data sui modelli M2 e M3.
