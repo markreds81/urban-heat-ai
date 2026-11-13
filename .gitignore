@@ -67,3 +67,6 @@ coverage/
 
 # Local Obsidian configuration of the thesis folder
 tesi/.obsidian/
+
+# Claude Code local session/config directory
+.claude/
