@@ -64,3 +64,6 @@ coverage/
 
 # Independent database-based ML pilot environment
 .venv-pilot/
+
+# Local Obsidian configuration of the thesis folder
+tesi/.obsidian/
