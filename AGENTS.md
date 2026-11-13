@@ -850,3 +850,15 @@ rivalutato solo dopo i risultati e su richiesta del maintainer.
 - SUHI ricavata (secondaria): M2 1,97 °C, M3 2,19, M1 2,71 per data; non
   confrontabile direttamente con A + B (righe e stimatore del riferimento
   diversi).
+- Test esterno (paragrafo 13 del protocollo, commit e20e25e e 5b9ad58,
+  precedenti all'esecuzione; run `lst-fusion-external-dataset-20261112` e
+  `lst-fusion-external-test-20261112`): 16 scene Landsat parzialmente
+  nuvolose mai usate da alcun modello, 200.800 celle. Modelli addestrati una
+  sola volta sulle 33 date. MAE per data: M0 3,84 °C, M1 2,45, M2 4,31,
+  M3 4,93, M4 3,75. Verdetti identici alla validazione incrociata: M1 contro
+  M0 conferma (Δ 1,38 °C), M2 e M3 contro M1 smentita (Δ −1,86 e −2,48).
+  Descrittivo: M1 non peggiora vicino alle nubi (2,50 entro 300 m contro
+  2,48 oltre) e ha un bias medio di +1,17 °C; gli alberi peggiorano
+  soprattutto in inverno e primavera (M3 fino a 10,5 °C il 11 gennaio 2026),
+  mentre in estate e autunno sono vicini o migliori di M1. Modello di
+  riferimento per la LST: M1.
