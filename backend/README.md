@@ -546,7 +546,7 @@ legge o scrive il database.
 
 | Raccolta | Ruolo | Export | Variabile |
 |---|---|---|---|
-| `lst-sentinel3` | principale | `suhi/export_lst_maps.py`: LST e SUHI stimate dal modello M1 dell'ipotesi 1 | `UHAI_LST_MAPS_DIR` |
+| `lst-sentinel3` | principale | `suhi/export_lst_maps.py`: LST e SUHI stimate dal modello M1 dell'ipotesi 2 | `UHAI_LST_MAPS_DIR` |
 | `suhi-ab` | esplorativa | `suhi/export_maps.py`: mappe A + B delle 33 date Landsat, adattate al contratto comune | `UHAI_SUHI_MAPS_DIR` |
 
 | Endpoint | Contenuto |

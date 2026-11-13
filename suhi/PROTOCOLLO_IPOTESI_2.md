@@ -1,4 +1,4 @@
-# Protocollo sperimentale — Ipotesi 1: stima della LST a 100 m da Sentinel-3 e covariate
+# Protocollo sperimentale — Ipotesi 2: stima della LST a 100 m da Sentinel-3 e covariate
 
 **Stato: APPROVATO dal maintainer il 12 novembre 2026**, prima di qualsiasi
 esecuzione. La versione approvata è registrata in un commit prima di eseguire
@@ -105,7 +105,7 @@ finestra temporale, cambiare coorte o abbandonare l'ipotesi.
 
 | Codice | Modello | Ingressi |
 |---|---|---|
-| M0 | Calibrazione intersensore (ipotesi 2): media Landsat sul supporto = α + β · `s3_lst`, stimata in addestramento; ogni cella riceve la previsione del suo supporto | `s3_lst` |
+| M0 | Calibrazione intersensore (ipotesi 1): media Landsat sul supporto = α + β · `s3_lst`, stimata in addestramento; ogni cella riceve la previsione del suo supporto | `s3_lst` |
 | M1 | Ridge (alpha 1, predittori standardizzati) | `s3_lst` + 28 covariate |
 | M2 | Random Forest (iperparametri del modello A) | come M1 |
 | M3 | XGBoost (iperparametri del modello A) | come M1 |

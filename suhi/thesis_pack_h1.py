@@ -1,6 +1,6 @@
-"""Reproducible thesis pack for Hypothesis 1 (figures and tables in Italian).
+"""Reproducible thesis pack for Hypothesis 2 (figures and tables in Italian).
 
-Reads only the hash-verified Hypothesis 1 runs listed in RUNS and writes a new directory with figures
+Reads only the hash-verified Hypothesis 2 runs listed in RUNS and writes a new directory with figures
 (PNG 300 dpi + PDF), tables (CSV + Markdown), INDICE.md and a manifest. No model is trained. Values come from
 the stored reports; the post hoc level/pattern diagnostic is computed from the stored out-of-fold predictions
 and is labelled as post hoc.
@@ -208,7 +208,7 @@ def main(args):
         dict(dato="Stazioni ITIS, SkyTel, AirQino, SIR", uso="Nessuno nel modello principale", risoluzione="puntuale",
              periodo="vari", licenza="fornitori", note="temperatura dell'aria ≠ LST")])
     pack.table(t1, t1.rename(columns=str.capitalize), 1, "dati_fonti", "Dati e fonti",
-               "Dati usati dall'ipotesi 1 e dalle analisi esplorative.", ["dataset", "a_dataset"])
+               "Dati usati dall'ipotesi 2 e dalle analisi esplorative.", ["dataset", "a_dataset"])
 
     # --- Tabella 2: disponibilità ---------------------------------------------------------------
     sel = ext_ds["selection"]
@@ -322,9 +322,9 @@ def main(args):
                "permutando il gruppo entro ciascuna data. Associazioni descritte dal modello, non effetti causali.",
                ["model"])
 
-    lines = ["# Risultati per la tesi — ipotesi 1 (stima della LST da Sentinel-3 e covariate)", "",
+    lines = ["# Risultati per la tesi — ipotesi 2 (stima della LST da Sentinel-3 e covariate)", "",
              "Pacchetto generato da `suhi/thesis_pack_h1.py` dai run verificati con SHA-256. Nessun modello è "
-             "riaddestrato. Protocollo: `suhi/PROTOCOLLO_IPOTESI_1.md`, SHA-256 "
+             "riaddestrato. Protocollo: `suhi/PROTOCOLLO_IPOTESI_2.md`, SHA-256 "
              + ", ".join(f"`{h[:16]}…`" for h in sorted(protocol_hashes)) + ".", "",
              "## Run sorgenti", "", "| Chiave | Run | SHA-256 dell'elenco artefatti |", "|---|---|---|"]
     lines += [f"| {k} | `{v['run']}` | `{v['listing_sha256'][:16]}…` |" for k, v in sources.items()]

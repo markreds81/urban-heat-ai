@@ -1,4 +1,4 @@
-"""Phase 0 of the Hypothesis 1 protocol (suhi/PROTOCOLLO_IPOTESI_1.md): feasibility counts only.
+"""Phase 0 of the Hypothesis 2 protocol (suhi/PROTOCOLLO_IPOTESI_2.md): feasibility counts only.
 
 For each of the 33 cohort scenes of the component-A dataset it finds the valid daytime Sentinel-3 SLSTR
 centres within +/-60 minutes of the Landsat acquisition, selects the granule closest in time, assigns
@@ -27,7 +27,7 @@ from scipy.spatial import cKDTree
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from common import connection, log, save_json, sha  # noqa: E402
 
-PROTOCOL = Path(__file__).resolve().parent / "PROTOCOLLO_IPOTESI_1.md"
+PROTOCOL = Path(__file__).resolve().parent / "PROTOCOLLO_IPOTESI_2.md"
 WINDOW = timedelta(minutes=60)
 MAX_DISTANCE_M = 1500.0
 MIN_CELL_COVERAGE = 0.80
@@ -144,7 +144,7 @@ def main(args):
     pd.DataFrame(all_candidates).to_csv(out / "candidate_granules.csv", index=False)
     qualifying = int(frame.meets_coverage.sum())
     decision = "proceed" if qualifying >= MIN_DATES else "stop"
-    report = dict(protocol="suhi/PROTOCOLLO_IPOTESI_1.md", protocol_sha256=sha(PROTOCOL), phase=0,
+    report = dict(protocol="suhi/PROTOCOLLO_IPOTESI_2.md", protocol_sha256=sha(PROTOCOL), phase=0,
                   dataset=str(source), dates=len(frame), municipal_cells=len(cells),
                   rule=dict(window_minutes=60, max_distance_m=MAX_DISTANCE_M, min_cell_coverage=MIN_CELL_COVERAGE,
                             min_dates=MIN_DATES),

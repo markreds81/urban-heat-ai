@@ -72,7 +72,7 @@ urbani e statici. Consultare [metodo e riproduzione](suhi/README.md) e
 [valutazione e limiti](suhi/RESULTS.md). In assenza di ingressi obbligatori non
 viene prodotta alcuna previsione. Il modello corrente in due componenti (A + B) è
 descritto in [suhi/MODELLO_SPAZIALE.md](suhi/MODELLO_SPAZIALE.md); le sue mappe
-già calcolate sono consultabili nel Web GIS come raccolta esplorativa, accanto alle mappe del modello M1 dell'ipotesi 1 (vedere «Mappe della temperatura superficiale e della SUHI nel Web GIS»).
+già calcolate sono consultabili nel Web GIS come raccolta esplorativa, accanto alle mappe del modello M1 dell'ipotesi 2 (vedere «Mappe della temperatura superficiale e della SUHI nel Web GIS»).
 Il Web GIS non esegue inferenza: mostra file esportati in precedenza.
 
 <a id="sidebar-organization-explore-and-details-tabs"></a>
@@ -246,8 +246,8 @@ Nella scheda **Explore** la sezione «Surface temperature and SUHI» mostra
 mappe a 100 m organizzate in due **raccolte**, scelte da un selettore:
 
 - **Estimated from Sentinel-3 (main model M1)** — la raccolta principale,
-  prodotta da `suhi/export_lst_maps.py` con il modello M1 dell'ipotesi 1
-  (`suhi/PROTOCOLLO_IPOTESI_1.md`). Contiene 205 giorni: le 33 date Landsat
+  prodotta da `suhi/export_lst_maps.py` con il modello M1 dell'ipotesi 2
+  (`suhi/PROTOCOLLO_IPOTESI_2.md`). Contiene 205 giorni: le 33 date Landsat
   della coorte e 172 giorni senza una scena Landsat utilizzabile, in cui
   Sentinel-3 copre almeno l'80% delle celle comunali entro ±60 minuti
   dall'ora nominale del passaggio Landsat (09:53 UTC).

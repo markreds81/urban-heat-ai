@@ -1,4 +1,4 @@
-"""External test of Hypothesis 1 (suhi/PROTOCOLLO_IPOTESI_1.md, section 13).
+"""External test of Hypothesis 2 (suhi/PROTOCOLLO_IPOTESI_2.md, section 13).
 
 Trains M0-M4 and the plausibility controls once on every row of the 33 cohort dates (fold procedure: at most
 20,000 cells per date, equal weight per date, seed 20261110, unchanged hyperparameters) and evaluates them,

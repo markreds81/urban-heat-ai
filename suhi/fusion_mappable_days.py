@@ -1,4 +1,4 @@
-"""How many days could Hypothesis 1 map? Coverage counts only, no model (read-only on the database).
+"""How many days could Hypothesis 2 map? Coverage counts only, no model (read-only on the database).
 
 For every daytime Sentinel-3 SLSTR granule of the delivery, applies the phase-0 rules (quality rule of
 fusion_phase0.S3_SQL, nearest valid centre within 1,500 m of each municipal 100 m cell, EPSG:32632) and

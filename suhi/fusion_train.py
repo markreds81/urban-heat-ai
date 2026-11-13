@@ -1,7 +1,7 @@
-"""Hypothesis 1 experiment (suhi/PROTOCOLLO_IPOTESI_1.md): LST at 100 m from Sentinel-3 and fine covariates.
+"""Hypothesis 2 experiment (suhi/PROTOCOLLO_IPOTESI_2.md): LST at 100 m from Sentinel-3 and fine covariates.
 
 Model ladder, fixed a priori (protocol sections 6 and 12):
-  M0  inter-sensor calibration: support mean of Landsat LST = alpha + beta * s3_lst (Hypothesis 2, baseline)
+  M0  inter-sensor calibration: support mean of Landsat LST = alpha + beta * s3_lst (Hypothesis 1, baseline)
   M1  Ridge, M2 Random Forest, M3 XGBoost on s3_lst, s3_distance, s3_offset_s + the 28 component-A covariates
   M4  XGBoost on the residuals of M0 (secondary)
 Validation: the component-A diagonal spatio-temporal 5-fold CV with identical folds, seed and hyperparameters.
@@ -32,7 +32,7 @@ from spatial_common import FEATURES, GROUPS, LANDCOVER_CLASSES, Grid  # noqa: E4
 from spatial_train import (FOLDS, SEED, SHAP_ROWS_PER_DATE, assign_folds, date_weights, fold_sets,  # noqa: E402
                            make_model, scores, subsample)
 
-PROTOCOL = Path(__file__).resolve().parent / "PROTOCOLLO_IPOTESI_1.md"
+PROTOCOL = Path(__file__).resolve().parent / "PROTOCOLLO_IPOTESI_2.md"
 S3_FEATURES = ["s3_lst", "s3_distance", "s3_offset_s"]
 INPUTS = S3_FEATURES + FEATURES
 TARGET = "landsat_temperature"
@@ -334,7 +334,7 @@ def fmt(v, digits=2):
 
 
 def card(r) -> str:
-    lines = ["# Ipotesi 1 — stima della LST a 100 m da Sentinel-3 e covariate", "",
+    lines = ["# Ipotesi 2 — stima della LST a 100 m da Sentinel-3 e covariate", "",
              f"Protocollo SHA-256 `{r['protocol_sha256'][:16]}…`. {r['rows']} celle-data, {r['dates']} date; "
              f"valutate fuori fold {r['evaluated_rows']} su {r['evaluated_dates']} date (CV diagonale del modello A).",
              "", "## Decisioni principali (MAE per data della LST, Holm a 0,05)", "",

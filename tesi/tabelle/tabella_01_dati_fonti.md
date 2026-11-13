@@ -10,4 +10,4 @@
 | ISPRA consumo di suolo; DSM 2021 | Solo ablazioni esplorative | 10 m; 1 m | 2025; 2021 | CC BY 4.0 IT; CC BY 4.0 | nessun miglioramento |
 | Stazioni ITIS, SkyTel, AirQino, SIR | Nessuno nel modello principale | puntuale | vari | fornitori | temperatura dell'aria ≠ LST |
 
-Dati usati dall'ipotesi 1 e dalle analisi esplorative.
+Dati usati dall'ipotesi 2 e dalle analisi esplorative.

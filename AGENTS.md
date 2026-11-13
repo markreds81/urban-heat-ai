@@ -795,7 +795,7 @@ rivalutato solo dopo i risultati e su richiesta del maintainer.
   che sostituisce la copertura arborea. Il modello di riferimento resta `base`.
 
 
-## Revoca del rifiuto della stima LST e adozione dell'ipotesi 1 — 12 novembre 2026
+## Revoca del rifiuto della stima LST e adozione dell'ipotesi 2 — 12 novembre 2026
 
 - Il maintainer revoca il rifiuto dell'8 novembre 2026 sulla stima della LST:
   stimare la LST a scala fine è di nuovo un obiettivo ammesso. La regola "non
@@ -806,9 +806,9 @@ rivalutato solo dopo i risultati e su richiesta del maintainer.
   ripristinati dalla cronologia Git: il nuovo lavoro riparte da un protocollo
   scritto e approvato prima dell'esecuzione.
 - Si adotta la proposta del documento `Analisi ipotesi modello.md` del Vault,
-  concordata con i responsabili Sigeo: **ipotesi 1** (stima ML della LST a
+  concordata con i responsabili Sigeo: **ipotesi 2** (stima ML della LST a
   100 m da LST Sentinel-3 e covariate fini) come modello principale,
-  **ipotesi 2** (calibrazione lineare Sentinel-3 → Landsat aggregato) come
+  **ipotesi 1** (calibrazione lineare Sentinel-3 → Landsat aggregato) come
   baseline. Domanda di ricerca: in quale misura covariate territoriali e un
   modello ML migliorano, rispetto alla calibrazione intersensore, la stima
   della LST a scala fine su date non usate in addestramento.
@@ -826,9 +826,9 @@ rivalutato solo dopo i risultati e su richiesta del maintainer.
   tesi va valutata come lavoro di data science applicato alle isole di calore.
 
 
-## Esito dell'esperimento dell'ipotesi 1 — 12 novembre 2026
+## Esito dell'esperimento dell'ipotesi 2 — 12 novembre 2026
 
-- Protocollo `suhi/PROTOCOLLO_IPOTESI_1.md` (commit 19c1538, chiarimenti
+- Protocollo `suhi/PROTOCOLLO_IPOTESI_2.md` (commit 19c1538, chiarimenti
   14c4b64, codice 7092404, tutti precedenti all'esecuzione). Run:
   `lst-fusion-phase0-20261112`, `lst-fusion-dataset-20261112`,
   `lst-fusion-model-20261112`. Fold verificati identici al modello A
@@ -864,7 +864,7 @@ rivalutato solo dopo i risultati e su richiesta del maintainer.
   riferimento per la LST: M1.
 
 
-## Mappe dell'ipotesi 1 nel Web GIS — 13 novembre 2026
+## Mappe dell'ipotesi 2 nel Web GIS — 13 novembre 2026
 
 - `suhi/export_lst_maps.py` (run `lst-maps-20261113`, file non nel database)
   esporta la raccolta `lst-sentinel3` con il modello M1, senza modifiche al

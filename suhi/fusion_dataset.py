@@ -1,4 +1,4 @@
-"""Hypothesis 1 dataset (suhi/PROTOCOLLO_IPOTESI_1.md): component-A cells plus Sentinel-3 SLSTR inputs.
+"""Hypothesis 2 dataset (suhi/PROTOCOLLO_IPOTESI_2.md): component-A cells plus Sentinel-3 SLSTR inputs.
 
 For each of the 33 cohort scenes it takes the labelled 100 m cells of the component-A dataset (EPSG:32632),
 selects the SLSTR granule closest in time within +/-60 minutes and assigns each cell its nearest valid

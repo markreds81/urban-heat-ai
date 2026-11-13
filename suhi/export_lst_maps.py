@@ -1,7 +1,7 @@
-"""Export Hypothesis 1 maps (LST and SUHI estimated by M1) for the Web GIS. File based, read-only on the database.
+"""Export Hypothesis 2 maps (LST and SUHI estimated by M1) for the Web GIS. File based, read-only on the database.
 
-Model: M1 (Ridge on Sentinel-3 inputs and the 28 covariates), the reference model of the Hypothesis 1 protocol
-(suhi/PROTOCOLLO_IPOTESI_1.md). Nothing about the model is changed or tuned here.
+Model: M1 (Ridge on Sentinel-3 inputs and the 28 covariates), the reference model of the Hypothesis 2 protocol
+(suhi/PROTOCOLLO_IPOTESI_2.md). Nothing about the model is changed or tuned here.
 
 Two kinds of days, on the fixed 100 m EPSG:32632 grid:
 
@@ -113,7 +113,7 @@ def main(args):
     weights = pd.read_parquet(args.fusion_dataset / "rural_weights.parquet")
     position = {(int(r), int(c)): i for i, (r, c) in enumerate(zip(cells.cell_row, cells.cell_col))}
 
-    # ---- cohort: same folds as the Hypothesis 1 validation (time folds only, 24 h embargo) --------------
+    # ---- cohort: same folds as the Hypothesis 2 validation (time folds only, 24 h embargo) --------------
     keys = ["landsat_extraction_id", "cell_row", "cell_col"]
     full = pd.concat([pd.read_parquet(a_dir / s["path"], columns=keys + ["date", "iy", "ix", "observed_at"])
                       for s in a_ext["scenes"] if s["status"] == "complete"], ignore_index=True)

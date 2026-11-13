@@ -1,4 +1,4 @@
-"""External test scenes for Hypothesis 1 (suhi/PROTOCOLLO_IPOTESI_1.md, section 13). Read-only on the database.
+"""External test scenes for Hypothesis 2 (suhi/PROTOCOLLO_IPOTESI_2.md, section 13). Read-only on the database.
 
 Selects the partially cloudy Landsat scenes excluded from the cohort for insufficient municipal coverage that
 (1) no model ever used (the direct model's dates are excluded), (2) have a Sentinel-3 granule by the
