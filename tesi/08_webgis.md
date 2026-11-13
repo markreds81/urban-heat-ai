@@ -2,36 +2,46 @@
 
 Un modello diventa utile quando i suoi risultati arrivano a chi li usa, con le informazioni necessarie per interpretarli correttamente. Le mappe del progetto sono consultabili in una piattaforma Web GIS sviluppata nel corso dello stage: un frontend React e TypeScript con OpenLayers e un backend Python con FastAPI. La piattaforma mostra anche le osservazioni delle stazioni meteorologiche, i confini comunali e un'area di interesse disegnata dall'utente; qui descrivo solo la parte dedicata alla temperatura della superficie e alla SUHI.
 
-## 8.1 Che cosa pubblica oggi
+## 8.1 Due raccolte di mappe
 
-Oggi la piattaforma pubblica le mappe delle analisi esplorative del capitolo 7, per ciascuna delle 33 date della coorte. Ogni mappa dichiara sempre la propria natura:
+La sezione «Surface temperature and SUHI» della scheda Explore pubblica due raccolte, scelte da un menu a tendina (figura 8):
 
-- **osservata:** la LST Landsat;
-- **derivata:** la componente spaziale A e la SUHI, calcolate dalla LST osservata;
-- **di modello:** A stimata e SUHI stimata, somma delle stime di A e B;
-- **di spiegazione:** il contributo SHAP di ciascun gruppo di predittori.
+- **Stimata da Sentinel-3 (modello principale M1).** È il risultato dell'ipotesi 1: per ciascuno dei 205 giorni in cui Sentinel-3 copre almeno l'80% delle celle comunali entro ±60 minuti dall'ora nominale del passaggio Landsat, la piattaforma mostra la LST e la SUHI stimate da M1. Delle 33 date della coorte, la stima è quella fuori fold, cioè prodotta da un modello che non ha visto quella data in addestramento; per le altre 172 la stima viene dal modello addestrato una sola volta su tutta la coorte, lo stesso del test esterno (paragrafo 4.6).
+- **Date Landsat: analisi A + B (esplorativa).** Le mappe della scomposizione in due componenti del capitolo 7, sulle sole 33 date limpide: anomalia A osservata e stimata, SUHI osservata e stimata, e il contributo SHAP di ciascun gruppo di predittori.
 
-Per la data scelta la piattaforma riporta anche i valori di scena (mediana comunale, riferimento rurale, B osservato e stimato) e l'errore della componente A. Ogni layer ha una scala dei colori comune a tutte le date, e le mappe SHAP condividono la stessa scala, così da poter confrontare i gruppi (figura 7). Le celle senza LST valida o senza un predittore completo restano vuote: nulla viene riempito.
+Ogni raccolta dichiara sempre la natura di ciascun layer:
 
-**[FIGURA 7 — pacchetto della prima versione: `figura_09_mappe_modello.png`]**
+- **osservato:** una misura satellitare (LST Landsat, oppure la LST Sentinel-3 usata come ingresso);
+- **derivato:** calcolato dall'osservazione, senza modello (per esempio la SUHI osservata);
+- **di modello:** un'uscita di M1, o della scomposizione A + B nella raccolta esplorativa;
+- **di spiegazione:** il contributo SHAP di un gruppo di predittori (solo nella raccolta esplorativa).
 
-*Figura 7. Mappe della componente A per il 15 agosto 2026: anomalia osservata e stimata da XGBoost in cross-fitting temporale (la data non è nell'addestramento; MAE della data 1,44 °C) e contributi SHAP dei gruppi vegetazione ed edificato, sulla stessa scala. Celle da 100 m, EPSG:32632.*
+Per ogni giorno la piattaforma indica se Landsat lo ha osservato oppure se contiene soltanto stime, e mostra l'errore atteso: 2,45 °C per data sulla LST nel test esterno e 2,71 °C sulla SUHI in validazione incrociata (capitolo 5). I giorni invernali portano un avviso, perché l'addestramento contiene una sola data invernale (paragrafo 6.2); i giorni senza Landsat ne portano uno proprio perché nessuna osservazione esiste per controllare la stima. La SUHI stimata non viene mostrata quando le celle con una stima coprono meno dell'80% del riferimento rurale, che accade in 11 dei 205 giorni. Le celle senza un ingresso valido restano vuote: nulla viene riempito.
 
-Le mappe di modello sono prodotte da XGBoost con un cross-fitting temporale: ogni data è stimata da un modello addestrato senza il suo fold temporale. Gli stessi luoghi, però, compaiono nell'addestramento in altre date, quindi queste mappe non sono spazialmente indipendenti; il loro MAE medio per A è 1,18 °C. Ho preferito XGBoost al Random Forest perché i suoi valori SHAP esatti si sommano esattamente alla stima mostrata, così che la mappa e la sua spiegazione siano coerenti cella per cella.
+## 8.2 Che cosa mostrano le mappe
 
-## 8.2 Come le mappe arrivano all'utente
+La figura 7 confronta, per il 15 agosto 2026, l'ingresso Sentinel-3 usato dal modello, la LST stimata da M1 e la LST osservata da Landsat, sulla stessa scala di colori.
+
+**[FIGURA 7 — screenshot della piattaforma: `figura_07_confronto_mappe.png`]**
+
+*Figura 7. Stessa data (15 agosto 2026), stessa scala di colori. A sinistra la LST di Sentinel-3 assegnata a ciascuna cella da 100 m, con la grana di circa 1 km dei pixel di origine ben visibile. Al centro la LST stimata da M1: le covariate ricostruiscono un dettaglio spaziale assente nell'ingresso. A destra la LST osservata da Landsat, usata come riferimento.*
+
+Il confronto mostra in un'unica immagine il risultato centrale della tesi: le covariate aggiungono una struttura spaziale che l'ingresso grossolano non contiene, e quella struttura somiglia a quella osservata. Resta visibile, nella mappa stimata, una tendenza a blocchi quadrati di qualche cella: è un residuo della griglia di Sentinel-3 che il modello lineare non elimina del tutto, coerente con il limite già discusso nel paragrafo 9.1.
+
+La figura 8 mostra la piattaforma così come si presenta scegliendo la SUHI stimata su un giorno senza Landsat.
+
+**[FIGURA 8 — screenshot della piattaforma: `figura_08_piattaforma.png`]**
+
+*Figura 8. La sezione «Surface temperature and SUHI» l'11 luglio 2026, un giorno senza Landsat utilizzabile: raccolta, giorno, layer, scala dei colori condivisa e valori del giorno (riferimento rurale stimato, SUHI media del poligono urbano, scarto temporale e copertura di Sentinel-3).*
+
+## 8.3 Come le mappe arrivano all'utente
 
 Le scelte di pubblicazione seguono gli stessi principi della pipeline (capitolo 3):
 
-- **Le mappe sono file, non tabelle del database.** Sono prodotte dalla pipeline, con il proprio manifest, e lette dal backend in sola lettura. Il database resta riservato ai dati osservati.
-- **Ogni file è verificato prima di essere servito.** Il backend controlla l'hash SHA-256 di ogni mappa rispetto al manifest: una mappa modificata o corrotta non viene mostrata.
+- **Le mappe sono file, non tabelle del database.** Sono prodotte dagli script di esportazione, con il proprio manifest, e lette dal backend in sola lettura. Il database resta riservato ai dati osservati.
+- **Ogni file è verificato prima di essere servito.** Il backend controlla l'hash SHA-256 di ogni mappa rispetto al manifest: una mappa modificata o corrotta non viene mostrata, e la raccolta compare come non disponibile invece di servire un dato sospetto.
+- **Le due raccolte condividono un solo contratto.** Un'unica API elenca le raccolte disponibili e ne serve indice, griglia e layer; l'adattamento del formato più vecchio della raccolta esplorativa avviene nel backend, senza aver dovuto rigenerare quelle mappe.
 - **Le trasformazioni di coordinate sono esplicite.** La griglia in EPSG:32632 è riproiettata in Web Mercator (EPSG:3857) nel browser, con proj4, senza affidarsi a una proiezione implicita.
-- **La natura del dato è sempre dichiarata.** L'utente vede in ogni momento se sta guardando un'osservazione, un valore derivato, un'uscita del modello o una spiegazione.
+- **La natura del dato è sempre dichiarata.** L'utente vede in ogni momento se sta guardando un'osservazione, un valore derivato, un'uscita del modello o una spiegazione, e se quel giorno è stato osservato da Landsat.
 
-## 8.3 Il passo successivo: le mappe dell'ipotesi 1
-
-Le mappe dell'ipotesi 1, cioè la LST stimata da M1 nei 179 giorni senza Landsat utilizzabile e la SUHI ricavata, non sono ancora state prodotte. L'architettura le supporta già: si tratta di nuovi file con lo stesso formato e la stessa verifica. Prima di pubblicarle, però, vanno risolti tre aspetti emersi dai risultati:
-
-1. **Etichettatura.** Sono stime di modello in giorni senza alcuna osservazione Landsat: devono essere distinte con chiarezza dalle mappe delle date osservate, e accompagnate dall'errore atteso misurato nel test esterno.
-2. **Stagione.** I giorni invernali sono i più lontani dai dati di addestramento: le loro mappe vanno segnalate come più incerte, anche se il Ridge ha retto sulle quattro scene invernali del test esterno.
-3. **Scelta del modello per la SUHI.** M1 è il modello migliore per la LST, ma gli alberi sono risultati migliori sulla SUHI ricavata (paragrafo 5.4). Pubblicare la SUHI con un modello diverso da quello della LST, o combinarli, richiederebbe una nuova verifica con regole fissate in anticipo.
+Questa architettura è quanto di più vicino, in questa tesi, a un prodotto utilizzabile al di fuori dell'analisi statistica: un servizio che, dato un giorno con Sentinel-3 disponibile, restituisce in pochi secondi una mappa a 100 m con il proprio errore atteso dichiarato.

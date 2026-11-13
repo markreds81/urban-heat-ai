@@ -16,7 +16,9 @@
 
 **Risultati non spiegati.** Due osservazioni restano aperte. Sulle sole celle urbane la LST Sentinel-3 non calibrata ha un errore minore di M1 (2,68 contro 2,88 °C), pur essendo molto peggiore sull'intero comune. Nelle scene nuvolose M1 sovrastima in media di 1,17 °C. Nessuna delle due era prevista dal protocollo, e non le ho approfondite.
 
-**La SUHI dipende dal riferimento.** Il segno della SUHI estiva dipende da come si definisce il riferimento rurale: con i campi coltivati è vicina allo zero o negativa, con l'intero territorio non urbano fortemente positiva (paragrafo 7.3). Il riferimento adottato è una scelta motivata, non l'unica possibile. Inoltre il modello migliore per la LST (M1) non è il migliore per la SUHI ricavata.
+**La SUHI dipende dal riferimento.** Il segno della SUHI estiva dipende da come si definisce il riferimento rurale: con i campi coltivati è vicina allo zero o negativa, con l'intero territorio non urbano fortemente positiva (paragrafo 7.3). Il riferimento adottato è una scelta motivata, non l'unica possibile. Inoltre il modello migliore per la LST (M1) non è il migliore per la SUHI ricavata (paragrafo 5.4): le mappe pubblicate (capitolo 8) usano comunque M1 per entrambe, per restare dentro le regole già verificate, e la SUHI stimata ne risente.
+
+**Mappe con una grana residua.** Le mappe di M1 conservano, soprattutto in pianura, una tendenza a blocchi di poche celle: un residuo della griglia di Sentinel-3 che il modello lineare non elimina (figura 7). È un limite visibile del prodotto pubblicato, non solo delle metriche aggregate.
 
 **Interpretazione e generalizzazione.** I valori SHAP descrivono associazioni apprese dal modello, non effetti causali, e l'interpretazione principale riguarda un modello smentito (XGBoost); il modello operativo M1 non è stato interpretato. Tutti i modelli sono addestrati e verificati solo su Arezzo: la trasferibilità ad altre città non è dimostrata.
 
@@ -25,8 +27,6 @@
 **Un secondo anno di dati come test indipendente.** È lo sviluppo più importante. Applicare gli stessi modelli, senza modifiche, a un anno di scene mai viste darebbe la prima verifica davvero indipendente dei risultati, comprese le stagioni oggi poco rappresentate. Il protocollo e la pipeline esistenti lo rendono possibile senza nuove scelte.
 
 **Un modello che separi livello e struttura.** I capitoli 6 e 7 indicano, da due direzioni diverse, la stessa idea: un modello lineare per il livello termico della giornata, guidato da Sentinel-3, e un modello ad alberi per la struttura spaziale all'interno della scena, senza predittori che identifichino la data. È un'ipotesi nata dai risultati: va formulata in un nuovo protocollo, registrata prima dell'esecuzione e presentata come esplorativa finché non viene verificata su dati nuovi, come il secondo anno.
-
-**Le mappe dell'ipotesi 1 nel Web GIS.** Produrre con M1 le mappe della LST e della SUHI nei 179 giorni mappabili, con l'etichettatura e le avvertenze descritte nel paragrafo 8.3, porterebbe il risultato principale della tesi all'uso pratico.
 
 **Analisi complementari a basso costo.** Alcune analisi richiedono solo i dati e i modelli esistenti: l'interpretazione di M1 tramite i coefficienti standardizzati; lo studio del comportamento di Sentinel-3 sulle celle urbane; il confronto qualitativo tra le anomalie di temperatura dell'aria delle stazioni AirQino e le mappe di LST stimate, tenendo distinte le due grandezze; l'uso delle precipitazioni della rete SIR per spiegare giornate come il 4 giugno 2026.
 

@@ -8,7 +8,7 @@ La risposta ha due parti, entrambe ottenute con regole fissate prima dell'esecuz
 
 **La complessità, da sola, non serve.** Random Forest e XGBoost, con le stesse informazioni, peggiorano la stima in modo netto e ripetibile. L'analisi degli errori ne ha mostrato il motivo: gli alberi descrivono meglio la struttura spaziale di ogni scena, ma imparano il livello termico della giornata da variabili che, costanti entro la data, ne fanno da etichetta. È una scorciatoia che funziona sulle date viste e fallisce su quelle nuove, soprattutto nelle stagioni poco rappresentate. Una validazione che mescolasse le date non l'avrebbe mai rivelata.
 
-Il prodotto che ne deriva ha un valore pratico concreto: con il modello lineare, le date con una mappa della LST a 100 m passerebbero dalle 33 osservate da Landsat a oltre 200, comprese giornate invernali oggi senza alcuna mappa.
+Il prodotto che ne deriva ha un valore pratico concreto, e non più solo potenziale: con il modello lineare, le date con una mappa della LST a 100 m pubblicata nella piattaforma passano dalle 33 osservate da Landsat a 205, comprese giornate invernali che altrimenti non avrebbero alcuna mappa.
 
 Dal punto di vista metodologico, il lavoro lascia tre indicazioni che vanno oltre il caso di Arezzo:
 
