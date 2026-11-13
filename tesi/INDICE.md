@@ -1,4 +1,4 @@
-# Indice proposto — versione 2 (focus Machine Learning)
+# Indice — versione 2 (focus Machine Learning)
 
 Titolo invariato: *Urban Heat AI: identificazione e previsione delle isole di
 calore urbane mediante Machine Learning e dati geospaziali.*
