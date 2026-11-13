@@ -14,7 +14,7 @@ Importazione e accettazione scientifica sono distinte: gli importer verificano i
 
 ## 3.2 Pipeline del modello
 
-La pipeline è una sequenza di script Python basati su GDAL (GDAL/OGR contributors, 2025), rasterio, scikit-learn (Pedregosa et al., 2011), XGBoost (Chen e Guestrin, 2016) e SHAP (Lundberg e Lee, 2017). Per l'ipotesi 1 le fasi sono sei, ciascuna con il proprio script:
+La pipeline è una sequenza di script Python basati su GDAL (GDAL/OGR contributors, 2025), rasterio, scikit-learn (Pedregosa et al., 2011), XGBoost (Chen e Guestrin, 2016) e SHAP (Lundberg e Lee, 2017). Per l'ipotesi 2 le fasi sono sei, ciascuna con il proprio script:
 
 1. verifica di fattibilità (fase 0), che conta solo le coperture;
 2. costruzione del dataset, che aggiunge Sentinel-3 alle celle già etichettate;
@@ -30,7 +30,7 @@ Le regole comuni a tutte le fasi sono quattro:
 - **Il database è solo letto.** Nessuna fase dell'esperimento modifica tabelle o osservazioni.
 - **Nessun valore mancante viene imputato.** Una cella senza un ingresso valido non entra nel dataset e non riceve una stima.
 
-Il codice è coperto da test unitari che verificano le regole che, se sbagliate, invaliderebbero i risultati senza produrre errori visibili: l'assegnazione dei pixel Sentinel-3 alle celle, la scelta del granulo, la regola di qualità, la stima della calibrazione, la correzione statistica dei confronti, il peso delle celle nel riferimento rurale e l'assenza di qualsiasi temperatura tra i predittori. Sono 16 test per l'ipotesi 1, oltre a quelli delle pipeline precedenti.
+Il codice è coperto da test unitari che verificano le regole che, se sbagliate, invaliderebbero i risultati senza produrre errori visibili: l'assegnazione dei pixel Sentinel-3 alle celle, la scelta del granulo, la regola di qualità, la stima della calibrazione, la correzione statistica dei confronti, il peso delle celle nel riferimento rurale e l'assenza di qualsiasi temperatura tra i predittori. Sono 16 test per l'ipotesi 2, oltre a quelli delle pipeline precedenti.
 
 Infine, tutti i numeri della tesi provengono da pacchetti di risultati generati da script, che verificano gli hash dei run da cui leggono, producono figure e tabelle e non riaddestrano nulla.
 
@@ -38,7 +38,7 @@ Infine, tutti i numeri della tesi provengono da pacchetti di risultati generati 
 
 Con poche date e molte scelte possibili (finestre temporali, soglie, modelli, metriche), il rischio maggiore non è un errore di calcolo ma la tentazione di adattare le scelte ai risultati, anche involontariamente. Ogni scelta fatta dopo aver visto un punteggio rende quel punteggio ottimistico.
 
-Per l'ipotesi 1 ho quindi scritto un protocollo sperimentale prima di eseguire qualsiasi addestramento. Il protocollo fissa la domanda, i dati, le regole di assegnazione di Sentinel-3, la scala dei modelli, la validazione, la metrica principale e le regole con cui ciascun confronto viene giudicato confermato, smentito o non conclusivo. Ogni versione è registrata in un commit Git, il cui orario dimostra quando è stata scritta. La tabella 3 riassume la sequenza, tutta del 12 novembre 2026.
+Per l'ipotesi 2 ho quindi scritto un protocollo sperimentale prima di eseguire qualsiasi addestramento. Il protocollo fissa la domanda, i dati, le regole di assegnazione di Sentinel-3, la scala dei modelli, la validazione, la metrica principale e le regole con cui ciascun confronto viene giudicato confermato, smentito o non conclusivo. Ogni versione è registrata in un commit Git, il cui orario dimostra quando è stata scritta. La tabella 3 riassume la sequenza, tutta del 12 novembre 2026.
 
 *Tabella 3. Cronologia del protocollo e delle esecuzioni (12 novembre 2026).*
 
@@ -64,7 +64,7 @@ I controlli automatici si sono rivelati necessari più di una volta.
 
 **Righe e colonne scambiate.** Nella prima esecuzione delle analisi esplorative sulla componente spaziale, righe e colonne delle celle Sentinel-2 erano scambiate e gli indici spettrali risultavano associati a celle sbagliate. Il modello girava senza errori e produceva numeri plausibili. Ho marcato quei run come invalidati, e i pacchetti di risultati li rifiutano; ho poi aggiunto un test di regressione e un controllo che interrompe la costruzione del dataset se Sentinel-2 copre meno del 95% delle celle comunali (oggi il 99,97%).
 
-**Fold diversi da quelli dichiarati.** Il protocollo richiede che l'ipotesi 1 usi esattamente i fold della validazione già esistente. Dopo l'esecuzione ho verificato riga per riga che le 237.144 righe di test abbiano lo stesso fold temporale e spaziale: nessuna differenza.
+**Fold diversi da quelli dichiarati.** Il protocollo richiede che l'ipotesi 2 usi esattamente i fold della validazione già esistente. Dopo l'esecuzione ho verificato riga per riga che le 237.144 righe di test abbiano lo stesso fold temporale e spaziale: nessuna differenza.
 
 **Riferimento rurale incompleto.** Costruendo i pesi del riferimento rurale per cella, un controllo ha fermato l'esecuzione perché le celle comunali non coprivano tutto il riferimento: lo 0,46% della sua area cade in celle di confine il cui centro è fuori dal comune, quindi prive di etichette e predittori. Ho trasformato il controllo in una soglia di integrità del 99% e riportato la frazione coperta, invece di ignorare la differenza.
 

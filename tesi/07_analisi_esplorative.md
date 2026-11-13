@@ -1,6 +1,6 @@
 # 7. Analisi esplorative: caratterizzare le anomalie osservate
 
-Prima di verificare l'ipotesi 1 ho sviluppato due modelli che stimavano la SUHI sulle 33 date limpide, quando la LST Landsat è osservata. Il loro obiettivo è diverso da quello del prodotto principale: non ricostruire mappe nei giorni senza Landsat, ma capire e caratterizzare le anomalie termiche nelle date osservate. Le presento in questo capitolo per tre motivi: contengono risultati utili sul fenomeno, spiegano come si è arrivati alla diagnosi del capitolo 6 e mostrano quanto la SUHI dipenda dalla definizione del riferimento rurale.
+Prima di verificare l'ipotesi 2 ho sviluppato due modelli che stimavano la SUHI sulle 33 date limpide, quando la LST Landsat è osservata. Il loro obiettivo è diverso da quello del prodotto principale: non ricostruire mappe nei giorni senza Landsat, ma capire e caratterizzare le anomalie termiche nelle date osservate. Le presento in questo capitolo per tre motivi: contengono risultati utili sul fenomeno, spiegano come si è arrivati alla diagnosi del capitolo 6 e mostrano quanto la SUHI dipenda dalla definizione del riferimento rurale.
 
 Sono però analisi **esplorative**. Sono nate guardando i risultati man mano: la seconda è stata progettata dopo aver esaminato gli errori della prima, e le analisi di sensibilità dopo aver visto le stime. Le regole di ciascun modello sono state fissate prima di calcolarne i punteggi, ma non esisteva un protocollo complessivo registrato in anticipo. I loro numeri vanno quindi letti come descrizioni, non come verifiche di ipotesi.
 
@@ -50,7 +50,7 @@ Il caso del 4 giugno è istruttivo: il riferimento rurale era insolitamente fres
 
 *Figura 5. Contributo dei predittori alla componente A: valori SHAP esatti (TreeSHAP) del modello XGBoost su 26.400 celle-data, per gruppo (a sinistra) e per singolo predittore (a destra). Associazioni descritte dal modello, non effetti causali.*
 
-Rispetto all'interpretazione dell'ipotesi 1 (paragrafo 6.3), qui la geometria solare pesa poco: senza il livello della giornata nel target, non serve a identificare la data. Resta il quadro fisico atteso per la SUHI diurna (Peng et al., 2012): le zone più calde del comune sono quelle povere di vegetazione nel raggio di alcune centinaia di metri.
+Rispetto all'interpretazione dell'ipotesi 2 (paragrafo 6.3), qui la geometria solare pesa poco: senza il livello della giornata nel target, non serve a identificare la data. Resta il quadro fisico atteso per la SUHI diurna (Peng et al., 2012): le zone più calde del comune sono quelle povere di vegetazione nel raggio di alcune centinaia di metri.
 
 ## 7.3 Sensibilità al riferimento rurale
 

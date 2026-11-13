@@ -41,7 +41,7 @@ Gli indici provengono da un composito mediano delle acquisizioni Sentinel-2 chia
 
 Il cuore del metodo è una scala di modelli di complessità crescente, fissata nel protocollo. Ogni gradino aggiunge un solo elemento rispetto al precedente, così che ogni confronto misuri il valore di quell'elemento.
 
-**M0 — Calibrazione intersensore (ipotesi 2, baseline).** Per ogni pixel Sentinel-3 si calcola la media della LST Landsat sul suo supporto, e si stima la relazione lineare
+**M0 — Calibrazione intersensore (ipotesi 1, baseline).** Per ogni pixel Sentinel-3 si calcola la media della LST Landsat sul suo supporto, e si stima la relazione lineare
 
 media Landsat sul supporto = α + β · `s3_lst`
 

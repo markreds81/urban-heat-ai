@@ -4,7 +4,7 @@ Titolo invariato: *Urban Heat AI: identificazione e previsione delle isole di
 calore urbane mediante Machine Learning e dati geospaziali.*
 
 Filo conduttore: una domanda di ricerca formulata con Sigeo prima di avere i
-dati (ipotesi 1), verificata con un protocollo registrato prima
+dati (ipotesi 2), verificata con un protocollo registrato prima
 dell'esecuzione, una validazione che impedisce il leakage e un test esterno.
 Le analisi nate dopo i risultati (modello diretto, A + B) sono presentate
 come esplorative.
@@ -35,7 +35,7 @@ come esplorative.
 - 4.1 Il compito di apprendimento e le sue difficoltà
 - 4.2 Assegnazione di Sentinel-3 alle celle
 - 4.3 Predittori
-- 4.4 La scala dei modelli: M0 (calibrazione, ipotesi 2) → M1 Ridge →
+- 4.4 La scala dei modelli: M0 (calibrazione, ipotesi 1) → M1 Ridge →
   M2 Random Forest, M3 XGBoost → M4 residui
 - 4.5 Prevenzione del leakage — Tab. 2
 - 4.6 Validazione incrociata spazio-temporale e test esterno
@@ -72,7 +72,7 @@ come esplorative.
 ## Decisioni aperte prima di scrivere
 1. Fonti dei numeri: aggiungere i report dei run `lst-fusion-*` (e AGENTS.md,
    che li riassume) alle fonti autorizzate.
-2. Figure dell'ipotesi 1: oggi non esistono. Vanno prodotte da uno script
+2. Figure dell'ipotesi 2: oggi non esistono. Vanno prodotte da uno script
    riproducibile, come il pacchetto della tesi.
 3. Web GIS: oggi mostra le mappe di A + B. Produrre prima le mappe di M1,
    oppure descrivere la piattaforma attuale e mettere le mappe di M1 negli

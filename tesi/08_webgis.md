@@ -6,7 +6,7 @@ Un modello diventa utile quando i suoi risultati arrivano a chi li usa, con le i
 
 La sezione «Surface temperature and SUHI» della scheda Explore pubblica due raccolte, scelte da un menu a tendina (figura 8):
 
-- **Stimata da Sentinel-3 (modello principale M1).** È il risultato dell'ipotesi 1: per ciascuno dei 205 giorni in cui Sentinel-3 copre almeno l'80% delle celle comunali entro ±60 minuti dall'ora nominale del passaggio Landsat, la piattaforma mostra la LST e la SUHI stimate da M1. Delle 33 date della coorte, la stima è quella fuori fold, cioè prodotta da un modello che non ha visto quella data in addestramento; per le altre 172 la stima viene dal modello addestrato una sola volta su tutta la coorte, lo stesso del test esterno (paragrafo 4.6).
+- **Stimata da Sentinel-3 (modello principale M1).** È il risultato dell'ipotesi 2: per ciascuno dei 205 giorni in cui Sentinel-3 copre almeno l'80% delle celle comunali entro ±60 minuti dall'ora nominale del passaggio Landsat, la piattaforma mostra la LST e la SUHI stimate da M1. Delle 33 date della coorte, la stima è quella fuori fold, cioè prodotta da un modello che non ha visto quella data in addestramento; per le altre 172 la stima viene dal modello addestrato una sola volta su tutta la coorte, lo stesso del test esterno (paragrafo 4.6).
 - **Date Landsat: analisi A + B (esplorativa).** Le mappe della scomposizione in due componenti del capitolo 7, sulle sole 33 date limpide: anomalia A osservata e stimata, SUHI osservata e stimata, e il contributo SHAP di ciascun gruppo di predittori.
 
 Ogni raccolta dichiara sempre la natura di ciascun layer:

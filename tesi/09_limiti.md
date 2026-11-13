@@ -4,7 +4,7 @@
 
 **Un solo anno di dati, e poche date.** Tutti i risultati vengono da un anno, da ottobre 2025 a ottobre 2026. La coorte conta 33 date limpide, 30 delle quali tra aprile e ottobre; l'inverno è rappresentato da una sola data. Il test esterno usa scene mai viste dai modelli, ma dello stesso anno, e solo quattro sono invernali. Le conclusioni valgono soprattutto per la LST diurna della stagione calda, all'ora dei passaggi satellitari; per l'inverno sono indicazioni, non verifiche.
 
-**Date già note.** Le 33 date della coorte erano già state usate nelle analisi esplorative prima di scrivere il protocollo dell'ipotesi 1. Il protocollo impedisce di adattare le scelte ai risultati, ma non rende quelle date nuove: la validazione incrociata è una verifica a regole fissate su dati già esaminati. Anche il test esterno è stato aggiunto dopo aver visto i verdetti della validazione, pur con regole identiche e registrate prima di leggerne i valori (paragrafo 3.3).
+**Date già note.** Le 33 date della coorte erano già state usate nelle analisi esplorative prima di scrivere il protocollo dell'ipotesi 2. Il protocollo impedisce di adattare le scelte ai risultati, ma non rende quelle date nuove: la validazione incrociata è una verifica a regole fissate su dati già esaminati. Anche il test esterno è stato aggiunto dopo aver visto i verdetti della validazione, pur con regole identiche e registrate prima di leggerne i valori (paragrafo 3.3).
 
 **Sentinel-3 senza impronta.** La consegna fornisce solo i centri dei pixel, ritagliati sul confine comunale. Il supporto di ciascun pixel è approssimato con una partizione di Voronoi, e lungo il confine le celle ricevono solo valori di centri interni. Un'impronta reale permetterebbe una calibrazione più accurata.
 
