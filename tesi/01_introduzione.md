@@ -32,11 +32,11 @@ Il documento iniziale proponeva due ipotesi di modello complementari:
 Ho tradotto la domanda in due quesiti verificabili:
 
 - **Q1 — valore delle covariate:** un modello lineare con Sentinel-3 e covariate fini stima la LST meglio della sola calibrazione?
-- **Q2 — valore della non linearità:** un modello ad alberi con le stesse informazioni fa meglio del modello lineare?
+- **Q2 — valore della non linearità:** un modello ad alberi con le stesse informazioni è più efficace del modello lineare?
 
-Il termine "previsione" del titolo va inteso in questo senso: stima a posteriori della LST, e quindi della SUHI, per date non viste in addestramento, ricostruita da osservazioni satellitari e covariate. Non è una previsione meteorologica.
+Occorre precisare che il termine "previsione" del titolo va inteso in questo senso: stima a posteriori della LST, e quindi della SUHI, per date non viste in addestramento, ricostruita da osservazioni satellitari e covariate. Non è quindi una previsione meteorologica.
 
-Il percorso per rispondere non è stato lineare, e la tesi lo riporta per intero. Prima di affrontare l'ipotesi 2 ho sviluppato due modelli che stimavano direttamente la SUHI sulle date limpide: un modello diretto e una scomposizione in due componenti. Sono analisi utili, ma nate guardando i risultati man mano: le presento come **esplorative** (capitolo 7). L'ipotesi 2 è stata invece verificata con un **protocollo scritto e registrato prima di qualsiasi esecuzione**, con regole di decisione fissate in anticipo, e poi sottoposta a un **test esterno** su scene mai usate da alcun modello.
+Il percorso per rispondere non è stato lineare: ho fatto diversi esperimenti, valutandone i risultati mano a mano, e solo in un secondo momento ho adottato un protocollo con regole fissate in anticipo. I primi esperimenti — un modello diretto e una scomposizione della SUHI in due componenti, che la stimavano direttamente sulle date limpide — li presento come **esplorative** (capitolo 7). L'ipotesi 2 è stata invece verificata con quel protocollo, **scritto e registrato prima di qualsiasi esecuzione**, e poi sottoposta a un **test esterno** su scene mai usate da alcun modello.
 
 ## 1.4 Contributi e struttura della tesi
 
