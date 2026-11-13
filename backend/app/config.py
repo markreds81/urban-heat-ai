@@ -40,6 +40,9 @@ class Settings:
     # Directory written by suhi/export_maps.py (absolute, or relative to the
     # repository root). Unset means the SUHI map endpoints answer 503.
     suhi_maps_dir: str | None = field(default_factory=lambda: os.getenv('UHAI_SUHI_MAPS_DIR') or None)
+    # Directory written by suhi/export_lst_maps.py (Hypothesis 1: LST and SUHI
+    # estimated by M1). Unset means that collection is reported as unavailable.
+    lst_maps_dir: str | None = field(default_factory=lambda: os.getenv('UHAI_LST_MAPS_DIR') or None)
 
     pool_min_size: int = field(default_factory=lambda: _int_env('UHAI_API_POOL_MIN_SIZE', 1))
     pool_max_size: int = field(default_factory=lambda: _int_env('UHAI_API_POOL_MAX_SIZE', 10))

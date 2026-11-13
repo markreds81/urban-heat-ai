@@ -862,3 +862,25 @@ rivalutato solo dopo i risultati e su richiesta del maintainer.
   soprattutto in inverno e primavera (M3 fino a 10,5 °C il 11 gennaio 2026),
   mentre in estate e autunno sono vicini o migliori di M1. Modello di
   riferimento per la LST: M1.
+
+
+## Mappe dell'ipotesi 1 nel Web GIS — 13 novembre 2026
+
+- `suhi/export_lst_maps.py` (run `lst-maps-20261113`, file non nel database)
+  esporta la raccolta `lst-sentinel3` con il modello M1, senza modifiche al
+  modello: 205 giorni, cioè le 33 date Landsat (stime con la data esclusa
+  dall'addestramento, non i luoghi; LST e SUHI osservate accanto) e 172 giorni
+  senza Landsat utilizzabile (M1 addestrato una volta sulle 33 date, come nel
+  test esterno). 191 giorni con Sentinel-3 sono esclusi per copertura < 80%.
+- Ora di riferimento delle mappe: 09:53:18 UTC, mediana delle acquisizioni
+  della coorte; elevazione solare e scarto Sentinel-3 sono calcolati rispetto
+  a quell'ora e si usano solo granuli entro ±60 minuti, come in addestramento.
+  Il conteggio di 179 giorni mappabili era senza questo vincolo.
+- SUHI stimata = LST stimata meno riferimento rurale stimato (media pesata per
+  area di cella), solo se le stime coprono ≥80% del riferimento (non in 11
+  giorni). Avvisi per i giorni invernali e per quelli senza Landsat.
+- Backend: `/api/v1/maps*` serve le raccolte `lst-sentinel3` (principale,
+  `UHAI_LST_MAPS_DIR`) e `suhi-ab` (esplorativa, `UHAI_SUHI_MAPS_DIR`,
+  formato originale adattato); `/api/v1/suhi/maps*` resta invariato.
+  Frontend: selettore della raccolta nella sezione «Surface temperature and
+  SUHI». Le mappe di M1 mostrano in parte i blocchi dei pixel Sentinel-3.

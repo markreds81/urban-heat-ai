@@ -536,3 +536,34 @@ operative.
 - **Test.** `tests/test_suhi_maps.py` usa un export sintetico e non richiede
   il database.
 
+<a id="map-collections-api"></a>
+
+## API delle raccolte di mappe (sola lettura, basata su file)
+
+Più export di mappe sono serviti con un unico contratto. Ogni raccolta ha la
+propria directory, il proprio manifest e la propria verifica SHA-256; nessuna
+legge o scrive il database.
+
+| Raccolta | Ruolo | Export | Variabile |
+|---|---|---|---|
+| `lst-sentinel3` | principale | `suhi/export_lst_maps.py`: LST e SUHI stimate dal modello M1 dell'ipotesi 1 | `UHAI_LST_MAPS_DIR` |
+| `suhi-ab` | esplorativa | `suhi/export_maps.py`: mappe A + B delle 33 date Landsat, adattate al contratto comune | `UHAI_SUHI_MAPS_DIR` |
+
+| Endpoint | Contenuto |
+|---|---|
+| `GET /api/v1/maps` | elenco delle raccolte con `role` (`main`/`exploratory`), disponibilità e motivo dell'indisponibilità |
+| `GET /api/v1/maps/{collection}` | indice: descrizione, layer, note per tipo di layer, limiti; per ogni giorno `landsat_observed`, stagione, avvisi e valori del giorno con unità |
+| `GET /api/v1/maps/{collection}/grid` | griglia a 100 m in EPSG:32632, come `/api/v1/suhi/maps/grid` |
+| `GET /api/v1/maps/{collection}/{date}/{layer_id}` | valori per cella in centesimi di °C; `null` = nessun valore |
+
+- **Errori.** Raccolta sconosciuta: 404. Raccolta non configurata, file
+  mancante o modificato, oppure directory che contiene una raccolta diversa:
+  503. L'elenco riporta comunque tutte le raccolte, con `available` e `detail`.
+- **Compatibilità.** Gli endpoint `/api/v1/suhi/maps*` restano invariati e
+  servono la stessa directory di `suhi-ab`.
+- **Implementazione.** `app/services/map_collections.py` (registro delle
+  raccolte e adattatore del formato A + B), `app/routers/maps.py`,
+  `app/schemas/maps.py`.
+- **Test.** `tests/test_map_collections.py` usa export sintetici dei due
+  formati e non richiede il database.
+

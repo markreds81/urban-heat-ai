@@ -72,7 +72,7 @@ urbani e statici. Consultare [metodo e riproduzione](suhi/README.md) e
 [valutazione e limiti](suhi/RESULTS.md). In assenza di ingressi obbligatori non
 viene prodotta alcuna previsione. Il modello corrente in due componenti (A + B) è
 descritto in [suhi/MODELLO_SPAZIALE.md](suhi/MODELLO_SPAZIALE.md); le sue mappe
-già calcolate sono consultabili nel Web GIS (vedere «Mappe SUHI nel Web GIS»).
+già calcolate sono consultabili nel Web GIS come raccolta esplorativa, accanto alle mappe del modello M1 dell'ipotesi 1 (vedere «Mappe della temperatura superficiale e della SUHI nel Web GIS»).
 Il Web GIS non esegue inferenza: mostra file esportati in precedenza.
 
 <a id="sidebar-organization-explore-and-details-tabs"></a>
@@ -240,41 +240,61 @@ esattamente quanto osservato, mai una serie completata o ricampionata).
 
 <a id="suhi-maps-web-gis"></a>
 
-### Mappe SUHI nel Web GIS
+### Mappe della temperatura superficiale e della SUHI nel Web GIS
 
-Nella scheda **Explore** la sezione «Surface urban heat island» mostra, per
-ciascuna delle 33 acquisizioni Landsat del modello, una mappa a scelta tra:
+Nella scheda **Explore** la sezione «Surface temperature and SUHI» mostra
+mappe a 100 m organizzate in due **raccolte**, scelte da un selettore:
 
-| Mappa | Tipo | Contenuto |
+- **Estimated from Sentinel-3 (main model M1)** — la raccolta principale,
+  prodotta da `suhi/export_lst_maps.py` con il modello M1 dell'ipotesi 1
+  (`suhi/PROTOCOLLO_IPOTESI_1.md`). Contiene 205 giorni: le 33 date Landsat
+  della coorte e 172 giorni senza una scena Landsat utilizzabile, in cui
+  Sentinel-3 copre almeno l'80% delle celle comunali entro ±60 minuti
+  dall'ora nominale del passaggio Landsat (09:53 UTC).
+- **Landsat dates: A + B analysis (exploratory)** — le mappe esplorative
+  della scomposizione A + B sulle 33 date Landsat (`suhi/export_maps.py`,
+  `suhi/MODELLO_SPAZIALE.md`).
+
+| Mappa (raccolta principale) | Tipo | Contenuto |
 |---|---|---|
-| Land surface temperature | osservato | LST Landsat della cella |
-| Anomaly A (observed) | derivato | LST − mediana comunale |
-| SUHI (observed) | derivato | LST − riferimento rurale adottato |
-| Anomaly A (model) | modello | previsione XGBoost, data esclusa dal training |
-| SUHI (model) | modello | A previsto + B previsto |
-| SHAP: <gruppo> | spiegazione | contributo SHAP di un gruppo di feature ad A previsto |
+| Land surface temperature (model M1) | modello | LST stimata da M1 (Ridge su LST Sentinel-3 e covariate) |
+| SUHI (model M1) | modello | LST stimata meno il riferimento rurale stimato dallo stesso modello |
+| Sentinel-3 LST (model input) | osservato | LST Sentinel-3 del centro valido più vicino, assegnata alla cella |
+| Land surface temperature (Landsat) | osservato | solo nelle date Landsat |
+| SUHI (observed) | derivato | solo nelle date Landsat, con il riferimento rurale ufficiale |
 
-- **Valori di scena.** Per la data scelta la sezione riporta mediana
-  comunale, riferimento rurale, intensità B osservata e prevista, SUHI medio
-  del poligono urbano ed errore del modello A.
-- **Lettura puntuale.** Il valore della cella sotto il puntatore viene
-  mostrato nella sezione.
-- **Scale dei colori.** Ogni layer ha una scala comune a tutte le date; le
-  mappe SHAP condividono un'unica scala, così le intensità sono confrontabili
-  tra gruppi.
-- **Celle vuote.** Mancano dove non c'è LST Landsat valida o un predittore
+- **Natura del giorno.** Ogni giorno indica se Landsat lo ha osservato o se
+  contiene solo stime; i giorni invernali portano un avviso, perché
+  l'addestramento contiene una sola data invernale.
+- **Errori attesi.** La descrizione della raccolta riporta l'errore medio per
+  data di M1: 2,45 °C sulla LST nel test esterno (2,78 °C in validazione
+  incrociata) e 2,71 °C sulla SUHI ricavata. Nelle date Landsat la sezione
+  mostra anche l'errore della stima in quella data, ottenuta escludendo la
+  data dall'addestramento (non i luoghi).
+- **SUHI stimata.** È mostrata solo quando le stime coprono almeno l'80%
+  dell'area del riferimento rurale (in 11 giorni non accade).
+- **Valori del giorno, lettura puntuale e scale.** Per il giorno scelto la
+  sezione riporta i valori principali (riferimento rurale, SUHI media del
+  poligono urbano, scarto temporale e copertura di Sentinel-3); il valore
+  della cella sotto il puntatore è mostrato nella sezione; ogni layer ha una
+  scala comune a tutti i giorni.
+- **Celle vuote.** Mancano dove manca un ingresso valido o un predittore
   completo: non viene riempito nulla.
+- **Limite visibile.** Le mappe di M1 conservano in parte la struttura a
+  blocchi dei pixel Sentinel-3 da circa 1 km: è una proprietà del modello
+  lineare, non un errore di visualizzazione.
 
 **CRS.** La griglia è a 100 m in EPSG:32632 e viene disegnata come immagine
 in quella proiezione. OpenLayers la riproietta esplicitamente in EPSG:3857
 tramite proj4 (`frontend/src/map/suhiLayer.ts`).
 
-**Origine dei dati.** Le mappe non sono nel database. Le produce
-`suhi/export_maps.py` (vedere `suhi/MODELLO_SPAZIALE.md`) e il backend le
-legge, in sola lettura e con verifica SHA-256, dalla directory indicata da
-`UHAI_SUHI_MAPS_DIR` (`backend/.env.example`). Senza questa variabile la
-sezione segnala che le mappe non sono disponibili; il resto della
-piattaforma continua a funzionare.
+**Origine dei dati.** Le mappe non sono nel database: sono file prodotti dagli
+script di export e letti dal backend in sola lettura, con verifica SHA-256,
+dalle directory indicate da `UHAI_LST_MAPS_DIR` (raccolta principale) e
+`UHAI_SUHI_MAPS_DIR` (raccolta esplorativa), vedere `backend/.env.example` e
+[backend/README.md](backend/README.md#map-collections-api). Una raccolta non
+configurata compare come non disponibile; il resto della piattaforma continua
+a funzionare.
 
 <a id="backend-read-api"></a>
 

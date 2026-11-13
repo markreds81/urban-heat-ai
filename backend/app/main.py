@@ -17,7 +17,7 @@ from fastapi.responses import JSONResponse
 from . import db
 from .config import Settings
 from .errors import NotFoundError, ValidationError
-from .routers import health, meteo, municipalities, suhi
+from .routers import health, maps, meteo, municipalities, suhi
 
 logger = logging.getLogger('uhai.api')
 
@@ -63,6 +63,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(meteo.router)
     app.include_router(municipalities.router)
     app.include_router(suhi.router)
+    app.include_router(maps.router)
     return app
 
 
