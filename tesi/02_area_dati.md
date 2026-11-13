@@ -6,7 +6,7 @@ L'area di studio è il Comune di Arezzo, in Toscana (circa 386 km²): un territo
 
 Tutte le analisi usano una griglia fissa di 38.479 celle da 100 m in EPSG:32632 (UTM 32N), formata dalle celle il cui centro cade nel comune. La cella da 100 m è l'unità di osservazione del modello: ogni riga del dataset è una coppia cella-data. La tabella 1 riassume i dati usati.
 
-*Tabella 1. Dati e fonti. — pacchetto: `tabella_01_dati_fonti.md`*
+*Tabella 1. Dati e fonti. — tabelle/tabella_01_dati_fonti.md*
 
 | Dato | Uso | Risoluzione | Periodo | Licenza |
 |---|---|---|---|---|
@@ -48,11 +48,11 @@ Il secondo motivo riguarda la confrontabilità. Ogni misura ha un proprio contes
 
 Le nubi determinano quanti dati sono davvero utilizzabili, e la loro distribuzione nel tempo condiziona tutto il disegno sperimentale (figura 1 e tabella 2).
 
-**[FIGURA 1 — pacchetto: `figura_01_disponibilita.png`]**
+**[FIGURA 1 — figure/figura_01_disponibilita.png]**
 
 *Figura 1. In alto, frazione delle celle comunali con LST valida nelle 96 scene Landsat 8/9 (ottobre 2025 – ottobre 2026): 33 formano la coorte di addestramento e validazione, 16 il test esterno. In basso, i 179 giorni senza Landsat utilizzabile in cui Sentinel-3 copre almeno l'80% delle celle comunali, per mese.*
 
-*Tabella 2. Disponibilità dei dati. — pacchetto: `tabella_02_disponibilita.md`*
+*Tabella 2. Disponibilità dei dati. — tabelle/tabella_02_disponibilita.md*
 
 | Voce | Valore |
 |---|---|

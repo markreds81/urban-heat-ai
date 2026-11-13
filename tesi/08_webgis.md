@@ -22,7 +22,7 @@ Per ogni giorno la piattaforma indica se Landsat lo ha osservato oppure se conti
 
 La figura 7 confronta, per il 15 agosto 2026, l'ingresso Sentinel-3 usato dal modello, la LST stimata da M1 e la LST osservata da Landsat, sulla stessa scala di colori.
 
-**[FIGURA 7 — screenshot della piattaforma: `figura_07_confronto_mappe.png`]**
+**[FIGURA 7 — figure/figura_07_confronto_mappe.png]**
 
 *Figura 7. Stessa data (15 agosto 2026), stessa scala di colori. A sinistra la LST di Sentinel-3 assegnata a ciascuna cella da 100 m, con la grana di circa 1 km dei pixel di origine ben visibile. Al centro la LST stimata da M1: le covariate ricostruiscono un dettaglio spaziale assente nell'ingresso. A destra la LST osservata da Landsat, usata come riferimento.*
 
@@ -30,7 +30,7 @@ Il confronto mostra in un'unica immagine il risultato centrale della tesi: le co
 
 La figura 8 mostra la piattaforma così come si presenta scegliendo la SUHI stimata su un giorno senza Landsat.
 
-**[FIGURA 8 — screenshot della piattaforma: `figura_08_piattaforma.png`]**
+**[FIGURA 8 — figure/figura_08_piattaforma.png]**
 
 *Figura 8. La sezione «Surface temperature and SUHI» l'11 luglio 2026, un giorno senza Landsat utilizzabile: raccolta, giorno, layer, scala dei colori condivisa e valori del giorno (riferimento rurale stimato, SUHI media del poligono urbano, scarto temporale e copertura di Sentinel-3).*
 

@@ -88,7 +88,7 @@ Si parla di *leakage* quando durante l'addestramento o la valutazione il modello
 3. **Test.** Il test del fold *k* contiene le righe che appartengono sia al fold temporale *k* sia al fold spaziale *k*: è la "diagonale" della tabella tempo × spazio.
 4. **Addestramento.** Esclude tutto il fold temporale *k*; esclude, in tutte le date, i blocchi del fold spaziale *k* e una fascia di 500 m attorno; esclude le acquisizioni entro 24 ore da una data di test.
 
-**[FIGURA 2 — pacchetto: `figura_02_schema_validazione.png`]**
+**[FIGURA 2 — figure/figura_02_schema_validazione.png]**
 
 *Figura 2. Schema della validazione incrociata diagonale per il fold 3 dei 5. Rosso: righe di test. Bianco: escluso dall'addestramento, cioè tutto il fold temporale 3 e, tratteggiati, i blocchi del fold spaziale 3 in tutte le date, insieme a una fascia di 500 m (non rappresentabile nello schema). Verde: addestramento. Schema illustrativo, senza dati.*
 

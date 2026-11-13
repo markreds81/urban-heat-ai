@@ -22,7 +22,7 @@ La **componente spaziale A** indica quali parti del comune sono più calde o pi�
 
 La componente A usa gli stessi 28 predittori e la stessa validazione diagonale descritti nel capitolo 4, senza Sentinel-3; anche qui nessuna temperatura entra tra i predittori. La tabella 13 riporta i risultati.
 
-*Tabella 13. Componente A: validazione incrociata spazio-temporale, in °C (R² adimensionale), su 239.490 coppie cella-data e 33 date. — pacchetto della prima versione: `tabella_01_componente_a.md`*
+*Tabella 13. Componente A: validazione incrociata spazio-temporale, in °C (R² adimensionale), su 239.490 coppie cella-data e 33 date. — tabelle/v1_tabella_01_componente_a.md*
 
 | Modello | MAE per data | RMSE | R² | R² mediano per data | MAE celle urbane |
 |---|---|---|---|---|---|
@@ -46,7 +46,7 @@ Il caso del 4 giugno è istruttivo: il riferimento rurale era insolitamente fres
 
 **Che cosa spiega la componente A.** L'interpretazione con SHAP del modello XGBoost sulla componente A dà un'indicazione chiara (figura 5): la vegetazione è di gran lunga il gruppo più importante, con 2,41 °C di contributo medio su tutte le celle e 3,51 °C nel poligono urbano. Seguono terreno (0,93 °C), geometria solare (0,66 °C) ed edificato (0,62 °C). I predittori principali sono la copertura arborea entro 900 m, la quota, l'NDVI entro 300 m e la copertura arborea entro 300 m: conta la vegetazione del vicinato più di quella della singola cella. L'importanza per permutazione dà lo stesso ordine tra i gruppi misurabili: permutare la vegetazione aumenta l'errore del Random Forest di 1,82 °C, l'edificato di 0,38 °C.
 
-**[FIGURA 5 — pacchetto della prima versione: `figura_04_interpretazione.png`]**
+**[FIGURA 5 — figure/figura_04_interpretazione.png]**
 
 *Figura 5. Contributo dei predittori alla componente A: valori SHAP esatti (TreeSHAP) del modello XGBoost su 26.400 celle-data, per gruppo (a sinistra) e per singolo predittore (a destra). Associazioni descritte dal modello, non effetti causali.*
 
@@ -56,7 +56,7 @@ Rispetto all'interpretazione dell'ipotesi 1 (paragrafo 6.3), qui la geometria so
 
 La componente A non dipende dal riferimento rurale, B sì. Ho quindi ricalcolato la SUHI con varianti del riferimento, tutte interne al comune, riaddestrando ogni volta il modello di B (tabella 14 e figura 6).
 
-*Tabella 14. Sensibilità del riferimento rurale (media pesata per area). SUHII: LST media del poligono urbano meno il riferimento; estate giugno–agosto, primavera marzo–maggio. — pacchetto della prima versione: `tabella_05_sensibilita_riferimento.md`*
+*Tabella 14. Sensibilità del riferimento rurale (media pesata per area). SUHII: LST media del poligono urbano meno il riferimento; estate giugno–agosto, primavera marzo–maggio. — tabelle/v1_tabella_05_sensibilita_riferimento.md*
 
 | Variante | Area (km²) | SUHII estate (°C) | SUHII primavera (°C) | MAE SUHI per data (°C) |
 |---|---|---|---|---|
@@ -65,7 +65,7 @@ La componente A non dipende dal riferimento rurale, B sì. Ho quindi ricalcolato
 | Intermedio (non urbano, ≥500 m, 230–270 m) | 3,63 | +0,15 | +4,16 | 1,50 |
 | Non urbano e non acqua | 364,11 | +7,11 | +5,34 | 1,12 |
 
-**[FIGURA 6 — pacchetto della prima versione: `figura_07_sensibilita_riferimento.png`]**
+**[FIGURA 6 — figure/figura_07_sensibilita_riferimento.png]**
 
 *Figura 6. SUHI del poligono urbano (LST media del poligono meno il riferimento rurale, media pesata per area) per varianti del riferimento interne al comune. In estate il segno dipende dal tipo di superficie usata come riferimento.*
 
@@ -79,7 +79,7 @@ Dal punto di vista del Machine Learning il risultato ha una portata generale: **
 
 Infine ho verificato se dati urbanistici dedicati migliorassero la componente A: le frazioni di suolo consumato, edifici e superfici pavimentate di ISPRA, e le altezze di edifici e alberi dal DSM 2021. Il confronto usa le stesse righe e la stessa validazione, con intervalli bootstrap a blocchi di 8 giorni (tabella 15).
 
-*Tabella 15. Variazione del MAE per data della componente A aggiungendo i dati urbanistici, in °C (valori negativi = miglioramento). — pacchetto della prima versione: `tabella_06_ablazioni.md`*
+*Tabella 15. Variazione del MAE per data della componente A aggiungendo i dati urbanistici, in °C (valori negativi = miglioramento). — tabelle/v1_tabella_06_ablazioni.md*
 
 | Aggiunta | Modello | Differenza [IC 95%] | Celle urbane [IC 95%] |
 |---|---|---|---|

@@ -11,7 +11,7 @@ L'errore di un modello sulla LST di una scena si può scomporre in due parti:
 
 Per misurarle, per ogni data della validazione incrociata calcolo l'errore medio della scena e la correlazione tra stima e osservazione dopo aver tolto a entrambe la propria media (tabella 10 e figura 4).
 
-*Tabella 10. Livello della scena e struttura spaziale nella validazione incrociata (diagnosi a posteriori). — pacchetto: `tabella_08_livello_struttura.md`*
+*Tabella 10. Livello della scena e struttura spaziale nella validazione incrociata (diagnosi a posteriori). — tabelle/tabella_08_livello_struttura.md*
 
 | Modello | Errore medio assoluto del livello per data (°C) | Correlazione mediana entro la data |
 |---|---|---|
@@ -21,7 +21,7 @@ Per misurarle, per ogni data della validazione incrociata calcolo l'errore medio
 | M3 XGBoost | 5,18 | 0,954 |
 | M4 XGBoost sui residui | 4,46 | 0,950 |
 
-**[FIGURA 4 — pacchetto: `figura_04_diagnosi_livello.png`]**
+**[FIGURA 4 — figure/figura_04_diagnosi_livello.png]**
 
 *Figura 4. A sinistra, per ogni data della validazione incrociata: errore del livello della scena e correlazione entro la data, per M1 e M3. A destra, MAE di ciascuna data del test esterno per M0, M1 e M3. Analisi fatta dopo aver visto i verdetti.*
 
@@ -39,7 +39,7 @@ Il modello lineare non ha questa possibilità. Non può isolare una singola data
 
 Se la spiegazione è corretta, gli alberi dovrebbero sbagliare di più nelle stagioni poco rappresentate in addestramento, dove la data di test è lontana da tutte quelle viste. La tabella 11 lo conferma.
 
-*Tabella 11. MAE per data per stagione, in °C. Inverno dicembre–febbraio, primavera marzo–maggio, estate giugno–agosto, autunno settembre–novembre. — pacchetto: `tabella_07_stagioni.md`*
+*Tabella 11. MAE per data per stagione, in °C. Inverno dicembre–febbraio, primavera marzo–maggio, estate giugno–agosto, autunno settembre–novembre. — tabelle/tabella_07_stagioni.md*
 
 | Insieme | Stagione | M0 Calibrazione | M1 Ridge | M2 Random Forest | M3 XGBoost |
 |---|---|---|---|---|---|
@@ -68,7 +68,7 @@ Quanto alle nubi, il paragrafo 5.3 ha mostrato che il Ridge ha lo stesso errore 
 
 La tabella 12 riporta l'interpretazione del modello XGBoost (M3) finale con SHAP e, come controllo indipendente, l'aumento dell'errore quando si permuta un gruppo di predittori all'interno di ciascuna data.
 
-*Tabella 12. Contributo dei gruppi di predittori: SHAP medio assoluto sul modello M3 finale (26.400 coppie cella-data) e aumento del MAE per data permutando il gruppo entro ciascuna data, in °C. Associazioni descritte dal modello, non effetti causali. — pacchetto: `tabella_10_interpretazione.md`*
+*Tabella 12. Contributo dei gruppi di predittori: SHAP medio assoluto sul modello M3 finale (26.400 coppie cella-data) e aumento del MAE per data permutando il gruppo entro ciascuna data, in °C. Associazioni descritte dal modello, non effetti causali. — tabelle/tabella_10_interpretazione.md*
 
 | Gruppo | SHAP, tutte le celle | SHAP, celle urbane | Permutazione M2 | Permutazione M3 |
 |---|---|---|---|---|

@@ -12,7 +12,7 @@ Dopo l'assegnazione, il dataset conta 1.176.628 coppie cella-data, il 99,1% dell
 
 La tabella 5 riporta l'errore di tutti i modelli sulle 237.144 righe di test.
 
-*Tabella 5. LST: validazione incrociata spazio-temporale (5 fold diagonali). Valori in °C, R² adimensionale. — pacchetto: `tabella_03_validazione.md`*
+*Tabella 5. LST: validazione incrociata spazio-temporale (5 fold diagonali). Valori in °C, R² adimensionale. — tabelle/tabella_03_validazione.md*
 
 | Modello | MAE per data | MAE | RMSE | Bias | R² | R² mediano per data | MAE urbano per data |
 |---|---|---|---|---|---|---|---|
@@ -34,7 +34,7 @@ Sulle celle del poligono urbano, M1 ha un MAE per data di 2,88 °C, simile a que
 
 La tabella 6 e la figura 3 riportano i verdetti.
 
-*Tabella 6. Verdetti della validazione incrociata. Δ = MAE del modello più semplice meno quello del più complesso (positivo: il più complesso è migliore). Intervalli dal bootstrap a blocchi, al livello del passo di Holm. — pacchetto: `tabella_04_verdetti_validazione.md`*
+*Tabella 6. Verdetti della validazione incrociata. Δ = MAE del modello più semplice meno quello del più complesso (positivo: il più complesso è migliore). Intervalli dal bootstrap a blocchi, al livello del passo di Holm. — tabelle/tabella_04_verdetti_validazione.md*
 
 | Confronto | MAE semplice (°C) | MAE complesso (°C) | Δ (°C) | Intervallo | Livello | Esito |
 |---|---|---|---|---|---|---|
@@ -42,7 +42,7 @@ La tabella 6 e la figura 3 riportano i verdetti.
 | M2 contro M1 | 2,78 | 4,47 | −1,69 | [−2,82, −0,69] | 95,0% | smentita |
 | M3 contro M1 | 2,78 | 5,38 | −2,60 | [−4,02, −1,20] | 98,3% | smentita |
 
-**[FIGURA 3 — pacchetto: `figura_03_mae_modelli.png`]**
+**[FIGURA 3 — figure/figura_03_mae_modelli.png]**
 
 *Figura 3. MAE per data della LST a 100 m per ciascun modello, nella validazione incrociata (33 date limpide) e nel test esterno (16 scene parzialmente nuvolose). La media di addestramento, non mostrata, vale 7,73 °C in validazione e 12,16 °C nel test esterno.*
 
@@ -55,7 +55,7 @@ I tre confronti sono tutti significativi dopo la correzione di Holm:
 
 La validazione incrociata usa date limpide e già note dalle analisi esplorative. Il test esterno applica i modelli, addestrati una sola volta sulle 33 date, a 16 scene parzialmente nuvolose mai usate da alcun modello, per un totale di 200.800 celle (tabelle 7 e 8).
 
-*Tabella 7. Verdetti del test esterno, con le stesse regole della tabella 6. — pacchetto: `tabella_05_verdetti_test_esterno.md`*
+*Tabella 7. Verdetti del test esterno, con le stesse regole della tabella 6. — tabelle/tabella_05_verdetti_test_esterno.md*
 
 | Confronto | MAE semplice (°C) | MAE complesso (°C) | Δ (°C) | Intervallo | Livello | Esito |
 |---|---|---|---|---|---|---|
@@ -63,7 +63,7 @@ La validazione incrociata usa date limpide e già note dalle analisi esplorative
 | M2 contro M1 | 2,45 | 4,31 | −1,86 | [−3,40, −0,32] | 95,0% | smentita |
 | M3 contro M1 | 2,45 | 4,93 | −2,48 | [−4,41, −0,57] | 97,5% | smentita |
 
-*Tabella 8. Test esterno: errori per modello, in °C. Le celle entro 300 m da una cella comunale non valida sono le più esposte a contaminazione da nubi. — pacchetto: `tabella_06_test_esterno.md`*
+*Tabella 8. Test esterno: errori per modello, in °C. Le celle entro 300 m da una cella comunale non valida sono le più esposte a contaminazione da nubi. — tabelle/tabella_06_test_esterno.md*
 
 | Modello | MAE per data, test | MAE per data, validazione | Bias, test | MAE entro 300 m da celle non valide | MAE oltre 300 m |
 |---|---|---|---|---|---|
@@ -89,7 +89,7 @@ Il MAE della media di addestramento sale da 7,73 a 12,16 °C: le scene del test 
 
 L'obiettivo applicativo sono le mappe della SUHI, ricavate dalla LST stimata (paragrafo 4.8). La tabella 9 riporta l'errore della SUHI così ottenuta nella validazione incrociata. È una metrica secondaria, senza regole di decisione.
 
-*Tabella 9. SUHI ricavata dalla LST stimata (validazione incrociata), in °C. SUHI stimata = LST stimata meno il riferimento rurale stimato; SUHI osservata con il riferimento ufficiale. — pacchetto: `tabella_09_suhi_ricavata.md`*
+*Tabella 9. SUHI ricavata dalla LST stimata (validazione incrociata), in °C. SUHI stimata = LST stimata meno il riferimento rurale stimato; SUHI osservata con il riferimento ufficiale. — tabelle/tabella_09_suhi_ricavata.md*
 
 | Modello | MAE per data | MAE urbano per data | Errore del riferimento rurale stimato |
 |---|---|---|---|
