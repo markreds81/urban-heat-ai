@@ -20,9 +20,9 @@ B(t) = mediana comunale LST(t) − LST_rurale(t)
 
 La **componente spaziale A** indica quali parti del comune sono più calde o più fredde della mediana comunale, e non dipende dal riferimento rurale. L'**intensità di scena B** è un solo valore per acquisizione e contiene tutta la dipendenza dal riferimento. Nell'acquisizione del 15 agosto 2026, per esempio, la mediana comunale è 39,6 °C e il riferimento rurale 50,6 °C, quindi B = −11,02 °C: in quella giornata i campi di riferimento erano molto più caldi della mediana del comune.
 
-La componente A usa gli stessi 28 predittori e la stessa validazione diagonale descritti nel capitolo 4, senza Sentinel-3; anche qui nessuna temperatura entra tra i predittori. La tabella 13 riporta i risultati.
+La componente A usa gli stessi 28 predittori e la stessa validazione diagonale descritti nel capitolo 4, senza Sentinel-3; anche qui nessuna temperatura entra tra i predittori. La tabella 12 riporta i risultati.
 
-*Tabella 13. Componente A: validazione incrociata spazio-temporale, in °C (R² adimensionale), su 239.490 coppie cella-data e 33 date. — tabelle/v1_tabella_01_componente_a.md*
+*Tabella 12. Componente A: validazione incrociata spazio-temporale, in °C (R² adimensionale), su 239.490 coppie cella-data e 33 date. — tabelle/v1_tabella_01_componente_a.md*
 
 | Modello | MAE per data | RMSE | R² | R² mediano per data | MAE celle urbane |
 |---|---|---|---|---|---|
@@ -54,9 +54,9 @@ Rispetto all'interpretazione dell'ipotesi 2 (paragrafo 6.3), qui la geometria so
 
 ## 7.3 Sensibilità al riferimento rurale
 
-La componente A non dipende dal riferimento rurale, B sì. Ho quindi ricalcolato la SUHI con varianti del riferimento, tutte interne al comune, riaddestrando ogni volta il modello di B (tabella 14 e figura 6).
+La componente A non dipende dal riferimento rurale, B sì. Ho quindi ricalcolato la SUHI con varianti del riferimento, tutte interne al comune, riaddestrando ogni volta il modello di B (tabella 13 e figura 6).
 
-*Tabella 14. Sensibilità del riferimento rurale (media pesata per area). SUHII: LST media del poligono urbano meno il riferimento; estate giugno–agosto, primavera marzo–maggio. — tabelle/v1_tabella_05_sensibilita_riferimento.md*
+*Tabella 13. Sensibilità del riferimento rurale (media pesata per area). SUHII: LST media del poligono urbano meno il riferimento; estate giugno–agosto, primavera marzo–maggio. — tabelle/v1_tabella_05_sensibilita_riferimento.md*
 
 | Variante | Area (km²) | SUHII estate (°C) | SUHII primavera (°C) | MAE SUHI per data (°C) |
 |---|---|---|---|---|
@@ -77,9 +77,9 @@ Dal punto di vista del Machine Learning il risultato ha una portata generale: **
 
 ## 7.4 Dati urbanistici aggiuntivi
 
-Infine ho verificato se dati urbanistici dedicati migliorassero la componente A: le frazioni di suolo consumato, edifici e superfici pavimentate di ISPRA, e le altezze di edifici e alberi dal DSM 2021. Il confronto usa le stesse righe e la stessa validazione, con intervalli bootstrap a blocchi di 8 giorni (tabella 15).
+Infine ho verificato se dati urbanistici dedicati migliorassero la componente A: le frazioni di suolo consumato, edifici e superfici pavimentate di ISPRA, e le altezze di edifici e alberi dal DSM 2021. Il confronto usa le stesse righe e la stessa validazione, con intervalli bootstrap a blocchi di 8 giorni (tabella 14).
 
-*Tabella 15. Variazione del MAE per data della componente A aggiungendo i dati urbanistici, in °C (valori negativi = miglioramento). — tabelle/v1_tabella_06_ablazioni.md*
+*Tabella 14. Variazione del MAE per data della componente A aggiungendo i dati urbanistici, in °C (valori negativi = miglioramento). — tabelle/v1_tabella_06_ablazioni.md*
 
 | Aggiunta | Modello | Differenza [IC 95%] | Celle urbane [IC 95%] |
 |---|---|---|---|

@@ -65,9 +65,9 @@ Due accorgimenti riguardano il peso delle date. Le scene hanno numeri diversi di
 
 ## 4.5 Prevenzione del leakage
 
-Si parla di *leakage* quando durante l'addestramento o la valutazione il modello accede a informazioni che non avrebbe al momento dell'uso. Il risultato sono prestazioni stimate migliori di quelle reali (Kaufman et al., 2012). Con dati spaziali e temporali le occasioni di leakage sono molte, e ciascuna richiede una contromisura specifica. La tabella 4 le riassume; quelle non eliminate sono dichiarate come limiti.
+Si parla di *leakage* quando durante l'addestramento o la valutazione il modello accede a informazioni che non avrebbe al momento dell'uso. Il risultato sono prestazioni stimate migliori di quelle reali (Kaufman et al., 2012). Con dati spaziali e temporali le occasioni di leakage sono molte, e ciascuna richiede una contromisura specifica. La tabella 3 le riassume; quelle non eliminate sono dichiarate come limiti.
 
-*Tabella 4. Fonti di leakage considerate e contromisure adottate.*
+*Tabella 3. Fonti di leakage considerate e contromisure adottate.*
 
 | Fonte | Rischio | Contromisura |
 |---|---|---|

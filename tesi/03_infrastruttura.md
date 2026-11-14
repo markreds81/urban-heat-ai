@@ -1,6 +1,6 @@
 # 3. Infrastruttura dati e riproducibilità
 
-Un modello di Machine Learning è affidabile quanto i dati da cui impara e quanto il processo che lo produce. Questo capitolo descrive le tre scelte che rendono i risultati della tesi verificabili: un database che conserva la provenienza di ogni osservazione, una pipeline in cui ogni esecuzione è ripetibile e controllata, e un protocollo sperimentale registrato prima di eseguire qualsiasi addestramento.
+Un modello di Machine Learning è affidabile quanto lo sono i dati da cui impara e il processo che lo produce. Questo capitolo descrive le tre scelte che rendono i risultati della tesi verificabili: un database che conserva la provenienza di ogni osservazione, una pipeline in cui ogni esecuzione è ripetibile e controllata, e un protocollo sperimentale registrato prima di eseguire qualsiasi addestramento.
 
 ## 3.1 Database, importazione e provenienza
 
@@ -10,11 +10,9 @@ Le consegne satellitari (CSV compressi con metadati JSON) sono importate da scri
 
 Ogni osservazione è collegata alla propria acquisizione, al file consegnato e alla griglia sorgente. Le griglie Landsat e Sentinel-2 conservano il CRS nativo (EPSG:32632 o EPSG:32633), mentre i centri dei pixel sono trasformati esplicitamente in EPSG:32632. I pixel Sentinel-3 conservano il centro nativo in EPSG:4326, senza alcuna griglia artificiale. I quattro layer del progetto QGIS (QGIS Development Team, 2026) – maschera rurale, confine comunale, poligono urbano e statistiche di quota – sono importati nel loro CRS originale, EPSG:3003, insieme agli hash delle sorgenti; un controllo pixel per pixel su 12.528.376 celle non ha trovato differenze rispetto agli originali.
 
-Importazione e accettazione scientifica sono distinte: gli importer verificano integrità e coerenza, ma non dichiarano mai "accettata" una consegna.
-
 ## 3.2 Pipeline del modello
 
-La pipeline è una sequenza di script Python basati su GDAL (GDAL/OGR contributors, 2025), rasterio, scikit-learn (Pedregosa et al., 2011), XGBoost (Chen e Guestrin, 2016) e SHAP (Lundberg e Lee, 2017). Per l'ipotesi 2 le fasi sono sei, ciascuna con il proprio script:
+La pipeline è una sequenza di script Python basati su GDAL (GDAL/OGR contributors, 2025), rasterio, scikit-learn (Pedregosa et al., 2011), XGBoost (Chen e Guestrin, 2016) e SHAP (Lundberg e Lee, 2017) ed è così suddivisa:
 
 1. verifica di fattibilità (fase 0), che conta solo le coperture;
 2. costruzione del dataset, che aggiunge Sentinel-3 alle celle già etichettate;
@@ -23,7 +21,7 @@ La pipeline è una sequenza di script Python basati su GDAL (GDAL/OGR contributo
 5. costruzione delle scene del test esterno;
 6. test esterno.
 
-Le regole comuni a tutte le fasi sono quattro:
+Ogni fase segue queste regole:
 
 - **Ogni esecuzione scrive in una cartella nuova** e rifiuta di sovrascrivere una cartella esistente. Vi copia il codice usato e il protocollo, e registra parametri, versioni delle librerie e un manifest con l'hash SHA-256 di ogni file prodotto.
 - **Ogni esecuzione verifica gli hash dei propri ingressi** prima di leggerli: se un dataset o il protocollo sono cambiati, si ferma.
@@ -34,27 +32,20 @@ Il codice è coperto da test unitari che verificano le regole che, se sbagliate,
 
 Infine, tutti i numeri della tesi provengono da pacchetti di risultati generati da script, che verificano gli hash dei run da cui leggono, producono figure e tabelle e non riaddestrano nulla.
 
-## 3.3 Un protocollo registrato prima dell'esecuzione
+## 3.3 Il protocollo sperimentale
 
 Con poche date e molte scelte possibili (finestre temporali, soglie, modelli, metriche), il rischio maggiore non è un errore di calcolo ma la tentazione di adattare le scelte ai risultati, anche involontariamente. Ogni scelta fatta dopo aver visto un punteggio rende quel punteggio ottimistico.
 
-Per l'ipotesi 2 ho quindi scritto un protocollo sperimentale prima di eseguire qualsiasi addestramento. Il protocollo fissa la domanda, i dati, le regole di assegnazione di Sentinel-3, la scala dei modelli, la validazione, la metrica principale e le regole con cui ciascun confronto viene giudicato confermato, smentito o non conclusivo. Ogni versione è registrata in un commit Git, il cui orario dimostra quando è stata scritta. La tabella 3 riassume la sequenza, tutta del 12 novembre 2026.
+Per questo, prima di eseguire qualsiasi addestramento, ho scritto un protocollo sperimentale e l'ho fatto approvare dal maintainer. Fissava, in particolare:
 
-*Tabella 3. Cronologia del protocollo e delle esecuzioni (12 novembre 2026).*
+- la domanda di ricerca e i due quesiti verificabili su covariate e non linearità (paragrafo 1.3);
+- la coorte di scene da usare e le regole di qualità di Sentinel-3 e delle covariate (paragrafi 2.5 e 4.3);
+- le tre regole per assegnare la LST di Sentinel-3 a ciascuna cella da 100 m, compresa la soglia di fattibilità sotto cui l'esperimento si sarebbe fermato (paragrafo 4.2);
+- la scala dei modelli da confrontare, con gli iperparametri già decisi (paragrafo 4.4);
+- lo schema di validazione incrociata e i confronti principali (paragrafo 4.6);
+- la metrica, il metodo per stimarne l'incertezza e le soglie con cui ogni confronto sarebbe stato dichiarato confermato, smentito o non conclusivo (paragrafo 4.7).
 
-| Ora | Evento | Commit |
-|---|---|---|
-| 22:19 | Protocollo approvato: domanda, dati, modelli, validazione, regole di decisione | `19c1538` |
-| 22:23 | Fase 0: solo conteggi di copertura, nessun valore di temperatura | — |
-| 22:25 | Codice della fase 0 e chiarimenti di implementazione | `14c4b64` |
-| 22:28 | Codice di dataset e addestramento | `7092404` |
-| 22:31 | Esecuzione: primi punteggi e verdetti | — |
-| 23:07 | Conteggio dei giorni mappabili: solo coperture | — |
-| 23:12 | Esito registrato; aggiunta al protocollo con obiettivo e regole del test esterno | `e20e25e` |
-| 23:18 | Codice del test esterno | `5b9ad58` |
-| 23:19 | Esecuzione del test esterno | — |
-
-Due aspetti meritano una precisazione. I chiarimenti delle 22:25 sono stati scritti dopo la fase 0, che contiene solo conteggi di copertura; precisano punti che il testo lasciava ambigui, come l'elenco esatto degli ingressi Sentinel-3, senza cambiare domanda, modelli o regole. Il test esterno, invece, è stato aggiunto dopo aver visto i verdetti della validazione: le sue regole sono però identiche a quelle già fissate e sono state registrate prima di leggere qualsiasi valore delle scene di test.
+Due aggiunte successive hanno seguito la stessa disciplina, pur arrivando dopo i primi risultati. Alcuni chiarimenti, scritti subito dopo la sola verifica di fattibilità e prima di qualsiasi addestramento, hanno precisato punti che il testo lasciava ambigui, come l'elenco esatto degli ingressi Sentinel-3, senza cambiare domanda, modelli o regole. Il test esterno, invece, è stato aggiunto dopo aver visto i verdetti della validazione incrociata: le sue regole sono però identiche a quelle già fissate, e sono state scritte prima di leggere qualsiasi valore delle scene di test (paragrafo 4.6).
 
 Il protocollo non elimina un limite: le 33 date della coorte erano già state usate nelle analisi esplorative del capitolo 7. La validazione incrociata è quindi una verifica a protocollo fissato su dati già noti; solo il test esterno usa scene mai usate da alcun modello.
 
