@@ -40,7 +40,7 @@ Il percorso per rispondere non è stato lineare: ho fatto diversi esperimenti, v
 
 ## 1.4 Contributi e struttura della tesi
 
-Questa tesi è il frutto dello stage che ho svolto presso Sigeo S.r.l., l'azienda in cui lavoro, che ha fornito i dati satellitari e sostiene il mio percorso di studi per acquisire competenze di AI e Machine Learning da applicare nei propri progetti. Il lavoro va quindi letto come un caso di studio di data science applicata: la domanda riguarda il clima urbano, ma i contributi principali sono metodologici.
+Questa tesi è il frutto dello stage che ho svolto presso Sigeo S.r.l., l'azienda in cui lavoro e che ha sostenuto il mio Master in AI Engineering. Il lavoro va quindi letto come un caso di studio di data science applicata: la domanda riguarda il clima urbano, ma i contributi principali sono metodologici.
 
 I contributi sono:
 

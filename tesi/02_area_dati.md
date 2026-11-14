@@ -2,7 +2,7 @@
 
 ## 2.1 Il Comune di Arezzo e la griglia di analisi
 
-L'area di studio è il Comune di Arezzo, in Toscana (circa 386 km²): un territorio eterogeneo, con la città, ampie superfici agricole e rilievi boscati fino a circa 1000 m. Il poligono urbano tracciato in QGIS misura 19,45 km². Lo studio è limitato al confine comunale, compreso il riferimento rurale usato per la SUHI.
+L'area di studio è il Comune di Arezzo, in Toscana: un territorio eterogeneo di circa 386 km², con la città, ampie superfici agricole e rilievi boscati fino a circa 1000 m. Il poligono urbano tracciato in QGIS misura 19,45 km². Lo studio è limitato al confine comunale, compreso il riferimento rurale usato per la SUHI.
 
 Tutte le analisi usano una griglia fissa di 38.479 celle da 100 m in EPSG:32632 (UTM 32N), formata dalle celle il cui centro cade nel comune. La cella da 100 m è l'unità di osservazione del modello: ogni riga del dataset è una coppia cella-data. La tabella 1 riassume i dati usati.
 
