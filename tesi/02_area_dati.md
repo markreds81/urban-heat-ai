@@ -32,13 +32,13 @@ Uso solo i pixel diurni che superano tutti i controlli di qualità del prodotto 
 
 ## 2.3 Covariate territoriali
 
-La copertura del suolo proviene da ESA WorldCover 2021 v200 a 10 m (Zanaga et al., 2022). Serve sia come predittore sia per costruire il riferimento rurale. Quota, pendenza ed esposizione derivano dal DTM a 10 m della Regione Toscana. Entrambi i dati, preparati nel progetto QGIS, sono precedenti alle osservazioni termiche.
+La copertura del suolo proviene da ESA WorldCover 2021 v200 a 10 m (Zanaga et al., 2022). Serve sia come predittore (*feature*) sia per costruire il riferimento rurale. Quota, pendenza ed esposizione derivano dal DTM a 10 m della Regione Toscana. Entrambi i dati, preparati nel progetto QGIS, sono precedenti alle osservazioni termiche.
 
 Nelle analisi esplorative del capitolo 7 ho provato due fonti urbanistiche aggiuntive: la carta nazionale del consumo di suolo 2025 di ISPRA, a 10 m, e il DSM 2021 fotogrammetrico della Regione Toscana, a 1 m (Fonte dei dati: Regione Toscana – DSM 2021), di cui ho usato 74 fogli. Il LiDAR regionale non è stato usato, perché riservato agli enti pubblici. Nessuna delle due fonti ha migliorato i modelli, e nessuna entra nel modello principale.
 
 ## 2.4 Stazioni meteorologiche: perché restano fuori dal modello
 
-Il database contiene temperatura dell'aria e umidità di quattro reti: ITIS (una stazione), SkyTel (due), AirQino (undici) e la rete regionale SIR. Misurano la temperatura dell'aria, non la LST, e il modello principale non le usa. Compaiono solo nelle analisi esplorative del capitolo 7: il primo modello diretto usava una stazione urbana come predittore, e un'ablazione verificava se temperatura e umidità di ITIS e SkyTel migliorassero la stima della componente di scena.
+Il database contiene temperatura dell'aria e umidità di quattro reti: ITIS (una stazione), SkyTel (due), AirQino (undici) e la rete regionale SIR. Misurano la temperatura dell'aria, non la LST, e il modello principale non le usa. Compaiono solo nelle analisi esplorative del capitolo 7: il primo modello diretto usava una stazione urbana come predittore, e un'analisi di ablazione (*ablation study*), cioè un confronto del modello con e senza un gruppo di predittori, verificava se temperatura e umidità di ITIS e SkyTel migliorassero la stima della componente di scena.
 
 Le reti non sono state usate più ampiamente per due motivi. Il primo riguarda la copertura: AirQino è la rete più capillare dell'area urbana, ma è attiva solo da giugno 2026; SIR è una rete regionale, che fornisce un contesto territoriale, mentre AirQino, ITIS e SkyTel coprono l'area urbana di studio.
 

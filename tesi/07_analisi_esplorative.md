@@ -12,7 +12,7 @@ L'analisi dei suoi errori ha orientato tutto il lavoro successivo: il 74% dell'e
 
 ## 7.2 La scomposizione A + B
 
-Per separare i due problemi ho scomposto la SUHI in modo esatto:
+Per separare i due problemi ho scomposto la SUHI in questo modo:
 
 SUHI(x,t) = A(x,t) + B(t)
 A(x,t) = LST(x,t) − mediana comunale LST(t)
@@ -24,12 +24,12 @@ La componente A usa gli stessi 28 predittori e la stessa validazione diagonale d
 
 *Tabella 12. Componente A: validazione incrociata spazio-temporale, in °C (R² adimensionale), su 239.490 coppie cella-data e 33 date. — tabelle/v1_tabella_01_componente_a.md*
 
-| Modello | MAE per data | RMSE | R² | R² mediano per data | MAE celle urbane |
-|---|---|---|---|---|---|
-| Anomalia zero | 3,70 | 4,53 | −0,004 | −0,016 | — |
-| Ridge | 1,37 | 1,75 | 0,849 | 0,876 | 1,57 |
-| Random Forest | 1,15 | 1,47 | 0,895 | 0,872 | 1,17 |
-| XGBoost | 1,23 | 1,57 | 0,879 | 0,871 | 1,42 |
+| Modello       | MAE per data | RMSE | R²     | R² mediano per data | MAE celle urbane |
+| ------------- | ------------ | ---- | ------ | ------------------- | ---------------- |
+| Anomalia zero | 3,70         | 4,53 | −0,004 | −0,016              | —                |
+| Ridge         | 1,37         | 1,75 | 0,849  | 0,876               | 1,57             |
+| Random Forest | 1,15         | 1,47 | 0,895  | 0,872               | 1,17             |
+| XGBoost       | 1,23         | 1,57 | 0,879  | 0,871               | 1,42             |
 
 Sulla componente A il Random Forest è il modello migliore: MAE per data di 1,15 °C, contro 3,70 °C dell'anomalia zero, che prevede per ogni cella la mediana comunale. Il risultato è coerente con il capitolo 6, e anzi lo rafforza: togliendo dal target il livello della giornata, gli alberi non possono più sfruttare la scorciatoia legata alla data, e la loro capacità di descrivere la struttura spaziale emerge con chiarezza. Qui l'R² mediano per data è alto (0,87), perché la componente A non contiene il livello della scena.
 
@@ -58,12 +58,12 @@ La componente A non dipende dal riferimento rurale, B sì. Ho quindi ricalcolato
 
 *Tabella 13. Sensibilità del riferimento rurale (media pesata per area). SUHII: LST media del poligono urbano meno il riferimento; estate giugno–agosto, primavera marzo–maggio. — tabelle/v1_tabella_05_sensibilita_riferimento.md*
 
-| Variante | Area (km²) | SUHII estate (°C) | SUHII primavera (°C) | MAE SUHI per data (°C) |
-|---|---|---|---|---|
-| Adottato (campi ≥500 m, 230–270 m) | 2,77 | −0,84 | +4,03 | 1,64 |
-| Campi ≥500 m dall'edificato | 2,82 | −0,75 | +4,05 | 1,63 |
-| Intermedio (non urbano, ≥500 m, 230–270 m) | 3,63 | +0,15 | +4,16 | 1,50 |
-| Non urbano e non acqua | 364,11 | +7,11 | +5,34 | 1,12 |
+| Variante                                   | Area (km²) | SUHII estate (°C) | SUHII primavera (°C) | MAE SUHI per data (°C) |
+| ------------------------------------------ | ---------- | ----------------- | -------------------- | ---------------------- |
+| Adottato (campi ≥500 m, 230–270 m)         | 2,77       | −0,84             | +4,03                | 1,64                   |
+| Campi ≥500 m dall'edificato                | 2,82       | −0,75             | +4,05                | 1,63                   |
+| Intermedio (non urbano, ≥500 m, 230–270 m) | 3,63       | +0,15             | +4,16                | 1,50                   |
+| Non urbano e non acqua                     | 364,11     | +7,11             | +5,34                | 1,12                   |
 
 **[FIGURA 6 — figure/figura_07_sensibilita_riferimento.png]**
 
@@ -81,11 +81,11 @@ Infine ho verificato se dati urbanistici dedicati migliorassero la componente A:
 
 *Tabella 14. Variazione del MAE per data della componente A aggiungendo i dati urbanistici, in °C (valori negativi = miglioramento). — tabelle/v1_tabella_06_ablazioni.md*
 
-| Aggiunta | Modello | Differenza [IC 95%] | Celle urbane [IC 95%] |
-|---|---|---|---|
+| Aggiunta               | Modello       | Differenza [IC 95%]     | Celle urbane [IC 95%]   |
+| ---------------------- | ------------- | ----------------------- | ----------------------- |
 | Consumo di suolo ISPRA | Random Forest | +0,002 [−0,001, +0,007] | −0,005 [−0,025, +0,016] |
-| Consumo di suolo ISPRA | XGBoost | +0,001 [−0,007, +0,008] | +0,003 [−0,031, +0,034] |
-| Altezze DSM 2021 | Random Forest | −0,002 [−0,014, +0,009] | −0,003 [−0,021, +0,014] |
-| Altezze DSM 2021 | XGBoost | −0,018 [−0,031, −0,004] | −0,019 [−0,044, +0,007] |
+| Consumo di suolo ISPRA | XGBoost       | +0,001 [−0,007, +0,008] | +0,003 [−0,031, +0,034] |
+| Altezze DSM 2021       | Random Forest | −0,002 [−0,014, +0,009] | −0,003 [−0,021, +0,014] |
+| Altezze DSM 2021       | XGBoost       | −0,018 [−0,031, −0,004] | −0,019 [−0,044, +0,007] |
 
 Nessuna aggiunta migliora il Random Forest. Le altezze migliorano XGBoost di circa 0,02 °C, l'1,5%, grazie al volume arboreo di contesto, che sostituisce la copertura arborea; il volume edificato pesa al massimo 0,04 °C. Alla scala di 100 m, vegetazione del vicinato, terreno e indici spettrali contengono già l'informazione utile. Per un progetto con risorse limitate è un risultato negativo ma pratico: acquisire e preparare dati urbanistici costosi non migliora, a questa scala, la descrizione della SUHI diurna.

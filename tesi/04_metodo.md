@@ -4,7 +4,7 @@ Tutte le scelte di questo capitolo sono state fissate nel protocollo prima di qu
 
 ## 4.1 Il compito di apprendimento e le sue difficoltà
 
-Il compito è una regressione supervisionata. L'unità di osservazione è una coppia cella-data: una cella da 100 m del comune in una delle acquisizioni Landsat. Il valore da stimare (target) è la LST Landsat della cella in quella data, in °C. Gli ingressi sono la LST di Sentinel-3 della stessa mattina, letta sul pixel grossolano che contiene la cella, e descrittori fini della superficie e del terreno. Nessun'altra temperatura entra nel modello.
+Il compito (*task*) è una regressione supervisionata. L'unità di osservazione è una coppia cella-data: una cella da 100 m del comune in una delle acquisizioni Landsat. Il valore da stimare (target) è la LST Landsat della cella in quella data, in °C. Gli ingressi sono la LST di Sentinel-3 della stessa mattina, letta sul pixel grossolano che contiene la cella, e descrittori fini della superficie e del terreno. Nessun'altra temperatura entra nel modello.
 
 Il modello deve funzionare nelle condizioni d'uso: una data che non ha mai visto, in cui Landsat manca e Sentinel-3 c'è. Quattro caratteristiche rendono il problema più difficile di quanto dica il numero di righe, e hanno guidato tutte le scelte:
 
@@ -27,7 +27,7 @@ Prima di addestrare qualsiasi modello, una fase di verifica (fase 0) ha controll
 
 ## 4.3 Predittori
 
-Ogni predittore traduce in una variabile numerica un meccanismo fisico che può influire sulla temperatura della superficie. Oltre ai tre ingressi Sentinel-3, il modello usa 28 predittori (*feature*) di superficie e terreno, in cinque famiglie. Sono gli stessi già costruiti per le analisi esplorative del capitolo 7, ripresi senza modifiche: il protocollo li ha fissati così per non introdurre scelte nuove.
+Ogni predittore traduce in una variabile numerica un meccanismo fisico che può influire sulla temperatura della superficie. Oltre ai tre ingressi Sentinel-3, il modello usa 28 predittori di superficie e terreno, in cinque famiglie. Sono gli stessi già costruiti per le analisi esplorative del capitolo 7, ripresi senza modifiche: il protocollo li ha fissati così per non introdurre scelte nuove.
 
 - **Terreno**, dal DTM a 10 m: quota (`elevation`, m), pendenza (`slope`, gradi) ed esposizione, espressa come componenti nord ed est della normale al versante (`northness`, `eastness`). L'esposizione è codificata con due componenti continue invece che con un angolo, perché un angolo di 359° e uno di 1° indicano quasi la stessa direzione ma sono numericamente lontani.
 - **Copertura del suolo**: distanza dall'edificato (`builtup_distance`, m) e frazioni della cella occupate dalle otto classi WorldCover presenti nel comune (`landcover_10`, …, `landcover_90`). Le frazioni descrivono le celle miste meglio di una sola classe dominante.
@@ -69,15 +69,15 @@ Si parla di *leakage* quando durante l'addestramento o la valutazione il modello
 
 *Tabella 3. Fonti di leakage considerate e contromisure adottate.*
 
-| Fonte | Rischio | Contromisura |
-|---|---|---|
-| Target tra i predittori | La LST Landsat, il riferimento rurale o la temperatura dell'aria rivelerebbero il target | Nessuna temperatura tra i predittori, salvo la LST Sentinel-3 di un altro sensore; un test automatico lo verifica |
-| Autocorrelazione temporale | Celle della stessa data, o di date vicine, in addestramento e test | Blocchi di 8 giorni ed embargo di 24 ore: il comune è spesso acquisito in giorni consecutivi, da orbite adiacenti |
-| Autocorrelazione spaziale | Celle confinanti in addestramento e test | Blocchi di 3 × 3 km e fascia di esclusione di 500 m attorno ai blocchi di test |
-| Valori Sentinel-3 condivisi | Lo stesso pixel da 1 km in addestramento e test | Esclusione dell'intero fold temporale: nessun valore Sentinel-3 della data di test è visto in addestramento |
-| Preprocessing | Standardizzazione calcolata anche sui dati di test | Standardizzazione stimata solo sui dati di addestramento di ciascun fold |
-| Informazione futura | Composito Sentinel-2 e Sentinel-3 successivi alla scena | Non eliminata: la stima è dichiarata retrospettiva |
-| Scelta del modello | La stessa validazione stima l'errore e sceglie la configurazione | Iperparametri e confronti fissati a priori; test esterno su scene mai usate |
+| Fonte                       | Rischio                                                                                  | Contromisura                                                                                                      |
+| --------------------------- | ---------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Target tra i predittori     | La LST Landsat, il riferimento rurale o la temperatura dell'aria rivelerebbero il target | Nessuna temperatura tra i predittori, salvo la LST Sentinel-3 di un altro sensore; un test automatico lo verifica |
+| Autocorrelazione temporale  | Celle della stessa data, o di date vicine, in addestramento e test                       | Blocchi di 8 giorni ed embargo di 24 ore: il comune è spesso acquisito in giorni consecutivi, da orbite adiacenti |
+| Autocorrelazione spaziale   | Celle confinanti in addestramento e test                                                 | Blocchi di 3 × 3 km e fascia di esclusione di 500 m attorno ai blocchi di test                                    |
+| Valori Sentinel-3 condivisi | Lo stesso pixel da 1 km in addestramento e test                                          | Esclusione dell'intero fold temporale: nessun valore Sentinel-3 della data di test è visto in addestramento       |
+| Preprocessing               | Standardizzazione calcolata anche sui dati di test                                       | Standardizzazione stimata solo sui dati di addestramento di ciascun fold                                          |
+| Informazione futura         | Composito Sentinel-2 e Sentinel-3 successivi alla scena                                  | Non eliminata: la stima è dichiarata retrospettiva                                                                |
+| Scelta del modello          | La stessa validazione stima l'errore e sceglie la configurazione                         | Iperparametri e confronti fissati a priori; test esterno su scene mai usate                                       |
 
 ## 4.6 Validazione incrociata e test esterno
 

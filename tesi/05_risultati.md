@@ -36,11 +36,11 @@ La tabella 5 e la figura 3 riportano i verdetti.
 
 *Tabella 5. Verdetti della validazione incrociata. Δ = MAE del modello più semplice meno quello del più complesso (positivo: il più complesso è migliore). Intervalli dal bootstrap a blocchi, al livello del passo di Holm. — tabelle/tabella_04_verdetti_validazione.md*
 
-| Confronto | MAE semplice (°C) | MAE complesso (°C) | Δ (°C) | Intervallo | Livello | Esito |
-|---|---|---|---|---|---|---|
-| M1 contro M0 | 3,32 | 2,78 | +0,54 | [+0,19, +0,87] | 97,5% | conferma |
-| M2 contro M1 | 2,78 | 4,47 | −1,69 | [−2,82, −0,69] | 95,0% | smentita |
-| M3 contro M1 | 2,78 | 5,38 | −2,60 | [−4,02, −1,20] | 98,3% | smentita |
+| Confronto    | MAE semplice (°C) | MAE complesso (°C) | Δ (°C) | Intervallo     | Livello | Esito    |
+| ------------ | ----------------- | ------------------ | ------ | -------------- | ------- | -------- |
+| M1 contro M0 | 3,32              | 2,78               | +0,54  | [+0,19, +0,87] | 97,5%   | conferma |
+| M2 contro M1 | 2,78              | 4,47               | −1,69  | [−2,82, −0,69] | 95,0%   | smentita |
+| M3 contro M1 | 2,78              | 5,38               | −2,60  | [−4,02, −1,20] | 98,3%   | smentita |
 
 **[FIGURA 3 — figure/figura_03_mae_modelli.png]**
 
@@ -57,11 +57,11 @@ La validazione incrociata usa date limpide e già note dalle analisi esplorative
 
 *Tabella 6. Verdetti del test esterno, con le stesse regole della tabella 5. — tabelle/tabella_05_verdetti_test_esterno.md*
 
-| Confronto | MAE semplice (°C) | MAE complesso (°C) | Δ (°C) | Intervallo | Livello | Esito |
-|---|---|---|---|---|---|---|
-| M1 contro M0 | 3,84 | 2,45 | +1,38 | [+0,85, +2,18] | 98,3% | conferma |
-| M2 contro M1 | 2,45 | 4,31 | −1,86 | [−3,40, −0,32] | 95,0% | smentita |
-| M3 contro M1 | 2,45 | 4,93 | −2,48 | [−4,41, −0,57] | 97,5% | smentita |
+| Confronto    | MAE semplice (°C) | MAE complesso (°C) | Δ (°C) | Intervallo     | Livello | Esito    |
+| ------------ | ----------------- | ------------------ | ------ | -------------- | ------- | -------- |
+| M1 contro M0 | 3,84              | 2,45               | +1,38  | [+0,85, +2,18] | 98,3%   | conferma |
+| M2 contro M1 | 2,45              | 4,31               | −1,86  | [−3,40, −0,32] | 95,0%   | smentita |
+| M3 contro M1 | 2,45              | 4,93               | −2,48  | [−4,41, −0,57] | 97,5%   | smentita |
 
 *Tabella 7. Test esterno: errori per modello, in °C. Le celle entro 300 m da una cella comunale non valida sono le più esposte a contaminazione da nubi. — tabelle/tabella_06_test_esterno.md*
 
