@@ -36,7 +36,7 @@ Infine, tutti i numeri della tesi provengono da pacchetti di risultati generati 
 
 Con poche date e molte scelte possibili (finestre temporali, soglie, modelli, metriche), il rischio maggiore non è un errore di calcolo ma la tentazione di adattare le scelte ai risultati, anche involontariamente. Ogni scelta fatta dopo aver visto un punteggio rende quel punteggio ottimistico.
 
-Per questo, prima di eseguire qualsiasi addestramento, ho scritto un protocollo sperimentale e l'ho fatto approvare dal maintainer. Fissava, in particolare:
+Per questo, prima di eseguire qualsiasi addestramento, ho definito un protocollo sperimentale che fissava i seguenti punti:
 
 - la domanda di ricerca e i due quesiti verificabili su covariate e non linearità (paragrafo 1.3);
 - la coorte di scene da usare e le regole di qualità di Sentinel-3 e delle covariate (paragrafi 2.5 e 4.3);
@@ -44,6 +44,12 @@ Per questo, prima di eseguire qualsiasi addestramento, ho scritto un protocollo 
 - la scala dei modelli da confrontare, con gli iperparametri già decisi (paragrafo 4.4);
 - lo schema di validazione incrociata e i confronti principali (paragrafo 4.6);
 - la metrica, il metodo per stimarne l'incertezza e le soglie con cui ogni confronto sarebbe stato dichiarato confermato, smentito o non conclusivo (paragrafo 4.7).
+
+Perché fissare queste scelte prima, invece di scegliere semplicemente ciò che funziona meglio? Non perché sperimentare e aggiustare il tiro sia sbagliato: è esattamente quello che ho fatto nelle analisi del capitolo 7, dichiarandole come **esplorative**. Il problema riguarda solo il momento in cui un risultato viene usato per affermare che un metodo funziona. Se la scelta del modello, della soglia o della metrica viene presa _dopo_ aver visto il punteggio che quella scelta produce, il punteggio finale non misura più quanto il metodo funzioni su dati nuovi: misura quanto si è stati abili a scegliere, con il senno di poi, ciò che andava meglio proprio su quei dati. È come spostare il bersaglio dopo aver tirato la freccia, per farla sembrare centrata.
+
+Con solo 33 date indipendenti e molte scelte possibili — quale modello, quale soglia, quale finestra temporale, quale metrica — il rischio è concreto: provando abbastanza combinazioni, qualcuna otterrà per puro caso un punteggio ottimo, senza che questo dica nulla sulla sua reale capacità di generalizzare. È lo stesso motivo per cui, più avanti, anche i soli tre confronti principali fissati in anticipo richiedono una correzione statistica (paragrafo 4.7): se persino confronti dichiarati prima dei risultati vanno corretti, un confronto scelto dopo aver visto tutte le alternative possibili non sarebbe più correggibile in alcun modo. È quanto è successo, in piccolo, con il modello diretto: la sua diagnosi degli errori (paragrafo 7.1) ha motivato la scomposizione in A e B; per questo quel confronto, per quanto istruttivo, non può contare come una prova (paragrafo 7.2).
+
+Il protocollo non vieta quindi di esplorare: separa il lavoro in una **fase esplorativa**, in cui si prova e si impara dai risultati, da una **fase confermativa**, in cui le regole sono fissate prima di guardare qualsiasi punteggio, cosicché il risultato finale sia una stima onesta e non un numero scelto a posteriori.
 
 Due aggiunte successive hanno seguito la stessa disciplina, pur arrivando dopo i primi risultati. Alcuni chiarimenti, scritti subito dopo la sola verifica di fattibilità e prima di qualsiasi addestramento, hanno precisato punti che il testo lasciava ambigui, come l'elenco esatto degli ingressi Sentinel-3, senza cambiare domanda, modelli o regole. Il test esterno, invece, è stato aggiunto dopo aver visto i verdetti della validazione incrociata: le sue regole sono però identiche a quelle già fissate, e sono state scritte prima di leggere qualsiasi valore delle scene di test (paragrafo 4.6).
 
