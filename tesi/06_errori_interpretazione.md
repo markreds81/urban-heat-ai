@@ -1,6 +1,6 @@
 # 6. Analisi degli errori e interpretazione
 
-I verdetti del capitolo 5 dicono *che cosa* è successo: le covariate migliorano la stima, i modelli ad alberi la peggiorano. Questo capitolo cerca di capire *perché*. Le analisi che seguono sono state fatte dopo aver visto i verdetti: servono a spiegarli, non li modificano, e qualsiasi correzione che ne derivi andrebbe verificata con un nuovo protocollo.
+I verdetti del capitolo 5 dicono *che cosa* è successo: le covariate migliorano la stima, i modelli ad alberi la peggiorano. Questo capitolo cerca di capire *perché*.
 
 ## 6.1 Perché gli alberi peggiorano: il livello della giornata
 
@@ -25,7 +25,7 @@ Per misurarle, per ogni data della validazione incrociata calcolo l'errore medio
 
 *Figura 4. A sinistra, per ogni data della validazione incrociata: errore del livello della scena e correlazione entro la data, per M1 e M3. A destra, MAE di ciascuna data del test esterno per M0, M1 e M3. Analisi fatta dopo aver visto i verdetti.*
 
-Il risultato è netto e controintuitivo. Gli alberi descrivono la **struttura** della scena meglio del Ridge: la correlazione mediana entro la data è 0,95, contro 0,86. Sbagliano però molto di più il **livello**: in media 4–5 °C, contro meno di 2 °C del Ridge. Poiché l'errore sul livello vale per tutte le celle della scena, domina l'errore complessivo e ribalta il confronto.
+Appare subito evidente che gli alberi descrivono la **struttura** della scena meglio del Ridge: la correlazione mediana entro la data è 0,95, contro 0,86. Sbagliano però molto di più il **livello**: in media 4–5 °C, contro meno di 2 °C del Ridge. Poiché l'errore sul livello vale per tutte le celle della scena, domina l'errore complessivo e ribalta il confronto.
 
 È la stessa spiegazione dell'inversione osservata sulla SUHI (paragrafo 5.4): la SUHI è una differenza tra celle della stessa scena, quindi dipende dalla struttura e quasi non risente del livello. Gli alberi, migliori sulla struttura, risultano migliori sulla SUHI.
 
@@ -33,7 +33,7 @@ Il risultato è netto e controintuitivo. Gli alberi descrivono la **struttura** 
 
 Il modello lineare non ha questa possibilità. Non può isolare una singola data, e deve legare il livello della scena alla LST di Sentinel-3 con un coefficiente unico, valido per tutte le date: proprio l'informazione che serve su una giornata mai vista.
 
-È un caso di *shortcut learning*: il modello impara una regola che funziona sui dati di addestramento ma non coglie la relazione che serve nel compito reale (Geirhos et al., 2020). La scorciatoia è invisibile a una validazione che mescola le date, perché la data di test sarebbe già nota al modello; emerge solo escludendo intere date, come fa la validazione di questa tesi.
+Potrebbe trattarsi di un caso di *shortcut learning* in cui il modello impara una regola che funziona sui dati di addestramento ma non coglie la relazione che serve nel compito reale (Geirhos et al., 2020). La scorciatoia è invisibile a una validazione che mescola le date, perché la data di test sarebbe già nota al modello; emerge solo escludendo intere date, come fa la validazione di questa tesi.
 
 ## 6.2 Errori per stagione e vicino alle nubi
 
@@ -81,13 +81,11 @@ La tabella 11 riporta l'interpretazione del modello XGBoost (M3) finale con SHAP
 | Acqua | 0,17 | 0,15 | 0,009 | 0,011 |
 | Agricolo/suolo nudo | 0,02 | 0,02 | 0,002 | −0,001 |
 
-I due metodi raccontano due storie diverse, e proprio il confronto è informativo.
-
-**SHAP misura tutto ciò che il modello usa**, compreso il livello della giornata. I gruppi più importanti sono Sentinel-3 (3,97 °C) e la geometria solare (3,14 °C), molto sopra vegetazione (1,04 °C) ed edificato (0,78 °C). La geometria solare è quasi tutta elevazione solare, costante entro la data: un contributo SHAP così alto conferma che il modello la usa per fissare il livello della scena.
+**SHAP misura tutto ciò che il modello usa**, compreso il livello della giornata. I gruppi più importanti sono Sentinel-3 (3,97 °C) e la geometria solare (3,14 °C), molto sopra vegetazione (1,04 °C) ed edificato (0,78 °C). La geometria solare è quasi tutta elevazione solare, costante entro la data: un contributo SHAP così alto suggerisce che il modello la usa per fissare il livello della scena.
 
 **La permutazione entro la data misura solo l'informazione sulla struttura.** Mescolando i valori tra celle della stessa scena, la geometria solare non cambia e il suo contributo è nullo (0,018 e −0,011 °C). Restano importanti Sentinel-3, che distingue i pixel da 1 km più caldi da quelli più freddi, la vegetazione e l'edificato. Il gruppo agricolo e suolo nudo è irrilevante in entrambi i metodi.
 
-Le due misure insieme separano i due ruoli: la struttura della scena dipende da Sentinel-3, vegetazione ed edificato; il livello, negli alberi, dipende in larga misura da una variabile che identifica la data. È la scorciatoia descritta nel paragrafo 6.1, vista dall'interno del modello.
+Le due misure insieme separano i due ruoli: la struttura della scena dipende da Sentinel-3, vegetazione ed edificato; il livello, negli alberi, dipende in larga misura da una variabile che identifica la data. Sembra la stessa scorciatoia evidenziata nel paragrafo 6.1, vista dall'interno del modello.
 
 Nelle celle urbane la vegetazione pesa di più (1,62 contro 1,04 °C): nella città la presenza o l'assenza di verde distingue le zone più calde da quelle più fresche, un risultato coerente con le analisi esplorative del capitolo 7 e con la letteratura sulla SUHI diurna (Peng et al., 2012).
 

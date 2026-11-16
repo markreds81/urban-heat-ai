@@ -1,6 +1,6 @@
 # 8. La piattaforma Web GIS
 
-Un modello diventa utile quando i suoi risultati arrivano a chi li usa, con le informazioni necessarie per interpretarli correttamente. Le mappe del progetto sono consultabili in una piattaforma Web GIS sviluppata nel corso dello stage: un frontend React e TypeScript con OpenLayers e un backend Python con FastAPI. La piattaforma mostra anche le osservazioni delle stazioni meteorologiche, i confini comunali e un'area di interesse disegnata dall'utente; qui descrivo solo la parte dedicata alla temperatura della superficie e alla SUHI.
+Le mappe del progetto sono consultabili in una piattaforma Web GIS sviluppata nel corso dello stage: un frontend React e TypeScript con OpenLayers e un backend Python con FastAPI. La piattaforma mostra anche le osservazioni delle stazioni meteorologiche, i confini comunali e un'area di interesse disegnata dall'utente; qui descrivo solo la parte dedicata alla temperatura della superficie e alla SUHI.
 
 ## 8.1 Due raccolte di mappe
 

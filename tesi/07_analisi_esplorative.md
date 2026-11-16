@@ -1,8 +1,8 @@
 # 7. Analisi esplorative: caratterizzare le anomalie osservate
 
-Prima di verificare l'ipotesi 2 ho sviluppato due modelli che stimavano la SUHI sulle 33 date limpide, quando la LST Landsat è osservata. Il loro obiettivo è diverso da quello del prodotto principale: non ricostruire mappe nei giorni senza Landsat, ma capire e caratterizzare le anomalie termiche nelle date osservate. Le presento in questo capitolo per tre motivi: contengono risultati utili sul fenomeno, spiegano come si è arrivati alla diagnosi del capitolo 6 e mostrano quanto la SUHI dipenda dalla definizione del riferimento rurale.
+Prima di verificare l'ipotesi 2 ho sviluppato due modelli che stimavano la SUHI sulle 33 date limpide, quando la LST Landsat è osservata. Il loro obiettivo è diverso da quello del prodotto principale: non ricostruire mappe nei giorni senza Landsat, ma capire e caratterizzare le anomalie termiche nelle date osservate. Le presento in questo capitolo perchè contengono risultati utili sul fenomeno, spiegano come si è arrivati alla diagnosi del capitolo 6 e mostrano quanto la SUHI dipenda dalla definizione del riferimento rurale.
 
-Sono però analisi **esplorative**. Sono nate guardando i risultati man mano: la seconda è stata progettata dopo aver esaminato gli errori della prima, e le analisi di sensibilità dopo aver visto le stime. Le regole di ciascun modello sono state fissate prima di calcolarne i punteggi, ma non esisteva un protocollo complessivo registrato in anticipo. I loro numeri vanno quindi letti come descrizioni, non come verifiche di ipotesi.
+Sono però analisi **esplorative**. Sono nate guardando i risultati man mano: la seconda è stata progettata dopo aver esaminato gli errori della prima, e le analisi di sensibilità dopo aver visto le stime. Le regole di ciascun modello sono state fissate prima di calcolarne i punteggi, ma non esisteva un protocollo complessivo registrato in anticipo.
 
 ## 7.1 Il modello diretto e la diagnosi del livello di scena
 
@@ -73,7 +73,7 @@ In primavera, con i campi ancora verdi, tutte le varianti concordano: la città 
 
 Il filtro decisivo è la distanza di 500 m dall'edificato; quello di quota sposta la SUHI di circa 0,1 °C, e usare la mediana invece della media la sposta di circa 0,6 °C. L'errore minore del riferimento ampio non lo rende migliore: coincidendo quasi con il comune, rende B prossimo a zero e banale da stimare. Il riferimento adottato è stato mantenuto, e le altre varianti sono riportate come analisi di sensibilità.
 
-Dal punto di vista del Machine Learning il risultato ha una portata generale: **la definizione dell'etichetta pesa più della scelta del modello.** Tra i modelli della componente A il MAE varia di circa 0,2 °C; cambiare il riferimento rurale sposta la SUHI estiva di quasi 8 °C, da −0,84 a +7,11 °C. Un modello può essere accurato rispetto a un'etichetta che, cambiata la definizione, descrive un fenomeno diverso.
+Dal punto di vista del Machine Learning il risultato è che **la definizione dell'etichetta pesa più della scelta del modello.** Tra i modelli della componente A il MAE varia di circa 0,2 °C; cambiare il riferimento rurale sposta la SUHI estiva di quasi 8 °C, da −0,84 a +7,11 °C. Un modello può essere accurato rispetto a un'etichetta che, cambiata la definizione, descrive un fenomeno diverso.
 
 ## 7.4 Dati urbanistici aggiuntivi
 

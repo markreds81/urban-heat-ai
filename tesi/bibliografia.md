@@ -30,6 +30,6 @@ Ordine alfabetico per cognome del primo autore. Campi: AUTORE, TITOLO, CASA EDIT
 - Sentinel-2 L2A: "Contains modified Copernicus Sentinel data 2025–2026" (Copernicus Sentinel data legal notice, accesso libero e completo).
 - Sentinel-3 SLSTR L2 LST: "Contains modified Copernicus Sentinel data 2025–2026" (Copernicus Sentinel data legal notice, accesso libero e completo).
 - ESA WorldCover 2021 v200: © ESA WorldCover project 2021, CC BY 4.0 (vedi Zanaga et al., 2022).
-- DTM 10 m: Regione Toscana, licenza CC BY 3.0 IT (da verificare sulla scheda GEOscopio).
+- DTM 10 m: Regione Toscana, licenza CC BY 3.0 IT.
 - Carta nazionale del consumo di suolo 2025: ISPRA, file `SC_2025_RDN_v8.tif`, CC BY 4.0 IT.
 - DSM 2021: "Fonte dei dati: Regione Toscana – DSM 2021", CC BY 4.0.

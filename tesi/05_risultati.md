@@ -77,7 +77,7 @@ La validazione incrociata usa date limpide e già note dalle analisi esplorative
 
 I verdetti sono identici a quelli della validazione incrociata: M1 conferma il vantaggio sulla calibrazione, con una differenza ancora maggiore (1,38 °C), e i due modelli ad alberi restano significativamente peggiori di M1.
 
-Tre osservazioni riguardano l'uso del modello nelle condizioni reali:
+Possiamo osservare che:
 
 1. **M1 non peggiora nelle scene nuvolose.** Il suo MAE per data è 2,45 °C, contro 2,78 °C nella validazione incrociata. Le scene del test non sono più difficili delle date limpide, almeno per il modello lineare.
 2. **M1 non soffre vicino alle nubi.** Nelle celle entro 300 m da una cella non valida l'errore è 2,50 °C, contro 2,48 °C oltre questa distanza. Una contaminazione da nubi non segnalata dai flag di qualità, se presente, non è visibile nell'errore di M1. Gli alberi invece peggiorano vicino alle nubi.
@@ -103,6 +103,6 @@ L'obiettivo applicativo sono le mappe della SUHI, ricavate dalla LST stimata (pa
 
 Qui l'ordine dei modelli si inverte. Gli alberi, peggiori sulla LST, sono migliori sulla SUHI: 1,97 °C il Random Forest e 2,19 °C XGBoost, contro 2,71 °C del Ridge; sulle celle urbane il vantaggio è ancora più netto (1,52–1,58 °C contro 2,40 °C). L'ultima colonna spiega perché: gli alberi sbagliano molto la temperatura assoluta del riferimento rurale (4–5 °C), ma la SUHI è una differenza, e l'errore sul livello della giornata si annulla in gran parte quando lo stesso modello stima sia la città sia il riferimento. Resta l'errore sulla differenza tra luoghi, che gli alberi stimano meglio del Ridge.
 
-Due cautele. Il riferimento rurale stimato usa uno stimatore leggermente diverso da quello ufficiale (media pesata per area di cella, invece che sui pixel Landsat con purezza ≥80%): calcolati sulla LST osservata, i due differiscono di 0,14 °C in media assoluta, un effetto piccolo rispetto agli errori dei modelli. Inoltre questi valori non sono confrontabili direttamente con quelli delle analisi esplorative del capitolo 7, che usano righe e stimatori diversi.
+Occorre precisare che il riferimento rurale stimato usa uno stimatore leggermente diverso da quello ufficiale (media pesata per area di cella, invece che sui pixel Landsat con purezza ≥80%): calcolati sulla LST osservata, i due differiscono di 0,14 °C in media assoluta, un effetto piccolo rispetto agli errori dei modelli. Inoltre questi valori non sono confrontabili direttamente con quelli delle analisi esplorative del capitolo 7, che usano righe e stimatori diversi.
 
 Il risultato non cambia i verdetti, che riguardano la LST, ma indica dove sta il problema degli alberi: non nella struttura spaziale, ma nel livello termico delle singole giornate. Il capitolo 6 lo analizza.

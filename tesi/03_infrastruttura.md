@@ -1,14 +1,14 @@
 # 3. Infrastruttura dati e riproducibilità
 
-Un modello di Machine Learning è affidabile quanto lo sono i dati da cui impara e il processo che lo produce. Questo capitolo descrive le tre scelte che rendono i risultati della tesi verificabili: un database che conserva la provenienza di ogni osservazione, una pipeline in cui ogni esecuzione è ripetibile e controllata, e un protocollo sperimentale registrato prima di eseguire qualsiasi addestramento.
+Un modello di Machine Learning è affidabile quanto lo sono i dati da cui impara e il processo che lo produce. Questo capitolo descrive le scelte che rendono i risultati della tesi verificabili: un database che conserva la provenienza di ogni osservazione, una pipeline in cui ogni esecuzione è ripetibile e controllata, e un protocollo sperimentale registrato prima di eseguire qualsiasi addestramento.
 
 ## 3.1 Database, importazione e provenienza
 
-Tutti i dati osservati sono conservati in un database PostgreSQL con estensione PostGIS (PostGIS Project Steering Committee, 2025). Uno schema di *staging* conserva i dati delle stazioni così come sono stati consegnati; lo schema operativo `uhai` contiene i dati normalizzati, letti dai modelli e dalla piattaforma.
+Tutti i dati osservati sono conservati in un database PostgreSQL con estensione PostGIS. Uno schema di *staging* conserva i dati delle stazioni così come sono stati consegnati; lo schema operativo `uhai` contiene i dati normalizzati, letti dai modelli e dalla piattaforma.
 
 Le consegne satellitari (CSV compressi con metadati JSON) sono importate da script Python dedicati, senza tabelle intermedie. Ogni file è letto in streaming, calcolandone l'hash SHA-256 e confrontando i conteggi scritti con quelli dichiarati, in un'unica transazione: un errore annulla l'intero file. Un prodotto corretto genera un nuovo record senza sovrascrivere le osservazioni esistenti; gli originali restano fuori dal database.
 
-Ogni osservazione è collegata alla propria acquisizione, al file consegnato e alla griglia sorgente. Le griglie Landsat e Sentinel-2 conservano il CRS nativo (EPSG:32632 o EPSG:32633), mentre i centri dei pixel sono trasformati esplicitamente in EPSG:32632. I pixel Sentinel-3 conservano il centro nativo in EPSG:4326, senza alcuna griglia artificiale. I quattro layer del progetto QGIS (QGIS Development Team, 2026) – maschera rurale, confine comunale, poligono urbano e statistiche di quota – sono importati nel loro CRS originale, EPSG:3003, insieme agli hash delle sorgenti; un controllo pixel per pixel su 12.528.376 celle non ha trovato differenze rispetto agli originali.
+Ogni osservazione è collegata alla propria acquisizione, al file consegnato e alla griglia sorgente. Le griglie Landsat e Sentinel-2 conservano il CRS nativo (EPSG:32632 o EPSG:32633), mentre i centri dei pixel sono trasformati esplicitamente in EPSG:32632. I pixel Sentinel-3 conservano il centro nativo in EPSG:4326, senza alcuna griglia artificiale. I quattro layer del progetto QGIS – maschera rurale, confine comunale, poligono urbano e statistiche di quota – sono importati nel loro CRS originale, EPSG:3003, insieme agli hash delle sorgenti; un controllo pixel per pixel su 12.528.376 celle non ha trovato differenze rispetto agli originali.
 
 ## 3.2 Pipeline del modello
 

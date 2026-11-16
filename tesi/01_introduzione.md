@@ -22,7 +22,7 @@ Dato che le immagini Landsat e Sentinel-3 usate in questa tesi sono acquisite in
 
 La domanda che è stata posta all'inizio del progetto è la seguente:
 
-> In quale misura le covariate territoriali e un modello di Machine Learning migliorano, rispetto a una semplice calibrazione tra i due sensori, la stima della LST a scala fine in date non utilizzate per l'addestramento?
+> In quale misura le covariate territoriali e un modello di Machine Learning migliorano, rispetto a una semplice calibrazione tra i sensori, la stima della LST a scala fine in date non utilizzate per l'addestramento?
 
 Il documento iniziale proponeva due ipotesi di modello complementari:
 
