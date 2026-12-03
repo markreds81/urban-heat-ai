@@ -1,4 +1,4 @@
-# Tabella 6. Test esterno: errori per modello
+# Tabella 7. Test esterno: errori per modello
 
 | Modello | MAE per data, test | MAE per data, validazione | Bias, test | MAE entro 300 m da celle non valide | MAE oltre 300 m |
 |---|---|---|---|---|---|

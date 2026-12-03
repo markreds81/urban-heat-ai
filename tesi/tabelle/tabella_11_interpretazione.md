@@ -1,4 +1,4 @@
-# Tabella 10. Contributo dei gruppi di predittori
+# Tabella 11. Contributo dei gruppi di predittori
 
 | Gruppo | SHAP medio assoluto, tutte (°C) | SHAP medio assoluto, urbane (°C) | Permutazione M2 (Δ MAE, °C) | Permutazione M3 (Δ MAE, °C) |
 |---|---|---|---|---|

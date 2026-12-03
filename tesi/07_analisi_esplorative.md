@@ -22,7 +22,7 @@ La **componente spaziale A** indica quali parti del comune sono più calde o pi�
 
 La componente A usa gli stessi 28 predittori e la stessa validazione diagonale descritti nel capitolo 4, senza Sentinel-3; anche qui nessuna temperatura entra tra i predittori. La tabella 12 riporta i risultati.
 
-*Tabella 12. Componente A: validazione incrociata spazio-temporale, in °C (R² adimensionale), su 239.490 coppie cella-data e 33 date. — tabelle/v1_tabella_01_componente_a.md*
+*Tabella 12. Componente A: validazione incrociata spazio-temporale, in °C (R² adimensionale), su 239.490 coppie cella-data e 33 date. — tabelle/tabella_12_componente_a.md*
 
 | Modello       | MAE per data | RMSE | R²     | R² mediano per data | MAE celle urbane |
 | ------------- | ------------ | ---- | ------ | ------------------- | ---------------- |
@@ -56,7 +56,7 @@ Rispetto all'interpretazione dell'ipotesi 2 (paragrafo 6.3), qui la geometria so
 
 La componente A non dipende dal riferimento rurale, B sì. Ho quindi ricalcolato la SUHI con varianti del riferimento, tutte interne al comune, riaddestrando ogni volta il modello di B (tabella 13 e figura 6).
 
-*Tabella 13. Sensibilità del riferimento rurale (media pesata per area). SUHII: LST media del poligono urbano meno il riferimento; estate giugno–agosto, primavera marzo–maggio. — tabelle/v1_tabella_05_sensibilita_riferimento.md*
+*Tabella 13. Sensibilità del riferimento rurale (media pesata per area). SUHII: LST media del poligono urbano meno il riferimento; estate giugno–agosto, primavera marzo–maggio. — tabelle/tabella_13_sensibilita_riferimento.md*
 
 | Variante                                   | Area (km²) | SUHII estate (°C) | SUHII primavera (°C) | MAE SUHI per data (°C) |
 | ------------------------------------------ | ---------- | ----------------- | -------------------- | ---------------------- |
@@ -79,7 +79,7 @@ Dal punto di vista del Machine Learning il risultato è che **la definizione del
 
 Infine ho verificato se dati urbanistici dedicati migliorassero la componente A: le frazioni di suolo consumato, edifici e superfici pavimentate di ISPRA, e le altezze di edifici e alberi dal DSM 2021. Il confronto usa le stesse righe e la stessa validazione, con intervalli bootstrap a blocchi di 8 giorni (tabella 14).
 
-*Tabella 14. Variazione del MAE per data della componente A aggiungendo i dati urbanistici, in °C (valori negativi = miglioramento). — tabelle/v1_tabella_06_ablazioni.md*
+*Tabella 14. Variazione del MAE per data della componente A aggiungendo i dati urbanistici, in °C (valori negativi = miglioramento). — tabelle/tabella_14_ablazioni.md*
 
 | Aggiunta               | Modello       | Differenza [IC 95%]     | Celle urbane [IC 95%]   |
 | ---------------------- | ------------- | ----------------------- | ----------------------- |

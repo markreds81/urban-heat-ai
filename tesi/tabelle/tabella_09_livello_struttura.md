@@ -1,4 +1,4 @@
-# Tabella 8. Livello della scena e struttura spaziale (diagnosi a posteriori)
+# Tabella 9. Livello della scena e struttura spaziale (diagnosi a posteriori)
 
 | Modello | Errore medio assoluto del livello per data (°C) | Correlazione mediana entro la data |
 |---|---|---|

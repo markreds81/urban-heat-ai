@@ -1,4 +1,4 @@
-# Tabella 4. Verdetti della validazione incrociata
+# Tabella 5. Verdetti della validazione incrociata
 
 | Confronto | MAE semplice (°C) | MAE complesso (°C) | Δ (°C) | Intervallo | Livello | Esito |
 |---|---|---|---|---|---|---|

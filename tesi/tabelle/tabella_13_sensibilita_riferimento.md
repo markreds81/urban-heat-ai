@@ -1,4 +1,4 @@
-# Tabella 5. Sensibilità del riferimento rurale
+# Tabella 13. Sensibilità del riferimento rurale
 
 | Variante | Statistica | Area (km²) | Scene | SUHII estate (°C) | SUHII primavera (°C) | MAE B (°C) | MAE SUHI per data (°C) |
 |---|---|---|---|---|---|---|---|

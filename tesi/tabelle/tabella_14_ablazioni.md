@@ -1,4 +1,4 @@
-# Tabella 6. Ablazioni: consumo di suolo e altezze
+# Tabella 14. Ablazioni: consumo di suolo e altezze
 
 | Aggiunta | Modello | Base (°C) | Con aggiunta (°C) | Differenza [IC 95%] | Celle urbane [IC 95%] |
 |---|---|---|---|---|---|

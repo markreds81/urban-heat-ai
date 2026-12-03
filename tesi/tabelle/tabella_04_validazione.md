@@ -1,4 +1,4 @@
-# Tabella 3. LST: validazione incrociata spazio-temporale
+# Tabella 4. LST: validazione incrociata spazio-temporale
 
 | Modello | MAE per data | MAE | RMSE | Bias | R² | R² mediano per data | MAE urbano per data |
 |---|---|---|---|---|---|---|---|

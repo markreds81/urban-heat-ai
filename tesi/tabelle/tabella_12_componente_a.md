@@ -1,4 +1,4 @@
-# Tabella 1. Componente A: validazione incrociata spazio-temporale
+# Tabella 12. Componente A: validazione incrociata spazio-temporale
 
 | Modello | MAE (°C) | MAE per data (°C) | RMSE (°C) | R² | R² mediano per data | MAE celle urbane (°C) |
 |---|---|---|---|---|---|---|

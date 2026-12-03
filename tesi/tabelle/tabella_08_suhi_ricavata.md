@@ -1,4 +1,4 @@
-# Tabella 9. SUHI ricavata dalla LST stimata (secondaria)
+# Tabella 8. SUHI ricavata dalla LST stimata (secondaria)
 
 | Modello | MAE per data | MAE urbano per data | Errore del riferimento rurale stimato |
 |---|---|---|---|

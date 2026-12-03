@@ -1,4 +1,4 @@
-# Tabella 7. MAE per data per stagione
+# Tabella 10. MAE per data per stagione
 
 | Insieme | Stagione | M0 Calibrazione | M1 Ridge | M2 Random Forest | M3 XGBoost |
 |---|---|---|---|---|---|

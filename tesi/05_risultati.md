@@ -12,7 +12,7 @@ Dopo l'assegnazione, il dataset conta 1.176.628 coppie cella-data, il 99,1% dell
 
 La tabella 4 riporta l'errore di tutti i modelli sulle 237.144 righe di test.
 
-*Tabella 4. LST: validazione incrociata spazio-temporale (5 fold diagonali). Valori in °C, R² adimensionale. — tabelle/tabella_03_validazione.md*
+*Tabella 4. LST: validazione incrociata spazio-temporale (5 fold diagonali). Valori in °C, R² adimensionale. — tabelle/tabella_04_validazione.md*
 
 | Modello | MAE per data | MAE | RMSE | Bias | R² | R² mediano per data | MAE urbano per data |
 |---|---|---|---|---|---|---|---|
@@ -32,30 +32,49 @@ L'R² mediano per data è basso per tutti i modelli, e negativo per gli alberi. 
 
 Sulle celle del poligono urbano, M1 ha un MAE per data di 2,88 °C, simile a quello complessivo. Va però segnalato che sulle stesse celle la LST Sentinel-3 grezza fa meglio (2,68 °C), pur essendo molto peggiore sull'intero comune: nel poligono urbano la LST Sentinel-3 non calibrata è più vicina a quella Landsat che nel resto del territorio. Il protocollo non prevedeva confronti sulle sole celle urbane, e non ho approfondito questo risultato; lo riporto tra i limiti.
 
-La tabella 5 e la figura 3 riportano i verdetti.
+La tabella 5 e la figura 3 riportano i verdetti dei tre confronti principali. Prima di commentarli, chiarisco come vanno letti: i segni dei valori possono trarre in inganno, perché Δ e il suo intervallo non misurano l'errore di un modello rispetto alla LST osservata.
 
-*Tabella 5. Verdetti della validazione incrociata. Δ = MAE del modello più semplice meno quello del più complesso (positivo: il più complesso è migliore). Intervalli dal bootstrap a blocchi, al livello del passo di Holm. — tabelle/tabella_04_verdetti_validazione.md*
+*Tabella 5. Verdetti della validazione incrociata. Δ = MAE del modello più semplice meno quello del più complesso (positivo: il più complesso è migliore). Intervalli dal bootstrap a blocchi, al livello del passo di Holm. — tabelle/tabella_05_verdetti_validazione.md*
 
-| Confronto    | MAE semplice (°C) | MAE complesso (°C) | Δ (°C) | Intervallo     | Livello | Esito    |
-| ------------ | ----------------- | ------------------ | ------ | -------------- | ------- | -------- |
-| M1 contro M0 | 3,32              | 2,78               | +0,54  | [+0,19, +0,87] | 97,5%   | conferma |
-| M2 contro M1 | 2,78              | 4,47               | −1,69  | [−2,82, −0,69] | 95,0%   | smentita |
-| M3 contro M1 | 2,78              | 5,38               | −2,60  | [−4,02, −1,20] | 98,3%   | smentita |
+|Confronto|MAE semplice (°C)|MAE complesso (°C)|Δ (°C)|Intervallo|Livello|Esito|
+|---|---|---|---|---|---|---|
+|M1 contro M0|3,32|2,78|+0,54|[+0,19, +0,87]|97,5%|conferma|
+|M2 contro M1|2,78|4,47|−1,69|[−2,82, −0,69]|95,0%|smentita|
+|M3 contro M1|2,78|5,38|−2,60|[−4,02, −1,20]|98,3%|smentita|
 
 **[FIGURA 3 — figure/figura_03_mae_modelli.png]**
 
 *Figura 3. MAE per data della LST a 100 m per ciascun modello, nella validazione incrociata (33 date limpide) e nel test esterno (16 scene parzialmente nuvolose). La media di addestramento, non mostrata, vale 7,73 °C in validazione e 12,16 °C nel test esterno.*
 
-I tre confronti sono tutti significativi dopo la correzione di Holm:
+**Che cosa misura Δ.** Δ non è un errore del modello né una sua distorsione. È la differenza tra le prestazioni di due modelli valutati sulle stesse date: il MAE per data del modello più semplice meno quello del modello più complesso (paragrafo 4.7). Misura quindi un guadagno o una perdita di accuratezza:
 
-- **Q1 — le covariate migliorano la stima: conferma.** A parità di modello lineare, aggiungere le covariate fini alla LST di Sentinel-3 riduce l'errore di 0,54 °C, con un intervallo interamente positivo.
-- **Q2 — la non linearità migliora la stima: smentita**, per entrambi i modelli ad alberi. Con le stesse informazioni, il Random Forest peggiora l'errore di 1,69 °C e XGBoost di 2,60 °C rispetto al Ridge.
+- Δ positivo: il modello più complesso sbaglia meno di quello più semplice;
+- Δ negativo: il modello più complesso sbaglia di più.
+
+Δ non dice nulla sulla direzione degli errori, cioè se un modello sovrastima o sottostima la temperatura. Il MAE considera gli errori in valore assoluto: due modelli possono avere lo stesso MAE e distorsioni di segno opposto. La distorsione dei modelli è un'altra grandezza, riportata nella colonna bias della tabella 4.
+
+**Che cosa indica l'intervallo.** Con 33 date, il valore di Δ potrebbe dipendere da quali date sono capitate nel campione. L'intervallo misura questa incertezza. Ricalcolo Δ in 10.000 ricampionamenti bootstrap dei blocchi di 8 giorni e ne tengo la parte centrale: la percentuale di valori conservata è il livello stabilito dalla correzione di Holm per quel confronto (98,3%, 97,5% o 95%, secondo il suo posto nella sequenza). La regola di decisione, fissata nel protocollo prima dell'esecuzione, guarda alla posizione dell'intervallo rispetto allo zero:
+
+- intervallo interamente positivo: il modello più complesso è migliore, e il vantaggio non si spiega con la scelta delle date (**conferma**);
+- intervallo interamente negativo: il modello più complesso è peggiore, con la stessa robustezza (**smentita**);
+- intervallo che contiene lo zero: le date disponibili non bastano a stabilire quale dei due modelli sia migliore (**non conclusivo**).
+
+Un intervallo che sta tutto da una parte dello zero, quindi, non è un'anomalia dei dati né il segnale di un errore nei calcoli: è la condizione che il protocollo richiede per pronunciare un verdetto. Allo stesso modo, il fatto che l'intervallo sia positivo per il primo confronto e negativo per gli altri due non significa che M1 sbagli sistematicamente in un verso e gli alberi nell'altro. Significa che i confronti vanno in direzioni opposte: aggiungere le covariate al modello lineare riduce l'errore, sostituire il modello lineare con un modello ad alberi lo aumenta.
+
+Un esempio di lettura. Nel confronto tra XGBoost e Ridge, Δ = −2,60 °C significa che XGBoost ha un MAE per data più alto di 2,60 °C (5,38 contro 2,78 °C). L'intervallo [−4,02, −1,20] significa che, al livello del 98,3%, lo svantaggio di XGBoost è compreso tra 1,20 e 4,02 °C: la sua entità è incerta, ma l'intervallo non comprende lo zero. Lo stesso vale, in senso opposto, per il primo confronto: il Ridge con le covariate riduce l'errore della calibrazione di una quantità compresa tra 0,19 e 0,87 °C.
+
+**I verdetti.** I tre confronti sono tutti significativi dopo la correzione di Holm:
+
+- **Q1 — le covariate migliorano la stima: conferma.** A parità di modello lineare, aggiungere le covariate fini alla LST di Sentinel-3 riduce il MAE per data di 0,54 °C, con un intervallo interamente positivo.
+- **Q2 — la non linearità migliora la stima: smentita**, per entrambi i modelli ad alberi. Con le stesse informazioni, il Random Forest aumenta il MAE per data di 1,69 °C e XGBoost di 2,60 °C rispetto al Ridge, con intervalli interamente negativi.
+
+**Dove si vede l'errore sistematico.** La smentita di Q2 corrisponde davvero a un errore sistematico, ma è degli alberi, e non si legge nel segno degli intervalli. Nella tabella 4 la loro distorsione media complessiva sembra moderata (−1,23 °C il Random Forest, −1,00 °C XGBoost, contro −0,06 °C del Ridge), perché somma date in cui sovrastimano e date in cui sottostimano, e gli scarti di segno opposto in parte si compensano. Data per data, invece, gli alberi spostano tutta la scena verso l'alto o verso il basso: l'errore medio assoluto del livello della scena è di 4,25 °C per il Random Forest e 5,18 °C per XGBoost, contro 1,88 °C del Ridge (tabella 9). Questo errore di livello vale per tutte le celle di una data, ed è ciò che determina la smentita. Il paragrafo 6.1 ne individua la causa: gli alberi usano i predittori costanti entro la data come un'etichetta della data stessa. Nel test esterno lo stesso errore si presenta anche come distorsione media positiva (paragrafo 5.3).
 
 ## 5.3 Test esterno
 
 La validazione incrociata usa date limpide e già note dalle analisi esplorative. Il test esterno applica i modelli, addestrati una sola volta sulle 33 date, a 16 scene parzialmente nuvolose mai usate da alcun modello, per un totale di 200.800 celle (tabelle 6 e 7).
 
-*Tabella 6. Verdetti del test esterno, con le stesse regole della tabella 5. — tabelle/tabella_05_verdetti_test_esterno.md*
+*Tabella 6. Verdetti del test esterno, con le stesse regole della tabella 5. — tabelle/tabella_06_verdetti_test_esterno.md*
 
 | Confronto    | MAE semplice (°C) | MAE complesso (°C) | Δ (°C) | Intervallo     | Livello | Esito    |
 | ------------ | ----------------- | ------------------ | ------ | -------------- | ------- | -------- |
@@ -63,7 +82,7 @@ La validazione incrociata usa date limpide e già note dalle analisi esplorative
 | M2 contro M1 | 2,45              | 4,31               | −1,86  | [−3,40, −0,32] | 95,0%   | smentita |
 | M3 contro M1 | 2,45              | 4,93               | −2,48  | [−4,41, −0,57] | 97,5%   | smentita |
 
-*Tabella 7. Test esterno: errori per modello, in °C. Le celle entro 300 m da una cella comunale non valida sono le più esposte a contaminazione da nubi. — tabelle/tabella_06_test_esterno.md*
+*Tabella 7. Test esterno: errori per modello, in °C. Le celle entro 300 m da una cella comunale non valida sono le più esposte a contaminazione da nubi. — tabelle/tabella_07_test_esterno.md*
 
 | Modello | MAE per data, test | MAE per data, validazione | Bias, test | MAE entro 300 m da celle non valide | MAE oltre 300 m |
 |---|---|---|---|---|---|
@@ -89,7 +108,7 @@ Il MAE della media di addestramento sale da 7,73 a 12,16 °C: le scene del test 
 
 L'obiettivo applicativo sono le mappe della SUHI, ricavate dalla LST stimata (paragrafo 4.8). La tabella 8 riporta l'errore della SUHI così ottenuta nella validazione incrociata. È una metrica secondaria, senza regole di decisione.
 
-*Tabella 8. SUHI ricavata dalla LST stimata (validazione incrociata), in °C. SUHI stimata = LST stimata meno il riferimento rurale stimato; SUHI osservata con il riferimento ufficiale. — tabelle/tabella_09_suhi_ricavata.md*
+*Tabella 8. SUHI ricavata dalla LST stimata (validazione incrociata), in °C. SUHI stimata = LST stimata meno il riferimento rurale stimato; SUHI osservata con il riferimento ufficiale. — tabelle/tabella_08_suhi_ricavata.md*
 
 | Modello | MAE per data | MAE urbano per data | Errore del riferimento rurale stimato |
 |---|---|---|---|
