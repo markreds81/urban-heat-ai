@@ -29,6 +29,7 @@ Read-only on the database.
 from __future__ import annotations
 
 import argparse
+import importlib.metadata
 import json
 import shutil
 from collections import defaultdict
@@ -279,7 +280,10 @@ def main(args) -> None:
                   official_check=official_check, s2_municipal_footprint=footprint,
                   structural_max_coverage=structural,
                   sources={str(paths[k]): sources[str(paths[k].relative_to(args.project_dir))] for k in paths},
-                  summary=it.json_safe(table.to_dict("records")))
+                  summary=it.json_safe(table.to_dict("records")),
+                  environment={p: importlib.metadata.version(p)
+                               for p in ["numpy", "pandas", "rasterio", "pyproj", "scikit-learn", "psycopg",
+                                         "matplotlib"]})
     save_json(out / "report.json", it.json_safe(report))
     figure(out, per_scene)
     (out / "RISULTATI.md").write_text(card(table, official_check))

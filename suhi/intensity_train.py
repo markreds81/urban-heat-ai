@@ -24,6 +24,7 @@ and B_hat never saw the 8-day block of t.
 from __future__ import annotations
 
 import argparse
+import importlib.metadata
 import json
 import shutil
 from pathlib import Path
@@ -206,7 +207,9 @@ def main(args):
                   b_correlations={f: float(s2_cohort[[f, "target_b"]].corr().iloc[0, 1])
                                   for f in S2_FEATURES + ["ndvi_contrast", "ndbi_contrast"]},
                   recomposition=recomposition, direct_comparison=comparison,
-                  per_scene=per_scene.astype(object).where(per_scene.notna(), None).to_dict("records"))
+                  per_scene=per_scene.astype(object).where(per_scene.notna(), None).to_dict("records"),
+                  environment={p: importlib.metadata.version(p)
+                               for p in ["numpy", "pandas", "scikit-learn", "matplotlib"]})
     save_json(out / "report.json", json_safe(report))
     figures(out, s2_cohort, primary, recomposition, comparison)
     (out / "RISULTATI.md").write_text(card(report))

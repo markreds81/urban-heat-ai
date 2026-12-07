@@ -14,6 +14,7 @@ Run: suhi/.venv/bin/python suhi/fusion_phase0.py --dataset data/reports/suhi-a-d
 from __future__ import annotations
 
 import argparse
+import importlib.metadata
 import json
 import shutil
 import sys
@@ -149,7 +150,8 @@ def main(args):
                   rule=dict(window_minutes=60, max_distance_m=MAX_DISTANCE_M, min_cell_coverage=MIN_CELL_COVERAGE,
                             min_dates=MIN_DATES),
                   dates_with_any_slstr=int((frame.candidate_granules > 0).sum()),
-                  dates_meeting_coverage=qualifying, decision=decision)
+                  dates_meeting_coverage=qualifying, decision=decision,
+                  environment={p: importlib.metadata.version(p) for p in ["numpy", "pandas", "scipy", "psycopg"]})
     save_json(out / "report.json", report)
     save_json(out / "manifest.json", dict(status="complete", artifacts={
         p.name: sha(p) for p in sorted(out.iterdir()) if p.name != "manifest.json"}))

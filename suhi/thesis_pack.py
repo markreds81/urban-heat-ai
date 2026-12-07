@@ -10,6 +10,7 @@ recomputed: every number comes from the stored run artifacts.
 from __future__ import annotations
 
 import argparse
+import importlib.metadata
 import json
 from pathlib import Path
 
@@ -414,7 +415,10 @@ def main(args):
             lines += [f"**{kind} {item['number']}. {item['title']}** — [`{item['file']}`]({item['file']})", "",
                       item["caption"], "", f"Fonti: {', '.join(sources[s]['run'] for s in item['sources'])}.", ""]
     (out / "INDICE.md").write_text("\n".join(lines))
-    save_json(out / "manifest.json", dict(status="complete", sources=sources, artifacts={
+    save_json(out / "manifest.json", dict(status="complete", sources=sources,
+                                          environment={p: importlib.metadata.version(p)
+                                                       for p in ["numpy", "pandas", "matplotlib"]},
+                                          artifacts={
         str(f.relative_to(out)): sha(f) for f in sorted(out.rglob("*")) if f.is_file() and f.name != "manifest.json"}))
     log(f"Thesis pack: {sum(i['kind'] == 'Figura' for i in pack.items)} figures, "
         f"{sum(i['kind'] == 'Tabella' for i in pack.items)} tables")

@@ -13,6 +13,7 @@ Run: suhi/.venv/bin/python suhi/fusion_dataset.py --a-dataset data/reports/suhi-
 from __future__ import annotations
 
 import argparse
+import importlib.metadata
 import json
 import shutil
 import sys
@@ -138,6 +139,7 @@ def main(args):
         all_landsat_times=[s["observed_at"] for s in extraction["scenes"]],
         rule=dict(window_minutes=60, max_distance_m=MAX_DISTANCE_M, crs="EPSG:32632"),
         scenes=records, rural_reference_area_m2=total, rural_reference_share_in_cells=rural_covered,
+        environment={p: importlib.metadata.version(p) for p in ["numpy", "pandas", "scipy", "psycopg", "pyarrow"]},
         artifacts=artifacts))
     log(f"Rows with S3: {sum(r['cells_with_s3'] for r in records)} of "
         f"{sum(r['labelled_cells'] for r in records)}")

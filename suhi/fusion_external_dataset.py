@@ -14,6 +14,7 @@ Run: suhi/.venv/bin/python suhi/fusion_external_dataset.py --a-dataset data/repo
 from __future__ import annotations
 
 import argparse
+import importlib.metadata
 import json
 import shutil
 import sys
@@ -182,7 +183,9 @@ def main(args):
         status="complete", protocol_sha256=sha(PROTOCOL), a_dataset=str(a_dir),
         a_extraction_sha256=sha(a_dir / "extraction.json"), direct_model=str(args.direct_model),
         all_landsat_times=[s["observed_at"] for s in extraction["scenes"]], selection=summary,
-        scenes=records, artifacts=artifacts))
+        scenes=records, environment={p: importlib.metadata.version(p)
+                     for p in ["numpy", "pandas", "scipy", "rasterio", "pyproj", "psycopg", "pyarrow"]},
+        artifacts=artifacts))
     log(f"Selection: {summary}")
 
 

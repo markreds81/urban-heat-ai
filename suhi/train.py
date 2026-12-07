@@ -1,5 +1,5 @@
 """Train direct SUHI regressors with complete input contracts and held-out dates."""
-import argparse,hashlib,math,shutil
+import argparse,hashlib,importlib.metadata,math,shutil
 from pathlib import Path
 import pandas as pd
 from common import *
@@ -106,7 +106,8 @@ def main(args):
   primary_contract=CORE,extended_contract=CORE+SIR,
   trained_target='target_suhi',target_units='Celsius difference (numerically kelvin difference)',
   controls='Zero anomaly and equal-date training weighted median; no Landsat temperature/reference as predictors',
-  frozen_at=pd.Timestamp.now(tz='UTC'))
+  frozen_at=pd.Timestamp.now(tz='UTC'),
+  environment={p:importlib.metadata.version(p) for p in ['numpy','pandas','scikit-learn','joblib','threadpoolctl','psycopg','GDAL']})
  save_json(out/'training_plan.json',plan)
  metadata_cols=['landsat_extraction_id','cell_row','cell_col','x','y','observed_at','date','time_block','split','urban_eval','target_suhi','landsat_temperature','rural_temperature','rural_coverage','target_coverage','s2_extraction_id','slstr_observation_id','temperature_id','humidity_id','sir_temperature_id','sir_humidity_id','weather_network','weather_context','sir_complete']
  data[metadata_cols].to_parquet(out/'membership.parquet',index=False,compression='zstd')

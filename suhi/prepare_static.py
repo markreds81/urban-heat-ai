@@ -1,5 +1,5 @@
 """Persist compact 100 m static covariates from hash-verified original QGIS sources."""
-import argparse,json,math
+import argparse,importlib.metadata,json,math
 from pathlib import Path
 from common import *
 
@@ -46,7 +46,7 @@ def main():
   frame.to_parquet(args.output/'static.parquet',index=False,compression='zstd')
   info=dict(bounds=bounds,shape=shape,features=STATIC,source_rasters=raw,mask_sha256=source_hash,project_sha256=project_hash,
    method='GDAL area-average to common 100 m EPSG:32632 grid; municipal-centre selection; >=80% landcover and elevation support; categorical fractions, no invented missing values',
-   gdal_version=gdal.VersionInfo(),units={'elevation':'metres','builtup_distance':'metres'})
+   gdal_version=gdal.VersionInfo(),environment={p:importlib.metadata.version(p) for p in ['numpy','pandas','psycopg','pyarrow']},units={'elevation':'metres','builtup_distance':'metres'})
   save_json(args.output/'static_sources.json',info)
   for rel,expected in raw.items():
    if sha(args.project_dir/rel)!=expected:raise ValueError('Static source changed during processing')

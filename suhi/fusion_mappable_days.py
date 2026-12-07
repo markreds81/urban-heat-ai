@@ -13,6 +13,7 @@ Run: suhi/.venv/bin/python suhi/fusion_mappable_days.py --dataset data/reports/s
 from __future__ import annotations
 
 import argparse
+import importlib.metadata
 import json
 import shutil
 import sys
@@ -89,7 +90,8 @@ def main(args):
                                                             mappable.s2_within_15_days).sum())),
         mappable_80_by_month=mappable[mappable.landsat != "cohort"].groupby("month").size().to_dict(),
         landsat_cohort_dates_not_mappable=sorted(str(d) for d, s in landsat.items()
-                                                 if s == "complete" and d not in set(mappable.day)))
+                                                 if s == "complete" and d not in set(mappable.day)),
+        environment={p: importlib.metadata.version(p) for p in ["numpy", "pandas", "scipy", "psycopg"]})
     save_json(out / "report.json", summary)
     save_json(out / "manifest.json", dict(status="complete", artifacts={
         p.name: sha(p) for p in sorted(out.iterdir()) if p.name != "manifest.json"}))
