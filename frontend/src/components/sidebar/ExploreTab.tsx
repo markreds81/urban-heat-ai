@@ -29,8 +29,8 @@ export function ExploreTab({ isBaseLayerVisible, onBaseLayerVisibleChange, meteo
     <>
       <BaseMapSection isVisible={isBaseLayerVisible} onVisibleChange={onBaseLayerVisibleChange} />
       {municipalities && <MunicipalitySection controller={municipalities} />}
-      <MeteoLayerSection controller={meteo} aoi={aoi} />
       {suhi && <SuhiMapsSection controller={suhi} />}
+      <MeteoLayerSection controller={meteo} aoi={aoi} />
     </>
   )
 }

@@ -18,7 +18,7 @@ import {
 } from './config'
 import { MUNICIPALITY_STYLE } from './municipalities'
 import { createSuhiLayer } from './suhiLayer'
-import { AOI_DRAW_STYLE, AOI_STYLE, RADIUS_OUTLINE_STYLE } from './styles'
+import { AOI_DRAW_STYLE, AOI_STYLE, RADIUS_OUTLINE_STYLE, SUHI_CELL_OUTLINE_STYLE } from './styles'
 
 /**
  * Everything the React layer needs to drive the OpenLayers map.
@@ -48,6 +48,10 @@ export interface MapContext {
   radiusLayer: VectorLayer
   /** SUHI map raster (map/suhiLayer.ts): an EPSG:32632 image reprojected to the view. */
   suhiLayer: ImageLayer<ImageStatic>
+  /** Outline of the thermal map cell inspected in Details (map/suhiLayer.ts):
+   * display only - never hit-tested by map/mapSelection.ts. */
+  suhiCellSource: VectorSource
+  suhiCellLayer: VectorLayer
 }
 
 /** Creates the OpenLayers map and its interactions on the given container. */
@@ -83,10 +87,16 @@ export function createMap(target: HTMLElement): MapContext {
   })
 
   const suhiLayer = createSuhiLayer()
+  const suhiCellSource = new VectorSource({ wrapX: false })
+  const suhiCellLayer = new VectorLayer({
+    source: suhiCellSource,
+    style: SUHI_CELL_OUTLINE_STYLE,
+    properties: { title: 'Inspected thermal map cell' },
+  })
 
   const map = new Map({
     target,
-    layers: [baseLayer, suhiLayer, municipalityLayer, aoiLayer, radiusLayer, meteoLayer],
+    layers: [baseLayer, suhiLayer, municipalityLayer, aoiLayer, suhiCellLayer, radiusLayer, meteoLayer],
     view: new View({
       projection: MAP_PROJECTION,
       center: fromLonLat(INITIAL_CENTER_LON_LAT, MAP_PROJECTION),
@@ -106,7 +116,7 @@ export function createMap(target: HTMLElement): MapContext {
 
   return {
     map, baseLayer, aoiSource, aoiLayer, draw, meteoSource, meteoLayer, municipalitySource, municipalityLayer,
-    radiusSource, radiusLayer, suhiLayer,
+    radiusSource, radiusLayer, suhiLayer, suhiCellSource, suhiCellLayer,
   }
 }
 

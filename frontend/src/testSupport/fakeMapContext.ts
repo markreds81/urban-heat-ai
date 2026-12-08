@@ -17,7 +17,7 @@ import View from 'ol/View'
 
 import type { MapContext } from '../map/createMap'
 
-type SingleClickHandler = (event: { pixel: [number, number] }) => void
+type SingleClickHandler = (event: { pixel: [number, number]; coordinate: [number, number] }) => void
 
 export interface FakeHit {
   /** Only `station_pkid` (read via `feature.get('station_pkid')`, exactly
@@ -46,6 +46,7 @@ export function createFakeMapContext(): FakeMapContext {
   const municipalityLayer = new VectorLayer({ source: municipalitySource })
   const radiusSource = new VectorSource()
   const radiusLayer = new VectorLayer({ source: radiusSource })
+  const suhiCellSource = new VectorSource()
   const draw = new Draw({ source: aoiSource, type: 'Polygon' })
   draw.setActive(false)
 
@@ -95,6 +96,8 @@ export function createFakeMapContext(): FakeMapContext {
     radiusSource,
     radiusLayer,
     suhiLayer: new ImageLayer({ visible: false }),
+    suhiCellSource,
+    suhiCellLayer: new VectorLayer({ source: suhiCellSource }),
   } as unknown as MapContext
 
   return {
@@ -103,7 +106,7 @@ export function createFakeMapContext(): FakeMapContext {
       hits = newHits
     },
     click: () => {
-      const event = { pixel: [0, 0] as [number, number] }
+      const event = { pixel: [0, 0] as [number, number], coordinate: [0, 0] as [number, number] }
       for (const handler of [...clickHandlers]) {
         handler(event)
       }

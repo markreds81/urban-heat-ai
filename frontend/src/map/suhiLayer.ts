@@ -6,7 +6,10 @@
  * its own projection and OpenLayers reprojects it explicitly to the view
  * (EPSG:3857); the projection is registered through proj4, never assumed.
  */
+import Feature from 'ol/Feature'
+import Polygon from 'ol/geom/Polygon'
 import ImageLayer from 'ol/layer/Image'
+import type VectorSource from 'ol/source/Vector'
 import { get as getProjection, transform } from 'ol/proj'
 import { register } from 'ol/proj/proj4'
 import ImageStatic from 'ol/source/ImageStatic'
@@ -127,4 +130,56 @@ export function cellAt(coordinate: number[], grid: SuhiMapGrid, lookup: Int32Arr
   if (ix < 0 || iy < 0 || ix >= cols || iy >= rows) return null
   const position = lookup[iy * cols + ix] ?? -1
   return position >= 0 ? position : null
+}
+
+/** Centre of the cell at `position`, in EPSG:32632 metres, or null. */
+export function cellCentre(grid: SuhiMapGrid, position: number): [number, number] | null {
+  const ix = grid.ix[position]
+  const iy = grid.iy[position]
+  if (ix === undefined || iy === undefined) return null
+  const [xmin, , , ymax] = grid.bounds
+  return [xmin + (ix + 0.5) * grid.cell_size, ymax - (iy + 0.5) * grid.cell_size]
+}
+
+/** The same centre in EPSG:4326 [lon, lat], transformed explicitly. */
+export function cellCentreLonLat(centre: [number, number]): [number, number] {
+  const [lon, lat] = transform(centre, SUHI_GRID_PROJECTION, 'EPSG:4326')
+  return [lon ?? Number.NaN, lat ?? Number.NaN]
+}
+
+/**
+ * True when the click pixel falls on a drawn (non-transparent) cell of the
+ * visible thermal raster. Cells without a value are transparent, so they are
+ * not selectable, exactly as they look on the map.
+ */
+export function suhiCellDrawnAt(layer: ImageLayer<ImageStatic>, pixel: number[]): boolean {
+  if (!layer.getVisible() || !layer.getSource()) return false
+  const data = layer.getData(pixel)
+  // An ImageStatic layer yields RGBA bytes; any other shape is not a drawn cell.
+  if (!(data instanceof Uint8ClampedArray || data instanceof Uint8Array) || data.length < 4) return false
+  return (data[3] ?? 0) > 0
+}
+
+/**
+ * Square of the cell at `position`, built from its corners in EPSG:32632 and
+ * transformed explicitly to the view projection (EPSG:3857). Because the grid
+ * is rotated about 2° with respect to Web Mercator north, the outline is too.
+ */
+export function cellOutlineGeometry(grid: SuhiMapGrid, position: number): Polygon | null {
+  const centre = cellCentre(grid, position)
+  if (!centre) return null
+  const half = grid.cell_size / 2
+  const [x, y] = centre
+  const outline = new Polygon([[
+    [x - half, y + half], [x + half, y + half], [x + half, y - half], [x - half, y - half], [x - half, y + half],
+  ]])
+  outline.transform(SUHI_GRID_PROJECTION, MAP_PROJECTION)
+  return outline
+}
+
+/** Shows the outline of the inspected cell, or clears it (`position` null). Display only. */
+export function showCellOutline(source: VectorSource, grid: SuhiMapGrid | null, position: number | null): void {
+  source.clear()
+  const outline = grid && position !== null ? cellOutlineGeometry(grid, position) : null
+  if (outline) source.addFeature(new Feature(outline))
 }

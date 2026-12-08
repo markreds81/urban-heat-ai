@@ -24,7 +24,7 @@ export default function App() {
   const meteo = useMeteoLayer(context, mapSelection, aoi.aoi?.boundingBox ?? null)
   const municipalities = useMunicipalities(context, mapSelection)
   const geolocation = useGeolocation(context)
-  const suhi = useSuhiMaps(context)
+  const suhi = useSuhiMaps(context, mapSelection)
 
   return (
     <div className="app">

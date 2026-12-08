@@ -29,6 +29,15 @@ export const RADIUS_OUTLINE_STYLE = new Style({
   stroke: new Stroke({ color: 'rgba(55, 65, 81, 0.85)', width: 1.5, lineDash: [8, 6] }),
 })
 
+/**
+ * Outline of the inspected thermal map cell: a dark line over a white halo,
+ * readable on both the blue and the red ends of the map palettes.
+ */
+export const SUHI_CELL_OUTLINE_STYLE = [
+  new Style({ stroke: new Stroke({ color: '#ffffff', width: 5 }) }),
+  new Style({ stroke: new Stroke({ color: '#111827', width: 2 }) }),
+]
+
 /** Style used while the polygon is being digitised. */
 export const AOI_DRAW_STYLE = new Style({
   fill: new Fill({ color: 'rgba(226, 96, 60, 0.12)' }),

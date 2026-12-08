@@ -2,6 +2,8 @@
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import ImageStatic from 'ol/source/ImageStatic'
+
 import { createFakeMapContext, fakeStationFeature } from '../testSupport/fakeMapContext'
 import { useMapSelection } from './useMapSelection'
 
@@ -101,5 +103,33 @@ describe('useMapSelection: resolving a click against multiple layers in one pass
 
     act(() => result.current.select({ kind: 'aoi' }))
     expect(onOpen).toHaveBeenCalledTimes(2)
+  })
+
+  it('selects a drawn thermal map cell, and offers a chooser when a station is also hit', () => {
+    const fake = createFakeMapContext()
+    const { suhiLayer } = fake.context
+    suhiLayer.setSource(new ImageStatic({ url: 'data:,', imageExtent: [0, 0, 1, 1] }))
+    suhiLayer.setVisible(true)
+    const getData = vi.spyOn(suhiLayer, 'getData').mockReturnValue(new Uint8ClampedArray([178, 24, 43, 255]))
+    const { result } = renderHook(() => useMapSelection(fake.context))
+
+    act(() => fake.click())
+    expect(result.current.selected).toEqual({ kind: 'mapCell', coordinate: [0, 0] })
+
+    fake.setHits([{ feature: fakeStationFeature(7), layer: 'meteo' }])
+    act(() => fake.click())
+    expect(result.current.candidates).toEqual([{ kind: 'station', pkid: 7 }, { kind: 'mapCell', coordinate: [0, 0] }])
+
+    // A transparent pixel is a cell without value: not selectable.
+    fake.setHits([])
+    getData.mockReturnValue(new Uint8ClampedArray([0, 0, 0, 0]))
+    act(() => fake.click())
+    expect(result.current.selected).toBeNull()
+
+    // A hidden thermal layer is never hit.
+    getData.mockReturnValue(new Uint8ClampedArray([178, 24, 43, 255]))
+    suhiLayer.setVisible(false)
+    act(() => fake.click())
+    expect(result.current.selected).toBeNull()
   })
 })

@@ -62,7 +62,7 @@ export function Sidebar({
           />
         </TabPanel>
         <TabPanel id="details" isActive={activeTab === 'details'}>
-          <DetailsTab municipalities={municipalities} mapSelection={mapSelection} meteo={meteo} aoi={aoi} />
+          <DetailsTab suhi={suhi} municipalities={municipalities} mapSelection={mapSelection} meteo={meteo} aoi={aoi} />
         </TabPanel>
       </div>
     </aside>

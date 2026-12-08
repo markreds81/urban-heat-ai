@@ -3,17 +3,11 @@ import { Fragment, useState } from 'react'
 import { formatDateValue, type SuhiMapsController } from '../../hooks/useSuhiMaps'
 import { paletteGradientCss } from '../../map/suhiLayer'
 import type { MapCollectionDate } from '../../types/maps'
-import type { SuhiLayerKind } from '../../types/suhi'
 import { formatCelsius } from '../../utils/format'
 import { LayerSectionHeader } from './LayerSectionHeader'
+import { KIND_GROUPS } from './mapLayerKinds'
 import { SidebarSection } from './SidebarSection'
 
-const KIND_GROUPS: { kind: SuhiLayerKind; label: string }[] = [
-  { kind: 'model', label: 'Model output' },
-  { kind: 'observed', label: 'Observed' },
-  { kind: 'derived', label: 'Derived from observations' },
-  { kind: 'explanation', label: 'Explanation (SHAP)' },
-]
 
 function dateLabel(d: MapCollectionDate): string {
   const source = d.landsat_observed ? `Landsat ${d.observed_at.slice(11, 16)} UTC` : 'model only'
@@ -71,20 +65,40 @@ export function SuhiMapsSection({ controller: c }: { controller: SuhiMapsControl
               const layers = c.layers.filter((l) => l.kind === g.kind)
               return layers.length === 0 ? null : (
                 <optgroup key={g.kind} label={g.label}>
-                  {layers.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
+                  {layers.map((l) => {
+                    // A layer the chosen day does not have cannot be picked; it stays
+                    // listed (and shown if already selected) so the choice is explicit.
+                    const onDay = d?.layers.includes(l.id) ?? true
+                    return <option key={l.id} value={l.id} disabled={!onDay}>
+                      {l.label}{onDay ? '' : ' (not on this day)'}
+                    </option>
+                  })}
                 </optgroup>
               )
             })}
           </select>
         </label>
         {c.layer && <p className="hint">{c.layer.description} {note}</p>}
-        {!c.layerAvailable && d && <p className="hint" role="status">This map is not available for {d.date}.</p>}
+        {!c.layerAvailable && d && (
+          <div className="notice" role="alert">
+            <p className="status status--error">This map does not exist on {d.date}: nothing is drawn.</p>
+            {c.layerAlternative && (
+              <button type="button" className="button" onClick={() => c.setLayerId(c.layerAlternative!.id)}>
+                Show {c.layerAlternative.label}
+              </button>
+            )}
+          </div>
+        )}
         {c.valuesError && <p role="alert">{c.valuesError}</p>}
         {c.loadingValues && <p className="hint">Loading map…</p>}
         <label className="field field--inline">
           <span className="field__label">Opacity</span>
           <input className="field__control" type="range" min={0.2} max={1} step={0.05} value={c.opacity}
             onChange={(e) => c.setOpacity(Number(e.target.value))} aria-label="Thermal map opacity" />
+        </label>
+        <label className="field field--inline">
+          <input type="checkbox" checked={c.commonScale} onChange={(e) => c.setCommonScale(e.target.checked)} />
+          <span className="field__label">Common scale for observed and estimated maps</span>
         </label>
         {c.layer && c.displayRange && (
           <div className="legend">
@@ -97,14 +111,16 @@ export function SuhiMapsSection({ controller: c }: { controller: SuhiMapsControl
             </div>
             <p className="hint">
               Colours are clamped to this range, shared by every day
-              {c.layer.kind === 'explanation' ? ' and by every SHAP group, so their intensities are comparable' : ''}.
+              {c.layer.kind === 'explanation' ? ' and by every SHAP group, so their intensities are comparable' : ''}
+              {c.scalePeers.length > 0 ? ` and by ${c.scalePeers.map((l) => l.label).join(', ')}: one colour means one value across them` : ''}.
+              {c.commonScale && c.layer.kind !== 'explanation' && c.scalePeers.length === 0 && ' This map has no observed or estimated counterpart in this collection, so it keeps its own range.'}
               Empty cells: no valid input or incomplete predictors; nothing is filled.
             </p>
           </div>
         )}
         <p className="hint" aria-live="polite">
           {c.cursor ? <>Value at pointer: <strong>{formatCelsius(c.cursor.value, true)}</strong> (cell {c.cursor.cellRow}/{c.cursor.cellCol})</>
-            : 'Move the pointer over the map to read a cell value.'}
+            : 'Move the pointer over the map to read a cell value; click a cell to see every map of the day in Details.'}
         </p>
         {d && d.values.length > 0 && (
           <dl className="property-list" aria-label="Day values">

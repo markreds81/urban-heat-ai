@@ -16,7 +16,7 @@ describe('selectableElementsAtEvent', () => {
       return original(pixel, callback, options)
     }) as typeof context.map.forEachFeatureAtPixel
 
-    selectableElementsAtEvent(context, { pixel: [0, 0] } as unknown as MapBrowserEvent)
+    selectableElementsAtEvent(context, { pixel: [0, 0], coordinate: [0, 0] } as unknown as MapBrowserEvent)
 
     expect(layerFilter).toBeDefined()
     expect(layerFilter!(context.radiusLayer)).toBe(false)

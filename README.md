@@ -79,13 +79,15 @@ Il Web GIS non esegue inferenza: mostra file esportati in precedenza.
 
 ### Organizzazione della barra laterale e schede Explore e Details
 
-- **Explore**: una sezione per layer (attualmente OpenStreetMap, confini comunali
-  e osservazioni meteorologiche), ciascuna con un comando indipendente di
+- **Explore**: una sezione per layer, in quest'ordine: OpenStreetMap, confini
+  comunali, mappe termiche («Surface temperature and SUHI») e osservazioni
+  meteorologiche, ciascuna con un comando indipendente di
   visibilità e, quando vi sono impostazioni, un comando per espandere o
   comprimere i controlli. Comprimere i controlli non nasconde mai il layer
   sulla mappa e nascondere il layer non ne comprime mai i controlli.
 - **Details**: mostra un solo elemento alla volta, quello selezionato sulla
-  mappa: una stazione, un’area di interesse oppure, se un clic intercetta più
+  mappa: una stazione, un comune, un’area di interesse, una cella delle mappe
+  termiche oppure, se un clic intercetta più
   elementi, un selettore compatto per scegliere quale ispezionare. Non viene
   dedotta la scelta dall’ordine in cui si attivano due interazioni cartografiche
   distinte. Quando nulla è selezionato compare un breve invito alla selezione.
@@ -277,7 +279,39 @@ mappe a 100 m organizzate in due **raccolte**, scelte da un selettore:
   sezione riporta i valori principali (riferimento rurale, SUHI media del
   poligono urbano, scarto temporale e copertura di Sentinel-3); il valore
   della cella sotto il puntatore è mostrato nella sezione; ogni layer ha una
-  scala comune a tutti i giorni.
+  scala comune a tutti i giorni (2°–98° percentile dei valori di tutti i
+  giorni, simmetrica per le mappe divergenti), calcolata dallo script di
+  export.
+- **Scala comune (opzione «Common scale for observed and estimated maps»).**
+  Disattivata in partenza: ogni layer usa la propria scala, quindi lo stesso
+  colore può valere valori diversi in layer diversi. Attivandola, i layer
+  osservati, derivati e stimati della stessa grandezza nella raccolta mostrata
+  (LST: `s3_lst`, `lst_model`, `lst_observed`, `lst`; SUHI: `suhi_observed`,
+  `suhi_model`, `suhi_predicted`; componente A: `a_observed`, `a_predicted`)
+  usano l'unione delle loro scale, simmetrica per le mappe divergenti, e un
+  colore corrisponde allo stesso valore in tutti. I gruppi sono elencati
+  esplicitamente per identificativo del layer in
+  `frontend/src/hooks/useSuhiMaps.ts` (`LAYER_QUANTITY`), mai dedotti da
+  unità o palette. Le mappe SHAP condividono sempre una scala tra loro.
+- **Dettaglio di una cella.** Un clic su una cella colorata la seleziona come
+  gli altri elementi della mappa (con la finestra di scelta se il clic colpisce
+  anche una stazione o un comune). Il tab Details mostra raccolta, giorno,
+  identificativo della cella, centro in EPSG:32632 e in EPSG:4326, avvisi del
+  giorno e il valore della cella in tutti i layer di quel giorno, raggruppati
+  in output del modello, osservati, derivati e spiegazione (SHAP), con il layer
+  disegnato in quel momento indicato come «on map». La selezione è il punto
+  cliccato: cambiando giorno o raccolta in Explore i valori si aggiornano per
+  lo stesso punto. I valori sono letti dagli stessi file dei layer (nessun
+  nuovo endpoint); nascondere le mappe chiude il dettaglio. La cella
+  ispezionata è evidenziata sulla mappa da un contorno, costruito in
+  EPSG:32632 e riproiettato esplicitamente in EPSG:3857 (per questo appare
+  ruotato di circa 2°); è solo visualizzazione e non è selezionabile.
+- **Mappe assenti in un giorno.** Nel selettore «Map» i layer che il giorno
+  scelto non ha (per esempio la LST Landsat nei giorni «model only») restano
+  elencati ma disattivati, con l'indicazione «(not on this day)». Se un layer
+  già selezionato non esiste nel nuovo giorno, non viene disegnato nulla e un
+  avviso lo dice esplicitamente, proponendo la stima della stessa grandezza
+  (o il layer predefinito della raccolta); il cambio non è mai automatico.
 - **Celle vuote.** Mancano dove manca un ingresso valido o un predittore
   completo: non viene riempito nulla.
 - **Limite visibile.** Le mappe di M1 conservano in parte la struttura a

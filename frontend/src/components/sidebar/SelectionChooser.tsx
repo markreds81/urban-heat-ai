@@ -1,4 +1,4 @@
-import { Hexagon, MapPin, X } from 'lucide-react'
+import { Grid2x2, Hexagon, MapPin, X } from 'lucide-react'
 
 import type { SelectableElement } from '../../map/mapSelection'
 import { SidebarSection } from './SidebarSection'
@@ -17,6 +17,7 @@ function labelFor(element: SelectableElement, stationName: (pkid: number) => str
     return 'Area of Interest'
   }
   if (element.kind === 'municipality') return `Municipality: ${element.name}`
+  if (element.kind === 'mapCell') return 'Thermal map cell'
   const name = stationName(element.pkid)
   return name ? `Station: ${name}` : `Station #${element.pkid}`
 }
@@ -32,10 +33,12 @@ export function SelectionChooser({ candidates, stationName, onChoose, onDismiss 
       <p className="hint">This click hit more than one item. Choose which one to inspect:</p>
       <ul className="chooser-list">
         {candidates.map((candidate) => (
-          <li key={candidate.kind === 'station' ? `station-${candidate.pkid}` : candidate.kind === 'municipality' ? `municipality-${candidate.code}` : 'aoi'}>
+          <li key={candidate.kind === 'station' ? `station-${candidate.pkid}` : candidate.kind === 'municipality' ? `municipality-${candidate.code}` : candidate.kind}>
             <button type="button" className="button chooser-list__button" onClick={() => onChoose(candidate)}>
               {candidate.kind === 'station' ? (
                 <MapPin size={16} aria-hidden="true" />
+              ) : candidate.kind === 'mapCell' ? (
+                <Grid2x2 size={16} aria-hidden="true" />
               ) : (
                 <Hexagon size={16} aria-hidden="true" />
               )}
