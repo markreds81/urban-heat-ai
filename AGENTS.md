@@ -127,7 +127,7 @@ anything, and keep it up to date when the project's rules change.
 - Database conventions: application tables in `uhai`; PK `pkid` (`int4`, or `int8`
   for observations); FK `fk_<referenced_table>`; explicit `<table>_seq` sequences
   with `DEFAULT nextval(...)` and column ownership.
-- MeteoHub v0.1 JSON Lines importer in `scripts/`, with atomic per-file loading.
+- MeteoHub v0.1 JSON Lines importer in `importers/`, with atomic per-file loading.
 - Observation identity includes both level pairs and the full time range.
 - Python + FastAPI read API in `backend/` over stations/variables/observations,
   including a GeoJSON observations layer; see `backend/README.md`. It is
@@ -178,7 +178,7 @@ anything, and keep it up to date when the project's rules change.
 - The map toolbar also has a "My location" button (`hooks/useGeolocation.ts`,
   `map/mapView.ts`) that recentres the view on the position from the
   browser's Geolocation API - client-side only, never sent to the backend.
-- Read-only temperature comparability audit in `scripts/analyze_temperatures.py`;
+- Read-only temperature comparability audit in `audits/analyze_temperatures.py`;
   generated HTML/JSON/CSV reports in ignored `data/reports/`. Cadence/coverage
   are diagnostic estimates, not nominal schedules or quality certification.
 - Municipal boundaries from the optional imported `uhai.comu_geom` table: read-only
@@ -223,7 +223,7 @@ anything, and keep it up to date when the project's rules change.
 
 - Resolve measurement units from WMO Codes Registry, BUFR Edition 4 Table B;
   never infer units from observed values.
-- Keep the small reviewed catalog in `scripts/catalogs/` separate from importer
+- Keep the small reviewed catalog in `importers/catalogs/` separate from importer
   logic; store only units/variables actually needed, not the whole Table B.
 - Staging units are normalized in `staging.sir_unit`; `staging.sir_variable`
   references them through `fk_sir_unit`. `wmo_fxy` is generated from the
@@ -308,7 +308,7 @@ relative humidity percent, dataora is observation time. ITIS import completed on
 640,245 REL_HUMIDITY observations, context INSTANT_UNKNOWN_LEVEL (corrected from
 UNSPECIFIED on 2026-10-10 by a targeted update); 7,807 raw rows remain
 at loaded=0 (no temperature/humidity, or ambiguous/nonexistent local times). Do not substitute a fixed UTC offset for Italian civil time.
-See database/README.md and scripts/tests/test_import_itis_sql.py.
+See database/README.md and importers/tests/test_import_itis_sql.py.
 
 AirQino correction (2026-10-09): the maintainer identified the previous dataset
 as aggregated and manually deleted those operational observations. The new raw
@@ -402,15 +402,15 @@ changes are included in this schema-only increment.
 
 ## Direct Sentinel-2 import — 28 October 2026
 
-`scripts/import_sentinel2.py` reads delivered CSV/gzip and adjacent JSON
+`importers/import_sentinel2.py` reads delivered CSV/gzip and adjacent JSON
 directly into normalized `uhai` tables. No persistent or temporary staging
 table is used. Python holds one bounded batch, a pixel-ID map and a compact duplicate bitmap
 (one bit per crop cell; under 1 MB for these 10 m windows).
 No real delivery was imported while developing this CLI.
 
 ```bash
-.venv/bin/python scripts/import_sentinel2.py --input /path/to/delivery --provider SIGEO --check-only
-.venv/bin/python scripts/import_sentinel2.py --input /path/to/delivery --provider SIGEO
+.venv/bin/python importers/import_sentinel2.py --input /path/to/delivery --provider SIGEO --check-only
+.venv/bin/python importers/import_sentinel2.py --input /path/to/delivery --provider SIGEO
 ```
 
 The first command performs full offline validation without accessing PostgreSQL;
@@ -426,7 +426,7 @@ of hash verification. `--metadata` overrides the sidecar path for one input.
 `--env-file` defaults to repository `.env`; existing environment values win.
 Connection uses PGHOST/PGPORT/PGDATABASE/PGUSER/PGPASSWORD with existing UHAI
 development defaults (including UHAI_DB_PORT/UHAI_DB_PASSWORD fallbacks).
-Only psycopg from `scripts/requirements.txt` is needed for database imports;
+Only psycopg from `importers/requirements.txt` is needed for database imports;
 offline checking uses the Python standard library.
 
 `--source-collection` is the stable product namespace, defaulting to
@@ -466,18 +466,18 @@ The importer never scientifically accepts a delivery: 10 m is `pending`,
 20 m is conservatively `flagged` until the declared 10-to-20 m nearest
 sampling is independently verified. Offline success does not verify it.
 
-Tests: `python -m unittest discover -s scripts/tests -p test_import_sentinel2.py -v`.
+Tests: `python -m unittest discover -s importers/tests -p test_import_sentinel2.py -v`.
 Set `UHAI_TEST_DB=1` for rollback-only PostgreSQL integration tests using the
 configured connection. These consume sequence values but retain no fixtures.
 
 
 ## Direct Landsat and Sentinel-3 imports — 31 October 2026
 
-Two CLIs use `scripts/thermal_import.py` for bounded streaming, without staging:
+Two CLIs use `importers/thermal_import.py` for bounded streaming, without staging:
 
 ```bash
-.venv/bin/python scripts/import_landsat.py --input /path/to/delivery --provider SIGEO --check-only
-.venv/bin/python scripts/import_sentinel3.py --input /path/to/delivery --provider SIGEO --check-only
+.venv/bin/python importers/import_landsat.py --input /path/to/delivery --provider SIGEO --check-only
+.venv/bin/python importers/import_sentinel3.py --input /path/to/delivery --provider SIGEO --check-only
 ```
 
 Remove `--check-only` to import. It otherwise never connects to PostgreSQL.
@@ -534,7 +534,7 @@ database triggers and matching-grid foreign keys. No Landsat or SLSTR real
 delivery was imported during development; rollback-only synthetic tests leave
 no fixtures (sequences can advance).
 
-Tests: `python -m unittest discover -s scripts/tests -p test_thermal_import.py -v`;
+Tests: `python -m unittest discover -s importers/tests -p test_thermal_import.py -v`;
 set `UHAI_TEST_DB=1` for rollback-only database coverage. Run the existing
 `test_import_sentinel2.py` suite after changes to shared schema.
 
@@ -547,9 +547,9 @@ CSV columns are the same in both.
 
 ```bash
 D="/path/to/BigData/Satellite"   # the delivery folder
-.venv/bin/python scripts/import_sentinel2.py --input "$D" --provider SIGEO --check-only
-.venv/bin/python scripts/import_landsat.py --input "$D" --provider SIGEO --check-only
-.venv/bin/python scripts/import_sentinel3.py --input "$D" --provider SIGEO --check-only
+.venv/bin/python importers/import_sentinel2.py --input "$D" --provider SIGEO --check-only
+.venv/bin/python importers/import_landsat.py --input "$D" --provider SIGEO --check-only
+.venv/bin/python importers/import_sentinel3.py --input "$D" --provider SIGEO --check-only
 ```
 
 Sentinel-2 (`import_sentinel2.py` 1.1.0):
@@ -690,7 +690,7 @@ target, replacement LST model or scientific acceptance mutation was produced.
 SLSTR gives QA-valid rural centres on 238 daytime / 221 nighttime UTC dates
 (<=3 K), but without footprints this does not establish areal coverage or
 pure-rural sensing. Do not equate these counts with validated SUHI dates.
-The audit is repeatable using scripts/audit_suhi_thermal_coverage.py and its
+The audit is repeatable using audits/audit_suhi_thermal_coverage.py and its
 independent verifier. Source flags and input availability still need an explicit
 operational rule before constructing SUHI or a complete model feature vector.
 
@@ -884,3 +884,27 @@ rivalutato solo dopo i risultati e su richiesta del maintainer.
   formato originale adattato); `/api/v1/suhi/maps*` resta invariato.
   Frontend: selettore della raccolta nella sezione «Surface temperature and
   SUHI». Le mappe di M1 mostrano in parte i blocchi dei pixel Sentinel-3.
+
+
+## Riorganizzazione di `scripts/` — 12 dicembre 2026
+
+- `scripts/` è stata rinominata `importers/`: contiene solo il codice che
+  carica dati nel database (MeteoHub, Sentinel-2, Landsat, Sentinel-3,
+  riferimenti QGIS), il catalogo WMO e i test degli importer e delle funzioni
+  SQL di promozione da staging. Non si usa `import/` perché `import` è una
+  parola riservata di Python.
+- Gli audit in sola lettura (`analyze_temperatures.py`,
+  `audit_suhi_thermal_coverage.py`, `verify_suhi_thermal_coverage.py`) e il
+  loro test sono in `audits/`. `audits/audit_suhi_thermal_coverage.py` importa
+  `load_env` da `importers/`; `suhi/common.py` aggiunge entrambe le cartelle a
+  `sys.path`.
+- I riferimenti storici a `scripts/` (rapporti già generati, protocolli
+  datati come `suhi/PROTOCOLLO_IPOTESI_2.md`, cronologia Git) restano
+  invariati.
+- Gli importer QGIS richiedono i binding GDAL/OGR (`osgeo`) e NumPy, non
+  presenti in `importers/requirements.txt` perché dipendono dalla libreria GDAL
+  del sistema. La documentazione non deve indicare percorsi o applicazioni
+  specifici di un sistema operativo.
+- Il test di sincronizzazione del catalogo (`test_meteo_units.py`) usa il
+  database usa e getta dello schema canonico, non più le fixture
+  `backend/tests/fixtures/legacy_sql`.

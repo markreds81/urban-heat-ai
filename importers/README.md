@@ -1,24 +1,44 @@
-> L'importer MeteoHub e l'audit SIR operano solo sulle tabelle di staging
-> `staging.sir_station`, `sir_variable`, `sir_observation` e `sir_unit`
-> (valori e unità originali). La promozione al modello operativo lungo in
-> `uhai` è una chiamata SQL separata (`staging.import_sir()` e simili, vedere
-> [database/README.md](../database/README.md)). Eseguire le importazioni solo
-> su richiesta esplicita; l'inizializzazione non carica dati. Le fixture delle
-> migrazioni legacy sono isolate in backend/tests/fixtures/legacy_sql.
+# Importer dei dati
 
-# Importer MeteoHub JSON Lines
+Questa cartella contiene il codice che carica i dati nel database PostgreSQL/
+PostGIS di UHAI:
 
-Python 3.11 o successivo; l'unica dipendenza è Psycopg 3. Dalla radice del
-repository:
+| File | Cosa importa | Destinazione |
+| --- | --- | --- |
+| `import_meteohub.py`, `meteo_catalog.py`, `catalogs/` | esportazioni MeteoHub (SIR) in JSON Lines | `staging.sir_*` |
+| `import_sentinel2.py` | consegne Sentinel-2 L2A (CSV/gzip + JSON) | `uhai.satellite_*`, `uhai.sentinel2_observation` |
+| `thermal_import.py`, `import_landsat.py`, `import_sentinel3.py` | consegne Landsat C2 L2SP e Sentinel-3 SLSTR LST | `uhai.satellite_*`, `uhai.landsat_observation`, `uhai.sentinel3_observation` |
+| `import_qgis_reference.py`, `verify_qgis_reference.py` | riferimenti territoriali del progetto QGIS di Arezzo | `uhai.territorial_*` |
+
+La promozione dei dati meteorologici da `staging` al modello operativo lungo
+in `uhai` non avviene qui: è una chiamata SQL separata (`staging.import_sir()`
+e simili, vedere [database/README.md](../database/README.md)); in `tests/` ci
+sono i suoi test. Gli audit in sola lettura sono in [audits/](../audits/README.md).
+Eseguire le importazioni solo su richiesta esplicita; l'inizializzazione del
+database non carica dati.
+
+## Dipendenze
+
+Python 3.11 o successivo. Tutti gli importer, tranne quelli QGIS, richiedono
+solo psycopg 3 (`requirements.txt`); i controlli offline (`--check-only`,
+`--validate-only`) usano la sola libreria standard. Dalla radice del repository:
 
 ```bash
 python3 -m venv .venv
-.venv/bin/pip install -r scripts/requirements.txt
+.venv/bin/pip install -r importers/requirements.txt
+```
+
+Gli script QGIS richiedono anche i binding GDAL/OGR e NumPy: vedere «Import
+dei riferimenti territoriali QGIS».
+
+## Importer MeteoHub JSON Lines
+
+```bash
 # The database must match database/init/*.sql; see database/README.md.
-.venv/bin/python scripts/import_meteohub.py --validate-only /path/to/export.json
-.venv/bin/python scripts/import_meteohub.py /path/to/export.json
+.venv/bin/python importers/import_meteohub.py --validate-only /path/to/export.json
+.venv/bin/python importers/import_meteohub.py /path/to/export.json
 # Multiple files or shell-expanded paths are accepted:
-.venv/bin/python scripts/import_meteohub.py /path/to/exports/*.json
+.venv/bin/python importers/import_meteohub.py /path/to/exports/*.json
 ```
 
 Un volume dati Compose nuovo esegue automaticamente i file database/init/*.sql,
@@ -31,7 +51,7 @@ sviluppo. Si possono sovrascrivere con `PGHOST`, `PGPORT`, `PGDATABASE`,
 `PGUSER`, `PGPASSWORD`; sono supportati anche `UHAI_DB_PORT` e
 `UHAI_DB_PASSWORD`. Le password non si passano come argomenti da riga di comando.
 
-## Input supportato e significato scientifico
+### Input supportato e significato scientifico
 
 L'esportazione MeteoHub fornita è in formato **JSON Lines**, un oggetto della
 versione `0.1` per riga, nonostante il suffisso `.json`. L'importer legge le
@@ -69,7 +89,7 @@ oppure per sorgente, rete e coordinate quando `ident` è nullo. Nomi, elevazioni
 o posizioni in conflitto generano un errore invece di unire silenziosamente le
 stazioni. Nessun identificativo esterno viene inventato.
 
-## Transazioni, provenienza e importazioni ripetute
+### Transazioni, provenienza e importazioni ripetute
 
 Una transazione per file: un record non valido o un valore memorizzato in
 conflitto annulla l'intero file. I file importati in precedenza con successo
@@ -97,13 +117,13 @@ avvengono solo durante l'importazione vera e propria. In caso di errore il
 processo restituisce un codice diverso da zero. Se si interrompe dopo il commit
 ma prima di scrivere la ricevuta, basta rieseguire il file, senza rischi.
 
-## Metadati completi per le osservazioni esistenti
+### Metadati completi per le osservazioni esistenti
 
 Dopo aver importato esplicitamente dati nello schema di staging attuale, i
 metadati del catalogo per le variabili esistenti si sincronizzano con:
 
 ```bash
-.venv/bin/python scripts/import_meteohub.py --sync-catalog
+.venv/bin/python importers/import_meteohub.py --sync-catalog
 ```
 
 Il comando risolve solo le variabili già presenti; non precarica il catalogo e
@@ -119,72 +139,7 @@ verificata per validazione, importazione o sincronizzazione. Vedere la
 [documentazione del catalogo](catalogs/README.md) per gli URL delle fonti, le
 regole di estensione e la futura acquisizione automatica del catalogo.
 
-## Verifica
-
-```bash
-.venv/bin/python -m unittest discover -s scripts/tests -v
-UHAI_TEST_DB=1 .venv/bin/python -m unittest discover -s scripts/tests -v
-```
-
-I test sul database usano record sintetici in una transazione annullata e un
-database usa e getta con nome univoco, creato e rimosso dal test. Richiedono il
-database locale di sviluppo e il permesso CREATE DATABASE, di cui dispone il
-ruolo di sviluppo. I test coprono migrazione senza perdite, riempimento dei
-metadati mancanti, idempotenza, codici non supportati, unità in conflitto e
-valori K/Pa invariati.
-
-## Audit di confrontabilità delle temperature
-
-`analyze_temperatures.py` legge B12101 in un'unica istantanea in sola lettura
-e repeatable read. Produce un rapporto HTML in italiano per la discussione,
-più esportazioni JSON e CSV in `data/reports/temperature-audit/` (esclusa da
-Git). Non interpola, non modifica il database e non classifica le osservazioni
-come validate.
-
-Dalla radice del repository, con il virtualenv e le variabili PostgreSQL
-esistenti:
-
-```bash
-.venv/bin/python scripts/analyze_temperatures.py
-# Explicit UTC window and optional raw-export reconciliation:
-.venv/bin/python scripts/analyze_temperatures.py \
-  --start 2026-08-01T00:00:00Z --end 2026-08-08T00:00:00Z \
-  --source-jsonl /absolute/path/to/meteohub.json
-.venv/bin/python -m unittest discover -s scripts/tests -p 'test_temperature_audit.py' -v
-```
-
-Le impostazioni di connessione seguono le variabili PG* dell'importer e i
-valori locali predefiniti; nessuna credenziale viene scritta nel rapporto. Gli
-estremi temporali predefiniti coprono giorni UTC interi, dalla prima all'ultima
-osservazione di temperatura. La fine è esclusa. Finestre più lunghe di 366
-giorni vanno suddivise esplicitamente.
-
-I risultati separano ogni contesto di misura completo. La cadenza è dedotta
-dalla moda delle differenze tra timestamp consecutivi, non da un calendario di
-acquisizione dichiarato. La copertura usa quella cadenza modale e la sua fase
-sull'intera finestra richiesta, compresi gli intervalli mancanti iniziali e
-finali. È una diagnostica, non la completezza ufficiale della rete. Le mode a
-pari merito sono segnalate; si usa in modo deterministico la minore. Gli array
-dei timestamp restano in memoria per la finestra di temperatura selezionata; le
-osservazioni sono lette con un cursore lato server. L'importer non è modificato.
-
-I confronti esatti orari e triorari usano i confini delle ore UTC. Le
-tolleranze di 15 e 60 minuti sono scenari diagnostici separati e rivolti
-all'indietro, non valori scientificamente simultanei. La riconciliazione
-opzionale con il file JSONL legge in streaming il file originale e confronta i
-conteggi non nulli per ogni timestamp; non afferma un'identità a livello di
-stazione o di valore. Vengono registrate le impronte delle osservazioni, dello
-script e dei metadati delle stazioni, insieme a Git HEAD e all'hash del file
-sorgente quando fornito.
-
-L'interpretazione del livello 103 e del timerange 254 segue la documentazione
-DB-All.e collegata. L'unità K segue il catalogo WMO verificato del progetto.
-L'elaborazione del sensore da parte del fornitore, i metadati di qualità, la
-classificazione urbano/rurale e il riferimento rurale per la temperatura
-dell'aria richiedono ancora approfondimenti. I dataset generati non vanno
-committati.
-
-## Ricevute di importazione
+### Ricevute di importazione
 
 `data/meteohub-import-receipts.jsonl` registra le esecuzioni, non una coda di
 file sorgente. Lo stesso file o hash può comparire più volte: leggere
@@ -201,30 +156,33 @@ metadati. Non inventare un identificativo esterno e non confondere questo
 criterio di ripiego con un codice di stazione verificato del fornitore. Le
 temperature in staging restano nelle unità originali, in kelvin.
 
-## Transizione al modello lungo (una tantum, 2026-10-10)
-
-`transition_meteo_long.py` (rimosso il 2026-10-11; vedere la cronologia Git) ha
-convertito il database di sviluppo esistente dalla tabella larga
-`uhai.meteo_observation` (colonne `temperature`/`humidity`) al modello lungo,
-rieseguendo le importazioni da staging in un'unica transazione protetta. Lo
-script annullava tutto a meno che fosse indicato `--commit` (con
-`--backup-file`) e tutti i controlli fossero superati, e rifiutava un database
-che non avesse la precedente forma larga. La procedura effettivamente usata, i
-controlli e i risultati sono in
-[database/README.md](../database/README.md#transizione-del-database-esistente-2026-10-10);
-i rapporti sono in `data/reports/meteo-long-transition/`, esclusa da Git.
-
-I test della transizione sono stati rimossi insieme allo script. Test delle
-importazioni SQL di SIR, ITIS, AirQino e SkyTel (database usa e getta, dati
-sintetici):
+## Verifica
 
 ```bash
-UHAI_TEST_DB=1 .venv/bin/python -m unittest discover -s scripts/tests -v
+.venv/bin/python -m unittest discover -s importers/tests -v
+UHAI_TEST_DB=1 .venv/bin/python -m unittest discover -s importers/tests -v
 ```
+
+I test sul database usano record sintetici in una transazione annullata oppure
+un database usa e getta con nome univoco, inizializzato da `database/init/*.sql`
+e rimosso al termine (`tests/sql_test_db.py`). Richiedono il database locale di
+sviluppo avviato con Docker Compose e il permesso CREATE DATABASE, di cui
+dispone il ruolo di sviluppo. Per l'importer MeteoHub coprono la
+sincronizzazione del catalogo per variabili prive di unità, l'idempotenza, i
+codici non supportati, le unità in conflitto e i valori K/Pa invariati.
+I file `test_import_{sir,itis,airqino2,skytel}_sql.py` provano invece le
+funzioni SQL di promozione da staging (`staging.import_sir()` e simili), con
+dati sintetici.
+
+La transizione una tantum dal modello largo al modello lungo (2026-10-10) è
+documentata in
+[database/README.md](../database/README.md#transizione-del-database-esistente-2026-10-10);
+lo script `transition_meteo_long.py` e i suoi test sono stati rimossi il
+2026-10-11 e restano nella cronologia Git.
 
 ## Importazione diretta Sentinel-2 — 28 ottobre 2026
 
-`scripts/import_sentinel2.py` legge i CSV/gzip consegnati e i JSON associati
+`importers/import_sentinel2.py` legge i CSV/gzip consegnati e i JSON associati
 direttamente nelle tabelle normalizzate di `uhai`. Non usa tabelle di staging,
 né persistenti né temporanee. Python tiene in memoria un batch limitato, una
 mappa degli ID dei pixel e una bitmap compatta dei duplicati (un bit per cella
@@ -232,8 +190,8 @@ del ritaglio; meno di 1 MB per queste finestre a 10 m). Durante lo sviluppo di
 questa CLI non è stata importata alcuna consegna reale.
 
 ```bash
-.venv/bin/python scripts/import_sentinel2.py --input /path/to/delivery --provider SIGEO --check-only
-.venv/bin/python scripts/import_sentinel2.py --input /path/to/delivery --provider SIGEO
+.venv/bin/python importers/import_sentinel2.py --input /path/to/delivery --provider SIGEO --check-only
+.venv/bin/python importers/import_sentinel2.py --input /path/to/delivery --provider SIGEO
 ```
 
 Il primo comando esegue una validazione completa offline senza accedere a
@@ -253,7 +211,7 @@ predefinita il file `.env` del repository; le variabili d'ambiente già presenti
 hanno la precedenza. La connessione usa PGHOST/PGPORT/PGDATABASE/PGUSER/
 PGPASSWORD con i valori predefiniti di sviluppo UHAI (compresi i ripieghi
 UHAI_DB_PORT/UHAI_DB_PASSWORD). Per le importazioni nel database serve solo
-psycopg da `scripts/requirements.txt`; il controllo offline usa la libreria
+psycopg da `importers/requirements.txt`; il controllo offline usa la libreria
 standard di Python.
 
 `--source-collection` è lo spazio dei nomi stabile del prodotto, per
@@ -302,19 +260,19 @@ sono prudenzialmente `flagged` finché il campionamento nearest da 10 a 20 m
 dichiarato non viene verificato in modo indipendente. Il successo del controllo
 offline non lo verifica.
 
-Test: `.venv/bin/python -m unittest discover -s scripts/tests -p test_import_sentinel2.py -v`.
+Test: `.venv/bin/python -m unittest discover -s importers/tests -p test_import_sentinel2.py -v`.
 Impostare `UHAI_TEST_DB=1` per i test di integrazione PostgreSQL con rollback,
 che usano la connessione configurata. Consumano valori delle sequenze ma non
 lasciano fixture.
 
 ## Importazioni dirette Landsat e Sentinel-3 — 31 ottobre 2026
 
-Due CLI usano `scripts/thermal_import.py` per una lettura in streaming limitata,
+Due CLI usano `importers/thermal_import.py` per una lettura in streaming limitata,
 senza staging:
 
 ```bash
-.venv/bin/python scripts/import_landsat.py --input /path/to/delivery --provider SIGEO --check-only
-.venv/bin/python scripts/import_sentinel3.py --input /path/to/delivery --provider SIGEO --check-only
+.venv/bin/python importers/import_landsat.py --input /path/to/delivery --provider SIGEO --check-only
+.venv/bin/python importers/import_sentinel3.py --input /path/to/delivery --provider SIGEO --check-only
 ```
 
 Togliere `--check-only` per importare; con quell'opzione non si connettono mai
@@ -383,7 +341,7 @@ esterne con griglia corrispondente. Durante lo sviluppo non è stata importata
 alcuna consegna reale Landsat o SLSTR; i test sintetici con rollback non
 lasciano fixture (le sequenze possono avanzare).
 
-Test: `.venv/bin/python -m unittest discover -s scripts/tests -p test_thermal_import.py -v`;
+Test: `.venv/bin/python -m unittest discover -s importers/tests -p test_thermal_import.py -v`;
 impostare `UHAI_TEST_DB=1` per la copertura sul database con rollback. Dopo
 modifiche allo schema condiviso eseguire anche la suite esistente
 `test_import_sentinel2.py`.
@@ -397,9 +355,9 @@ casi.
 
 ```bash
 D="/path/to/BigData/Satellite"   # the delivery folder
-.venv/bin/python scripts/import_sentinel2.py --input "$D" --provider SIGEO --check-only
-.venv/bin/python scripts/import_landsat.py --input "$D" --provider SIGEO --check-only
-.venv/bin/python scripts/import_sentinel3.py --input "$D" --provider SIGEO --check-only
+.venv/bin/python importers/import_sentinel2.py --input "$D" --provider SIGEO --check-only
+.venv/bin/python importers/import_landsat.py --input "$D" --provider SIGEO --check-only
+.venv/bin/python importers/import_sentinel3.py --input "$D" --provider SIGEO --check-only
 ```
 
 Sentinel-2 (`import_sentinel2.py` 1.1.0):
@@ -476,17 +434,11 @@ Sentinel-2 a 20 m è `flagged`.
 `import_qgis_reference.py` memorizza i riferimenti originali del progetto QGIS
 di Arezzo esaminati come poligoni esatti nel CRS nativo, con gli hash delle
 sorgenti e gli stati 0/1/NoData separati. `verify_qgis_reference.py`
-ricostruisce la maschera sorgente e controlla ogni pixel. Entrambi usano
-l'ambiente GDAL/Python di QGIS esistente; vedere
-[database/QGIS_REFERENCE.md](../database/QGIS_REFERENCE.md). Questi comandi non
+ricostruisce la maschera sorgente e controlla ogni pixel. Questi comandi non
 generano alcun target o modello SUHI.
 
-## Audit della disponibilità termica per la SUHI
-
-`audit_suhi_thermal_coverage.py --output data/reports/NEW_AUDIT` legge il
-database senza modificarlo e riporta la copertura Landsat osservata sulle aree
-rurali e urbane e il numero di centri SLSTR sul riferimento rurale.
-`verify_suhi_thermal_coverage.py RUN` controlla in modo indipendente hash e
-riepiloghi degli artefatti con la libreria standard di Python. Non costruisce
-target né addestra modelli. Vedere
-[l'audit della copertura](../database/SUHI_THERMAL_COVERAGE.md).
+Oltre a psycopg richiedono i binding GDAL/OGR (`osgeo`) e NumPy, che **non**
+sono in `requirements.txt`: l'installazione dei binding dipende dalla libreria
+GDAL del sistema, quindi vanno eseguiti in un ambiente Python che li fornisce.
+Comandi e controlli sono in
+[database/QGIS_REFERENCE.md](../database/QGIS_REFERENCE.md#importazione-e-controlli).

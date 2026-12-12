@@ -38,7 +38,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from common import connection, log, readonly, save_json, sha  # also puts scripts/ on sys.path
+from common import connection, log, readonly, save_json, sha  # also puts importers/ and audits/ on sys.path
 from audit_suhi_thermal_coverage import WEIGHTS_SQL
 from spatial_common import POLICY, Grid, normalized_difference, solar_position
 from spatial_dataset import INVENTORY_SQL, composite, s2_cells, s2_footprint_check

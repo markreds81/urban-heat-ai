@@ -1,0 +1,5 @@
+# Every importer except the QGIS reference ones (import_qgis_reference.py,
+# verify_qgis_reference.py), which also need the GDAL/OGR Python bindings
+# (osgeo) and NumPy from an environment that provides them; the bindings
+# depend on the system GDAL library. See database/QGIS_REFERENCE.md.
+psycopg[binary]>=3.2,<4

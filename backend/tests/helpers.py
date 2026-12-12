@@ -40,7 +40,7 @@ def ts(text: str) -> datetime:
 
 def apply_schema(dbname: str) -> None:
     """Run the database/init files with psql: a local client if available,
-    otherwise the one inside the Compose `db` container (same as scripts/tests)."""
+    otherwise the one inside the Compose `db` container (same as importers/tests)."""
     script = '\n'.join(path.read_text() for path in INIT_SQL_FILES)
     if shutil.which('psql'):
         command = ['psql', '-X', '-q', '-v', 'ON_ERROR_STOP=1', '-h', ADMIN_OPTIONS['host'],

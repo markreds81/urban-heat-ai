@@ -11,6 +11,8 @@ import sys
 import time
 from collections import Counter,defaultdict
 from datetime import datetime,timezone
+# load_env is shared with the importers (same .env and PG* conventions).
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'importers'))
 from import_sentinel2 import load_env
 import psycopg
 

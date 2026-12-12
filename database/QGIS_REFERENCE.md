@@ -116,7 +116,7 @@ temperature del periodo di studio e non è stato importato come tale.
 ## Importazione e controlli
 
 Interfaccia a riga di comando:
-`scripts/import_qgis_reference.py --project-dir /path/to/Arezzo`.
+`importers/import_qgis_reference.py --project-dir /path/to/Arezzo`.
 Usare `--check-only` per validare senza PostgreSQL. `--report` accetta il percorso
 di un nuovo file JSON. La connessione al database utilizza le impostazioni
 PG*/UHAI già previste e il file `.env` del repository.
@@ -126,21 +126,20 @@ geometria e attributo memorizzati, quindi saltano il caricamento; nessuna riga
 viene sovrascritta. Metadati in conflitto o elementi esistenti modificati causano
 un errore.
 
-Utilizzare GDAL/OGR, NumPy e psycopg della distribuzione QGIS esistente; non sono
-necessari un ambiente ML o nuove dipendenze Python. Su questo Mac:
+Serve un ambiente Python con i binding GDAL/OGR (modulo `osgeo`), NumPy e
+psycopg; non servono un ambiente ML o altre dipendenze. I binding GDAL non sono
+in `importers/requirements.txt`, perché la loro installazione dipende dalla
+libreria GDAL presente nel sistema: vanno forniti dall'ambiente usato. Il
+GDAL registrato nei metadati dell'importazione attuale è 3.13.3
+(`gdal_version` 3130300).
 
 ```sh
-export PYTHONHOME=/Applications/QGIS.app/Contents/Resources
-export PYTHONPATH="$PYTHONHOME/python3.12:$PYTHONHOME/python3.12/lib-dynload:$PYTHONHOME/python3.12/site-packages"
-export PROJ_DATA=/Applications/QGIS.app/Contents/Resources/qgis/proj
-/Applications/QGIS.app/Contents/MacOS/python3.12 scripts/import_qgis_reference.py \
-  --project-dir '/path/to/Arezzo' --check-only
+python importers/import_qgis_reference.py --project-dir /path/to/Arezzo --check-only
+python importers/import_qgis_reference.py --project-dir /path/to/Arezzo
 ```
 
-Mantenere queste impostazioni locali al processo o alla sessione QGIS, senza
-renderle impostazioni globali di Python. Eseguire
-`scripts/verify_qgis_reference.py --project-dir /path/to/Arezzo` nello stesso
-ambiente per verificare, in sola lettura e pixel per pixel, la corrispondenza
+Eseguire `importers/verify_qgis_reference.py --project-dir /path/to/Arezzo`
+nello stesso ambiente per verificare, in sola lettura e pixel per pixel, la corrispondenza
 tra i dati nel database e la sorgente. L’importazione attuale ha superato il
 controllo su **12.528.376 celle senza alcuna differenza**. La riesecuzione
 verificata non ha creato duplicati. I quattro layer occupano complessivamente

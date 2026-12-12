@@ -365,7 +365,8 @@ urban-heat-ai/
 │   ├── app/              # routers, services/SQL, schemas, config, db pool
 │   └── tests/
 ├── database/            # initialization SQL and database documentation
-├── scripts/             # MeteoHub importer and tests
+├── importers/           # data importers (MeteoHub, satellites, QGIS) and tests
+├── audits/              # read-only, reproducible database audits
 ├── suhi/                # SUHI pipelines: direct baseline, A + B model, map export (see suhi/MODELLO_SPAZIALE.md)
 ├── docker-compose.yaml  # persistent development PostGIS service (+ optional backend profile)
 ├── AGENTS.md            # guidelines for AI agents working on this repository
@@ -400,13 +401,13 @@ funzioni di importazione e corrispondenze verificate delle sorgenti.
 
 ## Importazione delle osservazioni MeteoHub
 
-L’[importer Python](scripts/README.md) carica MeteoHub v0.1 JSON Lines nelle
+L’[importer Python](importers/README.md) carica MeteoHub v0.1 JSON Lines nelle
 tabelle di staging (`staging.sir_*`), con letture in streaming, transazioni
 atomiche per file e rilevamento dei duplicati. Valori originali, livelli completi
 e intervalli temporali sono conservati. Un piccolo catalogo WMO Table B
 verificato fornisce nomi delle variabili e associazioni normalizzate delle unità,
 senza convertire i valori memorizzati. Consultare la
-[documentazione dell’importer](scripts/README.md).
+[documentazione dell’importer](importers/README.md).
 
 L’importer non modifica le tabelle operative `uhai` lette dall’API. Le nuove
 righe di staging vengono trasferite separatamente, con conversione delle unità
@@ -583,12 +584,12 @@ insieme alla provenienza.
 
 ## Report sulla confrontabilità delle temperature
 
-In `scripts/analyze_temperatures.py` è disponibile una verifica riproducibile
+In `audits/analyze_temperatures.py` è disponibile una verifica riproducibile
 in sola lettura. Riporta contesti delle temperature, cadenza osservata, intervalli
 mancanti a fini diagnostici, sovrapposizione temporale esatta e scenari separati
 ed espliciti di tolleranza verso il passato. È possibile riconciliare un file
 JSONL originale facoltativo tramite conteggi dei timestamp. Consultare le
-[istruzioni della verifica](scripts/README.md#temperature-comparability-audit).
+[istruzioni della verifica](audits/README.md#audit-di-confrontabilità-delle-temperature).
 I file HTML/JSON/CSV generati si trovano nella cartella ignorata `data/reports/`;
 non sono implicate interpolazione, classificazione urbana/rurale o certificazione
 di qualità.
@@ -700,7 +701,7 @@ e le viste filtrate per qualità sono documentati in
 [database/README.md](database/README.md#satellite-persistence--28-october-2026).
 Viene prepopolato soltanto il catalogo delle piattaforme (Sentinel-2,
 Landsat 8/9, Sentinel-3); l’ingestione satellitare diretta CSV/gzip è implementata
-in `scripts/import_sentinel2.py`. Le osservazioni satellitari sono importate;
+in `importers/import_sentinel2.py`. Le osservazioni satellitari sono importate;
 la copertura attuale del modello è documentata nei [risultati SUHI](suhi/RESULTS.md).
 
 <a id="thermal-satellite-deliveries"></a>
@@ -708,8 +709,8 @@ la copertura attuale del modello è documentata nei [risultati SUHI](suhi/RESULT
 ### Consegne satellitari termiche
 
 Le osservazioni Landsat e Sentinel-3 su scansione nativa dispongono di tabelle
-dedicate e importer CSV diretti (`scripts/import_landsat.py` e
-`scripts/import_sentinel3.py`). Entrambi supportano validazione offline, batch
+dedicate e importer CSV diretti (`importers/import_landsat.py` e
+`importers/import_sentinel3.py`). Entrambi supportano validazione offline, batch
 di dimensione limitata, importazioni atomiche per file e controlli di replay.
 Le consegne termiche sono state importate. Consultare la
 [documentazione del database](database/README.md#direct-landsat-and-sentinel-3-imports--31-october-2026).

@@ -19,7 +19,7 @@ make dev    # daily startup; Docker Desktop must be running
 
 `make setup` creates `.venv` if needed, installs backend development
 requirements, and creates `backend/.env` only if absent. It reuses the same
-virtualenv as `scripts/`. Edit `backend/.env` if your local database differs.
+virtualenv as the importers in `importers/`. Edit `backend/.env` if your local database differs.
 
 `make dev` starts PostGIS, waits for it to be healthy, loads `backend/.env`,
 and runs FastAPI with automatic reload on port 8000. It does not reinstall
@@ -29,7 +29,7 @@ PostGIS without deleting its data, run `docker compose stop db`.
 Interactive docs at <http://127.0.0.1:8000/docs>. The connection variables
 (`PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, `PGPASSWORD`, and the
 `UHAI_DB_PORT`/`UHAI_DB_PASSWORD` aliases) are the same ones
-`scripts/import_meteohub.py` uses, so one `.env` can serve both.
+`importers/import_meteohub.py` uses, so one `.env` can serve both.
 
 ### Optional: containerized dev backend
 

@@ -170,7 +170,7 @@ SOIL_MOISTURE e LEAF_WETNESS (unità e scale variano secondo il sensore e nessun
 ## Matrice di corrispondenza delle sorgenti
 
 Definizioni: WMO BUFR Table B tramite il catalogo verificato in
-`scripts/catalogs/` (<https://codes.wmo.int/bufr4/b>); livelli DB-All.e
+`importers/catalogs/` (<https://codes.wmo.int/bufr4/b>); livelli DB-All.e
 (<https://arpa-simc.github.io/dballe/general_ref/ltypes.html>: livello 1 =
 superficie del suolo o dell’acqua, 103 = altezza dal suolo in mm) e intervalli
 temporali (<https://arpa-simc.github.io/dballe/general_ref/tranges.html>:
@@ -460,7 +460,8 @@ nell’inizializzazione. La tabella grezza rimane come dato originale, senza ess
 ## Transizione del database esistente (2026-10-10)
 
 Il volume di sviluppo conteneva il modello wide, con colonne
-`temperature`/`humidity`. `scripts/transition_meteo_long.py` lo ha convertito una
+`temperature`/`humidity`. `scripts/transition_meteo_long.py` (la cartella `scripts/` è oggi
+`importers/`) lo ha convertito una
 sola volta, in un’unica transazione (lo script e il relativo test sono stati
 rimossi il 2026-10-11 e rimangono nella cronologia Git, commit `09f53fb`);
 non è un framework di migrazione e rifiuta qualsiasi database che non presenti
@@ -578,7 +579,7 @@ codice), eliminate le tre funzioni e rieseguito `02-functions.sql`. Nessun dato
 Dalla radice del repository, con il database Docker di sviluppo disponibile:
 
 ```bash
-UHAI_TEST_DB=1 .venv/bin/python -m unittest discover -s scripts/tests -v
+UHAI_TEST_DB=1 .venv/bin/python -m unittest discover -s importers/tests -v
 ```
 
 `test_import_sir_sql.py`, `test_import_itis_sql.py`,
@@ -645,7 +646,7 @@ o modifiche alle API.
 
 ## Importazione diretta Sentinel-2 — 28 ottobre 2026
 
-`scripts/import_sentinel2.py` legge CSV/gzip forniti e JSON adiacenti direttamente
+`importers/import_sentinel2.py` legge CSV/gzip forniti e JSON adiacenti direttamente
 nelle tabelle normalizzate `uhai`. Non viene usata alcuna tabella di staging,
 né persistente né temporanea. Python mantiene un batch di dimensione limitata,
 una mappa degli ID dei pixel e una bitmap compatta per i duplicati (un bit per
@@ -653,8 +654,8 @@ cella del ritaglio; meno di 1 MB per queste finestre a 10 m). Nessuna consegna
 reale è stata importata durante lo sviluppo di questa CLI.
 
 ```bash
-.venv/bin/python scripts/import_sentinel2.py --input /path/to/delivery --provider SIGEO --check-only
-.venv/bin/python scripts/import_sentinel2.py --input /path/to/delivery --provider SIGEO
+.venv/bin/python importers/import_sentinel2.py --input /path/to/delivery --provider SIGEO --check-only
+.venv/bin/python importers/import_sentinel2.py --input /path/to/delivery --provider SIGEO
 ```
 
 Il primo comando esegue una validazione offline completa senza accedere a
@@ -673,7 +674,7 @@ predefinita `.env` del repository; i valori di ambiente già presenti prevalgono
 La connessione usa PGHOST/PGPORT/PGDATABASE/PGUSER/PGPASSWORD con le impostazioni
 di sviluppo UHAI esistenti, incluse UHAI_DB_PORT/UHAI_DB_PASSWORD come valori
 alternativi. Per importare nel database serve soltanto psycopg da
-`scripts/requirements.txt`; la verifica offline usa la libreria standard Python.
+`importers/requirements.txt`; la verifica offline usa la libreria standard Python.
 
 `--source-collection` è il namespace stabile del prodotto, con valore predefinito
 `PROVIDER/SENTINEL2_L2A`. Gli ID degli elementi forniti sono conservati come ID di
@@ -719,7 +720,7 @@ scientificamente una consegna: 10 m è `pending`, 20 m è prudenzialmente
 `flagged` finché il campionamento nearest da 10 a 20 m dichiarato non viene
 verificato indipendentemente. Il successo offline non lo verifica.
 
-Test: `python -m unittest discover -s scripts/tests -p test_import_sentinel2.py -v`.
+Test: `python -m unittest discover -s importers/tests -p test_import_sentinel2.py -v`.
 Impostare `UHAI_TEST_DB=1` per i test di integrazione PostgreSQL con solo rollback
 che usano la connessione configurata. Consumano valori delle sequenze, ma non
 conservano fixture.
@@ -728,12 +729,12 @@ conservano fixture.
 
 ## Importazioni dirette Landsat e Sentinel-3 — 31 ottobre 2026
 
-Due CLI utilizzano `scripts/thermal_import.py` per lo streaming con risorse
+Due CLI utilizzano `importers/thermal_import.py` per lo streaming con risorse
 limitate, senza staging:
 
 ```bash
-.venv/bin/python scripts/import_landsat.py --input /path/to/delivery --provider SIGEO --check-only
-.venv/bin/python scripts/import_sentinel3.py --input /path/to/delivery --provider SIGEO --check-only
+.venv/bin/python importers/import_landsat.py --input /path/to/delivery --provider SIGEO --check-only
+.venv/bin/python importers/import_sentinel3.py --input /path/to/delivery --provider SIGEO --check-only
 ```
 
 Rimuovere `--check-only` per importare; con tale opzione non viene mai aperta una
@@ -799,7 +800,7 @@ esterne di griglia corrispondenti. Nessuna consegna reale Landsat o SLSTR è
 stata importata durante lo sviluppo; i test sintetici con solo rollback non
 lasciano fixture (le sequenze possono avanzare).
 
-Test: `python -m unittest discover -s scripts/tests -p test_thermal_import.py -v`;
+Test: `python -m unittest discover -s importers/tests -p test_thermal_import.py -v`;
 impostare `UHAI_TEST_DB=1` per i controlli sul database con solo rollback.
 Eseguire la suite esistente `test_import_sentinel2.py` dopo modifiche allo
 schema condiviso.
@@ -812,9 +813,9 @@ file rimane accettato; le colonne CSV sono identiche nei due formati.
 
 ```bash
 D="/path/to/BigData/Satellite"   # the delivery folder
-.venv/bin/python scripts/import_sentinel2.py --input "$D" --provider SIGEO --check-only
-.venv/bin/python scripts/import_landsat.py --input "$D" --provider SIGEO --check-only
-.venv/bin/python scripts/import_sentinel3.py --input "$D" --provider SIGEO --check-only
+.venv/bin/python importers/import_sentinel2.py --input "$D" --provider SIGEO --check-only
+.venv/bin/python importers/import_landsat.py --input "$D" --provider SIGEO --check-only
+.venv/bin/python importers/import_sentinel3.py --input "$D" --provider SIGEO --check-only
 ```
 
 Sentinel-2 (`import_sentinel2.py` 1.1.0):

@@ -6,7 +6,8 @@ os.environ.setdefault('OPENBLAS_NUM_THREADS','4')
 os.environ.setdefault('LOKY_MAX_CPU_COUNT','4')
 import numpy as np
 ROOT=Path(__file__).resolve().parents[1]
-sys.path.insert(0,str(ROOT/'scripts'))
+sys.path.insert(0,str(ROOT/'importers'))  # load_env
+sys.path.insert(0,str(ROOT/'audits'))  # WEIGHTS_SQL
 from import_sentinel2 import load_env
 VERSION='SUHI-20261108'
 CLASSES=[10,20,30,40,50,60,70,80,90,95,100]

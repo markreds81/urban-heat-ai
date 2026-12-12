@@ -34,7 +34,7 @@ MAX_DISTANCE_M = 1500.0
 MIN_CELL_COVERAGE = 0.80
 MIN_DATES = 20
 
-# Same quality rule as scripts/audit_suhi_thermal_coverage.py, plus flag_day ("daytime granules").
+# Same quality rule as audits/audit_suhi_thermal_coverage.py, plus flag_day ("daytime granules").
 # Centres are transformed explicitly from EPSG:4326 to EPSG:32632.
 S3_SQL = """
 SELECT o.pkid, o.fk_satellite_extraction, o.row_reference_at, o.surface_temperature, o.uncertainty,

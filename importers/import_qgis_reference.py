@@ -94,7 +94,7 @@ def prepare(root):
 def load(layers,repo):
  import psycopg
  from psycopg.types.json import Jsonb
- sys.path.insert(0,str(repo/'scripts'))
+ sys.path.insert(0,str(repo/'importers'))
  from import_sentinel2 import load_env
  load_env(repo/'.env')
  result=[]

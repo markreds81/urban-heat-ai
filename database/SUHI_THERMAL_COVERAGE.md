@@ -152,8 +152,8 @@ né una richiesta di dati satellitari esterni al comune.
 ## Riproduzione e verifica
 
 ```sh
-.venv/bin/python scripts/audit_suhi_thermal_coverage.py --output data/reports/NEW_AUDIT
-python3 scripts/verify_suhi_thermal_coverage.py data/reports/NEW_AUDIT
+.venv/bin/python audits/audit_suhi_thermal_coverage.py --output data/reports/NEW_AUDIT
+python3 audits/verify_suhi_thermal_coverage.py data/reports/NEW_AUDIT
 ```
 
 La verifica utilizza un’unica istantanea del database in sola lettura con

@@ -307,7 +307,7 @@ def main():
     if args.source_jsonl:
         data['source_verification']=verify_source(args.source_jsonl,data)
     data['station_metadata_sha256']=hashlib.sha256(json.dumps(data['stations'],sort_keys=True,default=str).encode()).hexdigest()
-    data['catalog_sha256']=hashlib.sha256((ROOT/'scripts/catalogs/wmo-bufr-table-b.json').read_bytes()).hexdigest()
+    data['catalog_sha256']=hashlib.sha256((ROOT/'importers/catalogs/wmo-bufr-table-b.json').read_bytes()).hexdigest()
     data['script_sha256']=hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
     data['git_head']=subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip()
     args.output.mkdir(parents=True,exist_ok=True)

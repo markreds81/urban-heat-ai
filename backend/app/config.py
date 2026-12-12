@@ -19,7 +19,7 @@ def _origins_env(name: str, default: str) -> list[str]:
 
 @dataclass(frozen=True)
 class Settings:
-    # Connection variables match scripts/import_meteohub.py so both tools share one convention.
+    # Connection variables match importers/import_meteohub.py so both tools share one convention.
     pg_host: str = field(default_factory=lambda: os.getenv('PGHOST', '127.0.0.1'))
     pg_port: str = field(default_factory=lambda: os.getenv(
         'PGPORT', os.getenv('UHAI_DB_PORT', '5432')))
