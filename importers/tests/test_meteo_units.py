@@ -1,5 +1,6 @@
 """WMO catalog tests and catalog sync/import regression tests on a disposable
 database built from database/init (see sql_test_db.py)."""
+
 import copy
 import json
 import os
@@ -19,8 +20,14 @@ from sql_test_db import DisposableDatabase
 class CatalogTests(unittest.TestCase):
     def test_authoritative_units_and_fxy(self):
         catalog = load_catalog()
-        self.assertEqual((catalog.require('B12101').fxy, catalog.require('B12101').unit.code), ('012101', 'K'))
-        self.assertEqual((catalog.require('B10004').fxy, catalog.require('B10004').unit.code), ('010004', 'Pa'))
+        self.assertEqual(
+            (catalog.require('B12101').fxy, catalog.require('B12101').unit.code),
+            ('012101', 'K'),
+        )
+        self.assertEqual(
+            (catalog.require('B10004').fxy, catalog.require('B10004').unit.code),
+            ('010004', 'Pa'),
+        )
         self.assertEqual(catalog.require('B13011').unit.code, 'kg m-2')
         self.assertEqual(catalog.require('B13012').unit.code, 'm')
 
@@ -61,60 +68,120 @@ class CatalogSyncAndImportTests(unittest.TestCase):
 
     def test_sync_backfill_and_import_preserve_values(self):
         catalog = load_catalog()
-        with DisposableDatabase('uhai_units_test') as database, database.connect() as conn:
+        with (
+            DisposableDatabase('uhai_units_test') as database,
+            database.connect() as conn,
+        ):
             # Variables without unit metadata, plus one code outside the WMO catalog.
-            conn.execute("INSERT INTO staging.sir_variable (code) VALUES ('B12101'), ('B10004')")
-            conn.execute("INSERT INTO staging.sir_unit (code,name) VALUES ('custom-unit','Custom unit')")
-            conn.execute("""INSERT INTO staging.sir_variable (code,name,fk_sir_unit)
-                SELECT 'local','Local variable',pkid FROM staging.sir_unit WHERE code='custom-unit'""")
-            station_id = conn.execute("""INSERT INTO staging.sir_station (source,network,display_name,geom)
-                VALUES ('test','test','Historical',ST_SetSRID(ST_MakePoint(11,43),4326)) RETURNING pkid""").fetchone()[0]
-            variable_id = conn.execute("SELECT pkid FROM staging.sir_variable WHERE code='B12101'").fetchone()[0]
-            conn.execute("""INSERT INTO staging.sir_observation
+            conn.execute(
+                "INSERT INTO staging.sir_variable (code) VALUES ('B12101'), ('B10004')"
+            )
+            conn.execute(
+                "INSERT INTO staging.sir_unit (code,name) VALUES ('custom-unit','Custom unit')"
+            )
+            conn.execute(
+                """INSERT INTO staging.sir_variable (code,name,fk_sir_unit)
+                SELECT 'local','Local variable',pkid FROM staging.sir_unit WHERE code='custom-unit'"""
+            )
+            station_id = conn.execute(
+                """INSERT INTO staging.sir_station (source,network,display_name,geom)
+                VALUES ('test','test','Historical',ST_SetSRID(ST_MakePoint(11,43),4326)) RETURNING pkid"""
+            ).fetchone()[0]
+            variable_id = conn.execute(
+                "SELECT pkid FROM staging.sir_variable WHERE code='B12101'"
+            ).fetchone()[0]
+            conn.execute(
+                """INSERT INTO staging.sir_observation
                 (fk_sir_station,fk_sir_variable,observed_at,value)
-                VALUES (%s,%s,'2026-01-01T00:00:00Z',305.35)""", (station_id, variable_id))
-            before = conn.execute('SELECT * FROM staging.sir_observation ORDER BY pkid').fetchall()
-            ids = conn.execute('SELECT pkid,code FROM staging.sir_variable ORDER BY pkid').fetchall()
+                VALUES (%s,%s,'2026-01-01T00:00:00Z',305.35)""",
+                (station_id, variable_id),
+            )
+            before = conn.execute(
+                'SELECT * FROM staging.sir_observation ORDER BY pkid'
+            ).fetchall()
+            ids = conn.execute(
+                'SELECT pkid,code FROM staging.sir_variable ORDER BY pkid'
+            ).fetchall()
             # Unknown variables block the backfill, without partial updates.
             with self.assertRaisesRegex(ValueError, 'unsupported WMO descriptor'):
                 sync_existing_variables(conn, catalog)
-            self.assertIsNone(conn.execute("SELECT fk_sir_unit FROM staging.sir_variable WHERE code='B12101'").fetchone()[0])
+            self.assertIsNone(
+                conn.execute(
+                    "SELECT fk_sir_unit FROM staging.sir_variable WHERE code='B12101'"
+                ).fetchone()[0]
+            )
             conn.execute("DELETE FROM staging.sir_variable WHERE code='local'")
             result = sync_existing_variables(conn, catalog)
             self.assertEqual(result['variables_updated'], 2)
             self.assertEqual(result['units_inserted'], 2)
-            self.assertEqual(sync_existing_variables(conn, catalog)['variables_updated'], 0)
+            self.assertEqual(
+                sync_existing_variables(conn, catalog)['variables_updated'], 0
+            )
             # Observations and variable identities are untouched.
-            self.assertEqual(conn.execute('SELECT * FROM staging.sir_observation ORDER BY pkid').fetchall(), before)
-            self.assertEqual(conn.execute('SELECT pkid,code FROM staging.sir_variable ORDER BY pkid').fetchall(), ids[:2])
-            self.assertEqual(conn.execute('SELECT code,wmo_fxy FROM staging.sir_variable ORDER BY code').fetchall(),
-                             [('B10004', '010004'), ('B12101', '012101')])
+            self.assertEqual(
+                conn.execute(
+                    'SELECT * FROM staging.sir_observation ORDER BY pkid'
+                ).fetchall(),
+                before,
+            )
+            self.assertEqual(
+                conn.execute(
+                    'SELECT pkid,code FROM staging.sir_variable ORDER BY pkid'
+                ).fetchall(),
+                ids[:2],
+            )
+            self.assertEqual(
+                conn.execute(
+                    'SELECT code,wmo_fxy FROM staging.sir_variable ORDER BY code'
+                ).fetchall(),
+                [('B10004', '010004'), ('B12101', '012101')],
+            )
             with tempfile.TemporaryDirectory() as tmp:
                 path = Path(tmp) / 'sample.jsonl'
                 sample = record()
-                sample['data'][1]['vars'] = {'B12101': {'v': 305.35}, 'B10004': {'v': 101325}, 'B13003': {'v': 55}}
+                sample['data'][1]['vars'] = {
+                    'B12101': {'v': 305.35},
+                    'B10004': {'v': 101325},
+                    'B13003': {'v': 55},
+                }
                 path.write_text(json.dumps(sample))
                 result = import_file(conn, path, catalog)
                 self.assertEqual(result['observations_inserted'], 3)
                 self.assertEqual(result['variables_inserted'], 1)
                 self.assertEqual(result['units_inserted'], 1)
-                values = conn.execute("""SELECT v.code,o.value,u.code FROM staging.sir_observation o
+                values = conn.execute(
+                    """SELECT v.code,o.value,u.code FROM staging.sir_observation o
                     JOIN staging.sir_variable v ON v.pkid=o.fk_sir_variable
                     JOIN staging.sir_unit u ON u.pkid=v.fk_sir_unit
                     JOIN staging.sir_station s ON s.pkid=o.fk_sir_station
-                    WHERE s.network='uhai-import-test' ORDER BY v.code""").fetchall()
+                    WHERE s.network='uhai-import-test' ORDER BY v.code"""
+                ).fetchall()
                 # Original WMO units: no K->°C or Pa->hPa conversion in staging.
-                self.assertEqual(values, [('B10004', 101325, 'Pa'), ('B12101', 305.35, 'K'), ('B13003', 55, '%')])
+                self.assertEqual(
+                    values,
+                    [
+                        ('B10004', 101325, 'Pa'),
+                        ('B12101', 305.35, 'K'),
+                        ('B13003', 55, '%'),
+                    ],
+                )
                 result = import_file(conn, path, catalog)
                 self.assertEqual(result['observations_inserted'], 0)
                 self.assertEqual(result['units_inserted'], 0)
                 self.assertEqual(result['variables_inserted'], 0)
                 # Reject incompatible unit associations rather than relabelling historic values.
-                conn.execute("""UPDATE staging.sir_variable SET fk_sir_unit=
-                    (SELECT pkid FROM staging.sir_unit WHERE code='Pa') WHERE code='B12101'""")
+                conn.execute(
+                    """UPDATE staging.sir_variable SET fk_sir_unit=
+                    (SELECT pkid FROM staging.sir_unit WHERE code='Pa') WHERE code='B12101'"""
+                )
                 with self.assertRaisesRegex(ValueError, 'conflicts with WMO'):
                     import_file(conn, path, catalog)
-                self.assertEqual(conn.execute('SELECT count(*) FROM staging.sir_observation').fetchone()[0], 4)
+                self.assertEqual(
+                    conn.execute(
+                        'SELECT count(*) FROM staging.sir_observation'
+                    ).fetchone()[0],
+                    4,
+                )
 
 
 if __name__ == '__main__':
