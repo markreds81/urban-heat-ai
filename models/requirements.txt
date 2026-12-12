@@ -1,18 +1,24 @@
-# Dedicated environment for the spatial SUHI component (suhi/spatial_*.py).
-# Create with Python 3.11:
-#   /opt/homebrew/bin/python3.11 -m venv suhi/.venv
-#   suhi/.venv/bin/pip install -r suhi/requirements.txt
-# On macOS XGBoost also needs the OpenMP runtime: brew install libomp
+# Single environment for every model pipeline (models/), Python 3.11.
+# From the repository root:
+#   python3.11 -m venv models/.venv
+#   models/.venv/bin/python -m pip install -r models/requirements.txt
+# Geospatial processing uses rasterio, pyogrio and shapely, whose wheels ship
+# their own GDAL/GEOS/PROJ: no system GDAL or desktop-GIS Python is needed.
+# XGBoost needs an OpenMP runtime (libomp), which some platforms install
+# separately.
+affine==3.0.1
 joblib==1.6.0
 matplotlib==3.11.2
 numpy==2.4.6
 pandas==3.1.1
 psycopg[binary]==3.3.8
 pyarrow==26.0.1
+pyogrio==0.13.0
 pyproj==3.7.2
 rasterio==1.4.4
 scikit-learn==1.9.1
 scipy==1.17.1
 shap==0.51.0
+shapely==2.2.0
 threadpoolctl==3.8.0
 xgboost==3.2.0

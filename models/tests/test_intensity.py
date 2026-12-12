@@ -1,4 +1,5 @@
-"""Unit tests for component B (run with suhi/.venv/bin/python)."""
+"""Unit tests for component B (run with models/.venv/bin/python)."""
+
 import sys
 import unittest
 from pathlib import Path
@@ -6,14 +7,20 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import intensity_train as it
-import reference_sensitivity as rs
+from models.ab import intensity_train as it
+from models.ab import reference_sensitivity as rs
 
 
 def frame(days):
-    t = pd.to_datetime([pd.Timestamp("2026-04-01 10:00", tz="UTC") + pd.Timedelta(days=d) for d in days])
-    f = pd.DataFrame({"observed_at": t, "ndvi_contrast": np.linspace(-0.3, 0.1, len(days))})
+    t = pd.to_datetime(
+        [
+            pd.Timestamp("2026-04-01 10:00", tz="UTC") + pd.Timedelta(days=d)
+            for d in days
+        ]
+    )
+    f = pd.DataFrame(
+        {"observed_at": t, "ndvi_contrast": np.linspace(-0.3, 0.1, len(days))}
+    )
     f["target_b"] = 10 * f.ndvi_contrast + 1
     f["block"] = [d // it.BLOCK_DAYS for d in days]
     for c in it.S2_FEATURES + it.WEATHER_FEATURES:
@@ -41,8 +48,13 @@ class LeaveOneBlockOut(unittest.TestCase):
     def test_weather_is_not_in_primary_pool(self):
         for key in it.PRIMARY_POOL:
             self.assertFalse(set(it.CANDIDATES[key]) & set(it.WEATHER_FEATURES))
-        self.assertFalse(any("lst" in c or "rural_temperature" in c or "median" in c
-                             for cols in it.CANDIDATES.values() for c in cols))
+        self.assertFalse(
+            any(
+                "lst" in c or "rural_temperature" in c or "median" in c
+                for cols in it.CANDIDATES.values()
+                for c in cols
+            )
+        )
 
 
 class ReferenceSensitivity(unittest.TestCase):
@@ -56,8 +68,12 @@ class ReferenceSensitivity(unittest.TestCase):
         np.testing.assert_array_equal(m["cropland"], [[1, 1, 1, 0], [0, 0, 0, 0]])
         np.testing.assert_array_equal(m["cropland_500m"], [[1, 1, 0, 0], [0, 0, 0, 0]])
         np.testing.assert_array_equal(m["adopted"], [[1, 0, 0, 0], [0, 0, 0, 0]])
-        np.testing.assert_array_equal(m["nonurban_nonwater"], [[1, 1, 1, 0], [0, 1, 0, 0]])
-        np.testing.assert_array_equal(m["nonurban_500m_230_270"], [[1, 0, 0, 0], [0, 1, 0, 0]])
+        np.testing.assert_array_equal(
+            m["nonurban_nonwater"], [[1, 1, 1, 0], [0, 1, 0, 0]]
+        )
+        np.testing.assert_array_equal(
+            m["nonurban_500m_230_270"], [[1, 0, 0, 0], [0, 1, 0, 0]]
+        )
         self.assertFalse((m["nonurban_500m_230_270"] & ~m["nonurban_nonwater"]).any())
         self.assertFalse((m["adopted"] & ~m["cropland_500m"]).any())
 
@@ -65,16 +81,26 @@ class ReferenceSensitivity(unittest.TestCase):
         temperature = np.array([10.0, 20.0, 30.0, 99.0])
         fraction = np.array([1.0, 1.0, 0.5, 0.79])  # last two are not pure enough
         valid = np.array([True, True, True, True])
-        mean, median, coverage = rs.reference_temperature(temperature, valid, fraction, mask_area=2.0, pixel_area=1.0)
+        mean, median, coverage = rs.reference_temperature(
+            temperature, valid, fraction, mask_area=2.0, pixel_area=1.0
+        )
         self.assertEqual((mean, coverage), (15.0, 1.0))
         self.assertIn(median, (10.0, 20.0))
-        mean, _, coverage = rs.reference_temperature(temperature, np.array([True, False, True, True]), fraction,
-                                                     mask_area=2.0, pixel_area=1.0)
+        mean, _, coverage = rs.reference_temperature(
+            temperature,
+            np.array([True, False, True, True]),
+            fraction,
+            mask_area=2.0,
+            pixel_area=1.0,
+        )
         self.assertIsNone(mean)
         self.assertEqual(coverage, 0.5)
 
     def test_weighted_median(self):
-        self.assertEqual(rs.weighted_median(np.array([1.0, 2.0, 3.0]), np.array([1.0, 1.0, 5.0])), 3.0)
+        self.assertEqual(
+            rs.weighted_median(np.array([1.0, 2.0, 3.0]), np.array([1.0, 1.0, 5.0])),
+            3.0,
+        )
 
 
 if __name__ == "__main__":

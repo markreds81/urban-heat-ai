@@ -45,12 +45,52 @@ def sha(path):
     return h.hexdigest()
 
 
-def prepare(root):
-    from osgeo import gdal, ogr, osr
-    import numpy as np
+# GDAL data type names, as recorded by the original import (metadata source_dtype).
+GDAL_TYPE_NAMES = {
+    'uint8': 'Byte',
+    'int16': 'Int16',
+    'uint16': 'UInt16',
+    'int32': 'Int32',
+    'uint32': 'UInt32',
+    'float32': 'Float32',
+    'float64': 'Float64',
+}
+# Provenance only: excluded when comparing metadata with an existing version.
+ENVIRONMENT_KEYS = ('gdal_version',)
 
-    gdal.UseExceptions()
-    ogr.UseExceptions()
+
+def gdal_version_num(version):
+    """'3.10.3' -> '3100300', the format of GDAL's VersionInfo()."""
+    major, minor, rev = (int(part) for part in version.split('.')[:3])
+    return str(major * 1000000 + minor * 10000 + rev * 100)
+
+
+def epsg(crs):
+    from pyproj import CRS
+
+    return CRS.from_user_input(crs).to_epsg()
+
+
+def multipolygon_wkb(geometry):
+    """Little-endian 2D WKB of the geometry as a MultiPolygon (no repair)."""
+    import shapely
+
+    if geometry.geom_type == 'Polygon':
+        geometry = shapely.MultiPolygon([geometry])
+    if geometry.geom_type != 'MultiPolygon':
+        raise ValueError(f'Unexpected geometry type {geometry.geom_type}')
+    return bytes(shapely.to_wkb(geometry, byte_order=1, output_dimension=2))
+
+
+def prepare(root):
+    # rasterio and pyogrio ship their own GDAL; polygonization is GDALPolygonize.
+    import numpy as np
+    import pyogrio
+    import rasterio
+    from rasterio.features import shapes
+    import shapely
+    from shapely.geometry import shape
+
     project_hash = sha(root / 'Arezzo.qgz')
     layers = []
     for code, label, kind, relative in FILES:
@@ -72,18 +112,16 @@ def prepare(root):
         )
         features = []
         if kind == 'raster_mask':
-            d = gdal.Open(str(path), gdal.GA_ReadOnly)
-            band = d.GetRasterBand(1)
-            srs = d.GetSpatialRef()
-            srs.AutoIdentifyEPSG()
-            if srs.GetAuthorityCode(None) != '3003':
-                raise ValueError('Expected source EPSG:3003')
-            a = band.ReadAsArray()
-            nd = band.GetNoDataValue()
+            with rasterio.open(path) as d:
+                if epsg(d.crs) != 3003:
+                    raise ValueError('Expected source EPSG:3003')
+                a = d.read(1)
+                nd = d.nodata
+                transform = d.transform.to_gdal()
+                width, height, dtype = d.width, d.height, d.dtypes[0]
             missing = ~np.isfinite(a) | (a == nd)
             if not np.isin(a[~missing], [0, 1]).all():
                 raise ValueError('Mask must contain only 0/1/nodata')
-            transform = d.GetGeoTransform()
             if (
                 transform[1] != 10
                 or transform[5] != -10
@@ -92,10 +130,10 @@ def prepare(root):
             ):
                 raise ValueError('Unexpected native grid')
             meta.update(
-                width=d.RasterXSize,
-                height=d.RasterYSize,
+                width=width,
+                height=height,
                 transform=list(transform),
-                source_dtype=gdal.GetDataTypeName(band.DataType),
+                source_dtype=GDAL_TYPE_NAMES[dtype],
                 source_nodata=nd,
                 counts={
                     '0': int((a == 0).sum()),
@@ -124,15 +162,12 @@ def prepare(root):
             ]
             values = {}
             for role, rel in checks:
-                cov = gdal.Open(str(root / rel), gdal.GA_ReadOnly)
-                if (cov.RasterXSize, cov.RasterYSize) != (
-                    d.RasterXSize,
-                    d.RasterYSize,
-                ) or not np.allclose(
-                    cov.GetGeoTransform(), transform, rtol=0, atol=1e-4
-                ):
-                    raise ValueError('Covariate grid mismatch')
-                values[role] = cov.ReadAsArray()
+                with rasterio.open(root / rel) as cov:
+                    if (cov.width, cov.height) != (width, height) or not np.allclose(
+                        cov.transform.to_gdal(), transform, rtol=0, atol=1e-4
+                    ):
+                        raise ValueError('Covariate grid mismatch')
+                    values[role] = cov.read(1)
                 verified_sources[rel] = sha(root / rel)
             expected = (
                 (values['landcover'] == 40)
@@ -145,26 +180,19 @@ def prepare(root):
                     'Original rural selection no longer matches reviewed rule'
                 )
             meta['verified_rule_sources'] = verified_sources
-            meta['gdal_version'] = gdal.VersionInfo()
+            meta['gdal_version'] = gdal_version_num(rasterio.__gdal_version__)
             encoded = (
                 a.astype('uint8', casting='unsafe', copy=True)
                 if not missing.any()
                 else np.where(missing, 255, a).astype('uint8')
             )
-            mem = gdal.GetDriverByName('MEM').Create(
-                '', d.RasterXSize, d.RasterYSize, 1, gdal.GDT_Byte
+            polygons = shapes(
+                encoded, connectivity=4, transform=rasterio.Affine.from_gdal(*transform)
             )
-            mem.SetProjection(d.GetProjection())
-            mem.SetGeoTransform(transform)
-            mem.GetRasterBand(1).WriteArray(encoded)
-            vector = ogr.GetDriverByName('MEM').CreateDataSource('')
-            layer = vector.CreateLayer('mask', srs=srs)
-            layer.CreateField(ogr.FieldDefn('value', ogr.OFTInteger))
-            gdal.Polygonize(mem.GetRasterBand(1), None, layer, 0, [])
-            for i, f in enumerate(layer):
-                v = f.GetField('value')
-                geom = f.GetGeometryRef().Clone()
-                if not geom.IsValid():
+            for i, (geojson, value) in enumerate(polygons):
+                v = int(value)
+                geom = shape(geojson)
+                if not shapely.is_valid(geom):
                     raise ValueError(
                         'Polygonization produced invalid geometry; no automatic repair permitted'
                     )
@@ -173,8 +201,8 @@ def prepare(root):
                         source_feature_id=str(i),
                         class_value=None if v == 255 else v,
                         is_nodata=v == 255,
-                        properties={'source_pixel_count': round(geom.GetArea() / 100)},
-                        wkb=bytes(ogr.ForceToMultiPolygon(geom).ExportToWkb()),
+                        properties={'source_pixel_count': round(geom.area / 100)},
+                        wkb=multipolygon_wkb(geom),
                     )
                 )
             observed = Counter()
@@ -185,19 +213,14 @@ def prepare(root):
             if dict(observed) != meta['counts']:
                 raise ValueError('Polygonization pixel-count mismatch')
         else:
-            source = ogr.Open(str(path), 0)
-            if source.GetLayerCount() != 1:
+            source_layers = pyogrio.list_layers(path)
+            if len(source_layers) != 1:
                 raise ValueError('Expected one vector layer')
-            layer = source.GetLayer()
-            srs = layer.GetSpatialRef()
-            srs.AutoIdentifyEPSG()
-            if srs.GetAuthorityCode(None) != '3003':
+            info = pyogrio.read_info(path)
+            if epsg(info['crs']) != 3003:
                 raise ValueError('Expected native vector EPSG:3003')
-            meta['source_layer'] = layer.GetName()
-            meta['fields'] = [
-                layer.GetLayerDefn().GetFieldDefn(i).GetName()
-                for i in range(layer.GetLayerDefn().GetFieldCount())
-            ]
+            meta['source_layer'] = str(source_layers[0][0])
+            meta['fields'] = [str(field) for field in info['fields']]
             if code == 'AREZZO_URBAN_ELEVATION_QGIS':
                 meta['units'] = {
                     'elev_mean': 'metres',
@@ -206,19 +229,21 @@ def prepare(root):
                     'elev_max': 'metres',
                     'elev_count': 'pixel count',
                 }
-            for f in layer:
-                g = f.GetGeometryRef().Clone()
-                if not g.IsValid():
+            _, fids, geometries, field_data = pyogrio.raw.read(path, return_fids=True)
+            for index, (fid, wkb) in enumerate(zip(fids, geometries)):
+                g = shapely.from_wkb(wkb)
+                if not shapely.is_valid(g):
                     raise ValueError('Invalid source vector; no silent geometry repair')
                 features.append(
                     dict(
-                        source_feature_id=str(f.GetFID()),
+                        source_feature_id=str(int(fid)),
                         class_value=None,
                         is_nodata=False,
                         properties={
-                            field: f.GetField(field) for field in meta['fields']
+                            field: python_value(column[index])
+                            for field, column in zip(meta['fields'], field_data)
                         },
-                        wkb=bytes(ogr.ForceToMultiPolygon(g).ExportToWkb()),
+                        wkb=multipolygon_wkb(g),
                     )
                 )
         # Detect changed inputs during processing.
@@ -238,6 +263,13 @@ def prepare(root):
             )
         )
     return layers
+
+
+def python_value(value):
+    """Plain Python value of a vector attribute, as OGR's GetField returned it."""
+    if value is None:
+        return None
+    return value.item() if hasattr(value, 'item') else value
 
 
 def load(layers, repo):
@@ -264,8 +296,14 @@ def load(layers, repo):
         )
         for layer in layers:
             existing = conn.execute(
-                'SELECT pkid,metadata=%s::jsonb,project_sha256 FROM uhai.territorial_layer WHERE code=%s AND source_sha256=%s',
-                (Jsonb(layer['metadata']), layer['code'], layer['source_sha256']),
+                'SELECT pkid,metadata - %s::text[] = %s::jsonb - %s::text[],project_sha256 FROM uhai.territorial_layer WHERE code=%s AND source_sha256=%s',
+                (
+                    list(ENVIRONMENT_KEYS),
+                    Jsonb(layer['metadata']),
+                    list(ENVIRONMENT_KEYS),
+                    layer['code'],
+                    layer['source_sha256'],
+                ),
             ).fetchone()
             if existing:
                 if not existing[1] or existing[2] != layer['project_sha256']:

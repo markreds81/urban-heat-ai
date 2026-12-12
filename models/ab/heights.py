@@ -16,6 +16,7 @@ CRS: the ASCII grids carry no .prj. The metadata of the dataset and its tile
 index declare RDN2008 / UTM zone 32N (EPSG:6707); every tile header is checked
 against its index footprint (within 1 m) before EPSG:6707 is assigned.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -35,18 +36,21 @@ def read_index(directory: Path) -> dict[str, tuple[float, float, float, float]]:
     shp = (directory / f"{INDEX_STEM}.shp").read_bytes()
     dbf = (directory / f"{INDEX_STEM}.dbf").read_bytes()
     count, header, record = struct.unpack("<IHH", dbf[4:12])
-    fields = [(dbf[i:i + 11].split(b"\0")[0].decode(), dbf[i + 16]) for i in range(32, header - 1, 32)]
+    fields = [
+        (dbf[i : i + 11].split(b"\0")[0].decode(), dbf[i + 16])
+        for i in range(32, header - 1, 32)
+    ]
     codes = []
     for k in range(count):
         offset = header + k * record + 1
         for name, length in fields:
             if name == "elemento":
-                codes.append(dbf[offset:offset + length].decode().strip())
+                codes.append(dbf[offset : offset + length].decode().strip())
             offset += length
     boxes, pos = [], 100
     while pos < len(shp):
-        _, length = struct.unpack(">II", shp[pos:pos + 8])
-        boxes.append(struct.unpack("<4d", shp[pos + 12:pos + 44]))
+        _, length = struct.unpack(">II", shp[pos : pos + 8])
+        boxes.append(struct.unpack("<4d", shp[pos + 12 : pos + 44]))
         pos += 8 + length * 2
     if len(boxes) != len(codes):
         raise ValueError("Tile index shapefile and dbf disagree")
@@ -65,7 +69,12 @@ def read_ascii_grid(text: bytes):
         raise ValueError("ASCII grid size does not match its header")
     array = values.reshape(rows, cols)
     array[array == float(header["nodata_value"])] = np.nan
-    return array, float(header["xllcorner"]), float(header["yllcorner"]), float(header["cellsize"])
+    return (
+        array,
+        float(header["xllcorner"]),
+        float(header["yllcorner"]),
+        float(header["cellsize"]),
+    )
 
 
 def read_window(path, grid, margin=200.0):
@@ -75,14 +84,26 @@ def read_window(path, grid, margin=200.0):
     from rasterio.windows import Window, from_bounds
 
     with rasterio.open(path) as ds:
-        bounds = transform_bounds("EPSG:32632", ds.crs, grid.xmin - margin, grid.ymin - margin,
-                                  grid.xmax + margin, grid.ymax + margin, densify_pts=21)
+        bounds = transform_bounds(
+            "EPSG:32632",
+            ds.crs,
+            grid.xmin - margin,
+            grid.ymin - margin,
+            grid.xmax + margin,
+            grid.ymax + margin,
+            densify_pts=21,
+        )
         window = from_bounds(*bounds, ds.transform).round_offsets().round_lengths()
         window = window.intersection(Window(0, 0, ds.width, ds.height))
         epsg = ds.crs.to_epsg()
         if epsg is None:
             raise ValueError(f"{path} has no EPSG code")
-        return ds.read(1, window=window).astype("float32"), ds.window_transform(window), epsg, ds.nodata
+        return (
+            ds.read(1, window=window).astype("float32"),
+            ds.window_transform(window),
+            epsg,
+            ds.nodata,
+        )
 
 
 def resample_to_tile(source, shape, transform, resampling, nodata):
@@ -92,13 +113,30 @@ def resample_to_tile(source, shape, transform, resampling, nodata):
 
     array, src_transform, src_epsg, _ = source
     out = np.full(shape, np.nan, dtype="float32")
-    reproject(array, out, src_transform=src_transform, src_crs=CRS.from_epsg(src_epsg), src_nodata=nodata,
-              dst_transform=transform, dst_crs=CRS.from_epsg(DSM_EPSG), dst_nodata=np.nan, resampling=resampling)
+    reproject(
+        array,
+        out,
+        src_transform=src_transform,
+        src_crs=CRS.from_epsg(src_epsg),
+        src_nodata=nodata,
+        dst_transform=transform,
+        dst_crs=CRS.from_epsg(DSM_EPSG),
+        dst_nodata=np.nan,
+        resampling=resampling,
+    )
     return out
 
 
-def height_covariates(dsm_dir: Path, tiles: list[str], grid, dtm_path: Path, worldcover_path: Path,
-                      ispra_path: Path, building_codes: list[int], log=print):
+def height_covariates(
+    dsm_dir: Path,
+    tiles: list[str],
+    grid,
+    dtm_path: Path,
+    worldcover_path: Path,
+    ispra_path: Path,
+    building_codes: list[int],
+    log=print,
+):
     from pyproj import Transformer
     from rasterio.transform import from_origin
     from rasterio.warp import Resampling
@@ -109,11 +147,11 @@ def height_covariates(dsm_dir: Path, tiles: list[str], grid, dtm_path: Path, wor
     landcover_source = read_window(worldcover_path, grid)
     ispra_source = read_window(ispra_path, grid)
     cells = grid.rows * grid.cols
-    total = np.zeros(cells)           # valid DSM pixels
-    height_sum = np.zeros(cells)      # sum of heights, all valid pixels
-    building_sum = np.zeros(cells)    # sum of positive heights on building pixels
-    tree_sum = np.zeros(cells)        # sum of positive heights on tree pixels
-    pixels = np.zeros(cells)          # all pixels falling in the cell (valid or not)
+    total = np.zeros(cells)  # valid DSM pixels
+    height_sum = np.zeros(cells)  # sum of heights, all valid pixels
+    building_sum = np.zeros(cells)  # sum of positive heights on building pixels
+    tree_sum = np.zeros(cells)  # sum of positive heights on tree pixels
+    pixels = np.zeros(cells)  # all pixels falling in the cell (valid or not)
     files = {}
     for n, code in enumerate(tiles):
         path = dsm_dir / f"DSM_{code}.zip"
@@ -131,9 +169,18 @@ def height_covariates(dsm_dir: Path, tiles: list[str], grid, dtm_path: Path, wor
         if not (origin_ok and inside_ok):
             raise ValueError(f"Tile {code} header disagrees with its index footprint")
         transform = from_origin(xll, yll + rows * size, size, size)
-        dtm = resample_to_tile(dtm_source, dsm.shape, transform, Resampling.bilinear, nodata=-9999)
-        trees = resample_to_tile(landcover_source, dsm.shape, transform, Resampling.nearest, nodata=0) == 10
-        codes = resample_to_tile(ispra_source, dsm.shape, transform, Resampling.nearest, nodata=255)
+        dtm = resample_to_tile(
+            dtm_source, dsm.shape, transform, Resampling.bilinear, nodata=-9999
+        )
+        trees = (
+            resample_to_tile(
+                landcover_source, dsm.shape, transform, Resampling.nearest, nodata=0
+            )
+            == 10
+        )
+        codes = resample_to_tile(
+            ispra_source, dsm.shape, transform, Resampling.nearest, nodata=255
+        )
         buildings = np.isin(codes, building_codes)
         height = dsm - dtm
         valid = np.isfinite(height)
@@ -148,16 +195,26 @@ def height_covariates(dsm_dir: Path, tiles: list[str], grid, dtm_path: Path, wor
         cell = (iy * grid.cols + ix)[inside]
         pixels += np.bincount(cell, minlength=cells)
         total += np.bincount(cell, weights=valid[inside].astype(float), minlength=cells)
-        height_sum += np.bincount(cell, weights=np.where(valid, height, 0)[inside], minlength=cells)
-        building_sum += np.bincount(cell, weights=(positive * buildings)[inside], minlength=cells)
-        tree_sum += np.bincount(cell, weights=(positive * trees)[inside], minlength=cells)
+        height_sum += np.bincount(
+            cell, weights=np.where(valid, height, 0)[inside], minlength=cells
+        )
+        building_sum += np.bincount(
+            cell, weights=(positive * buildings)[inside], minlength=cells
+        )
+        tree_sum += np.bincount(
+            cell, weights=(positive * trees)[inside], minlength=cells
+        )
         if n % 10 == 0:
             log(f"DSM tile {n + 1}/{len(tiles)} ({code})")
     support = np.divide(total, pixels, out=np.zeros(cells), where=pixels > 0)
     ok = (support >= 0.8) & (pixels >= 0.8 * 100 * 100)
     shape = (grid.rows, grid.cols)
     fields = {
-        "surface_height": np.where(ok, np.divide(height_sum, total, out=np.zeros(cells), where=total > 0), np.nan),
+        "surface_height": np.where(
+            ok,
+            np.divide(height_sum, total, out=np.zeros(cells), where=total > 0),
+            np.nan,
+        ),
         # Volumes per unit area: sum of 1 m2 pixel heights / 10,000 m2 cell.
         "building_volume": np.where(ok, building_sum / 1e4, np.nan),
         "tree_volume": np.where(ok, tree_sum / 1e4, np.nan),

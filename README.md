@@ -66,13 +66,14 @@ organizzata nelle due schede **Explore** (gestione dei layer) e **Details**
 (elemento attualmente selezionato sulla mappa), predisposte per evolvere in
 un’interfaccia Web GIS generale con nuovi tipi di layer e dettagli.
 L’ingestione satellitare e la normalizzazione in PostgreSQL/PostGIS sono
-implementate. Un modello diretto della SUHI è stato addestrato usando il
-riferimento rurale comunale QGIS e ingressi completi satellitari, meteorologici
-urbani e statici. Consultare [metodo e riproduzione](suhi/README.md) e
-[valutazione e limiti](suhi/RESULTS.md). In assenza di ingressi obbligatori non
-viene prodotta alcuna previsione. Il modello corrente in due componenti (A + B) è
-descritto in [suhi/MODELLO_SPAZIALE.md](suhi/MODELLO_SPAZIALE.md); le sue mappe
-già calcolate sono consultabili nel Web GIS come raccolta esplorativa, accanto alle mappe del modello M1 dell'ipotesi 2 (vedere «Mappe della temperatura superficiale e della SUHI nel Web GIS»).
+implementate. I modelli della tesi sono in [models/](models/README.md): il
+modello principale stima la LST a 100 m da Sentinel-3 e covariate fini
+(ipotesi 2, modello operativo M1, con la calibrazione intersensore M0 come
+baseline dell'ipotesi 1); la SUHI ne è un prodotto derivato con il riferimento
+rurale comunale adottato. Il modello diretto della SUHI e la scomposizione
+A + B sono analisi esplorative. In assenza di ingressi obbligatori non viene
+prodotta alcuna stima. Le mappe di M1 e quelle esplorative A + B sono
+consultabili nel Web GIS (vedere «Mappe della temperatura superficiale e della SUHI nel Web GIS»).
 Il Web GIS non esegue inferenza: mostra file esportati in precedenza.
 
 <a id="sidebar-organization-explore-and-details-tabs"></a>
@@ -248,14 +249,14 @@ Nella scheda **Explore** la sezione «Surface temperature and SUHI» mostra
 mappe a 100 m organizzate in due **raccolte**, scelte da un selettore:
 
 - **Estimated from Sentinel-3 (main model M1)** — la raccolta principale,
-  prodotta da `suhi/export_lst_maps.py` con il modello M1 dell'ipotesi 2
-  (`suhi/PROTOCOLLO_IPOTESI_2.md`). Contiene 205 giorni: le 33 date Landsat
+  prodotta da `models/lst_fusion/export_lst_maps.py` con il modello M1
+  dell'ipotesi 2 (`models/lst_fusion/PROTOCOLLO_IPOTESI_2.md`). Contiene 205 giorni: le 33 date Landsat
   della coorte e 172 giorni senza una scena Landsat utilizzabile, in cui
   Sentinel-3 copre almeno l'80% delle celle comunali entro ±60 minuti
   dall'ora nominale del passaggio Landsat (09:53 UTC).
 - **Landsat dates: A + B analysis (exploratory)** — le mappe esplorative
-  della scomposizione A + B sulle 33 date Landsat (`suhi/export_maps.py`,
-  `suhi/MODELLO_SPAZIALE.md`).
+  della scomposizione A + B sulle 33 date Landsat (`models/ab/export_maps.py`,
+  `models/ab/README.md`).
 
 | Mappa (raccolta principale) | Tipo | Contenuto |
 |---|---|---|
@@ -367,7 +368,7 @@ urban-heat-ai/
 ├── database/            # initialization SQL and database documentation
 ├── importers/           # data importers (MeteoHub, satellites, QGIS) and tests
 ├── audits/              # read-only, reproducible database audits
-├── suhi/                # SUHI pipelines: direct baseline, A + B model, map export (see suhi/MODELLO_SPAZIALE.md)
+├── models/              # thesis models: LST fusion (main), A + B and direct SUHI (exploratory), thesis packs
 ├── docker-compose.yaml  # persistent development PostGIS service (+ optional backend profile)
 ├── AGENTS.md            # guidelines for AI agents working on this repository
 ├── README.md
@@ -702,7 +703,7 @@ e le viste filtrate per qualità sono documentati in
 Viene prepopolato soltanto il catalogo delle piattaforme (Sentinel-2,
 Landsat 8/9, Sentinel-3); l’ingestione satellitare diretta CSV/gzip è implementata
 in `importers/import_sentinel2.py`. Le osservazioni satellitari sono importate;
-la copertura attuale del modello è documentata nei [risultati SUHI](suhi/RESULTS.md).
+il loro uso nei modelli è documentato in [models/](models/README.md).
 
 <a id="thermal-satellite-deliveries"></a>
 

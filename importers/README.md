@@ -20,16 +20,18 @@ database non carica dati.
 ## Dipendenze
 
 Python 3.11 o successivo. Tutti gli importer, tranne quelli QGIS, richiedono
-solo psycopg 3 (`requirements.txt`); i controlli offline (`--check-only`,
-`--validate-only`) usano la sola libreria standard. Dalla radice del repository:
+solo psycopg 3; i controlli offline (`--check-only`, `--validate-only`) usano
+la sola libreria standard. Gli importer QGIS usano anche NumPy, rasterio,
+pyogrio, shapely e pyproj, con le stesse versioni di `models/requirements.txt`.
+Tutto è in `requirements.txt`. Dalla radice del repository:
 
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -r importers/requirements.txt
 ```
 
-Gli script QGIS richiedono anche i binding GDAL/OGR e NumPy: vedere «Import
-dei riferimenti territoriali QGIS».
+rasterio e pyogrio includono la propria libreria GDAL: non servono un GDAL di
+sistema né il Python di un'applicazione GIS.
 
 ## Importer MeteoHub JSON Lines
 
@@ -437,8 +439,7 @@ sorgenti e gli stati 0/1/NoData separati. `verify_qgis_reference.py`
 ricostruisce la maschera sorgente e controlla ogni pixel. Questi comandi non
 generano alcun target o modello SUHI.
 
-Oltre a psycopg richiedono i binding GDAL/OGR (`osgeo`) e NumPy, che **non**
-sono in `requirements.txt`: l'installazione dei binding dipende dalla libreria
-GDAL del sistema, quindi vanno eseguiti in un ambiente Python che li fornisce.
-Comandi e controlli sono in
+Si eseguono nell'ambiente `.venv` degli importer. Comandi, controlli e storia
+dell'importazione (eseguita in origine con i binding `osgeo` e verificata
+identica dopo il passaggio a rasterio/pyogrio) sono in
 [database/QGIS_REFERENCE.md](../database/QGIS_REFERENCE.md#importazione-e-controlli).

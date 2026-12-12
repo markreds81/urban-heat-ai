@@ -517,7 +517,7 @@ loads this small regional catalog once, then searches and filters locally.
 
 ## API delle mappe SUHI (sola lettura, basata su file)
 
-Endpoint che servono le mappe esportate da `suhi/export_maps.py`. Non leggono
+Endpoint che servono le mappe esportate da `models/ab/export_maps.py`. Non leggono
 né scrivono il database: i risultati del modello restano fuori dalle tabelle
 operative.
 
@@ -546,8 +546,8 @@ legge o scrive il database.
 
 | Raccolta | Ruolo | Export | Variabile |
 |---|---|---|---|
-| `lst-sentinel3` | principale | `suhi/export_lst_maps.py`: LST e SUHI stimate dal modello M1 dell'ipotesi 2 | `UHAI_LST_MAPS_DIR` |
-| `suhi-ab` | esplorativa | `suhi/export_maps.py`: mappe A + B delle 33 date Landsat, adattate al contratto comune | `UHAI_SUHI_MAPS_DIR` |
+| `lst-sentinel3` | principale | `models/lst_fusion/export_lst_maps.py`: LST e SUHI stimate dal modello M1 dell'ipotesi 2 | `UHAI_LST_MAPS_DIR` |
+| `suhi-ab` | esplorativa | `models/ab/export_maps.py`: mappe A + B delle 33 date Landsat, adattate al contratto comune | `UHAI_SUHI_MAPS_DIR` |
 
 | Endpoint | Contenuto |
 |---|---|

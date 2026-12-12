@@ -1,5 +1,10 @@
-# Every importer except the QGIS reference ones (import_qgis_reference.py,
-# verify_qgis_reference.py), which also need the GDAL/OGR Python bindings
-# (osgeo) and NumPy from an environment that provides them; the bindings
-# depend on the system GDAL library. See database/QGIS_REFERENCE.md.
+# Every importer except the QGIS reference ones needs only psycopg.
 psycopg[binary]>=3.2,<4
+# QGIS reference importer and verifier (import_qgis_reference.py,
+# verify_qgis_reference.py): pinned like models/requirements.txt. Their wheels
+# ship their own GDAL/GEOS/PROJ.
+numpy==2.4.6
+pyogrio==0.13.0
+pyproj==3.7.2
+rasterio==1.4.4
+shapely==2.2.0

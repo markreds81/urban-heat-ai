@@ -1,4 +1,4 @@
-"""Read-only SUHI map API over the files exported by suhi/export_maps.py."""
+"""Read-only SUHI map API over the files exported by models/ab/export_maps.py."""
 from fastapi import APIRouter, Depends, HTTPException
 
 from ..config import Settings

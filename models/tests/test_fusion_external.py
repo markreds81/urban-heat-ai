@@ -1,20 +1,27 @@
-"""Unit tests for the Hypothesis 1 external test (run with suhi/.venv/bin/python)."""
+"""Unit tests for the Hypothesis 2 external test (run with models/.venv/bin/python)."""
+
 import sys
 import unittest
 from pathlib import Path
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from fusion_external_dataset import EMBARGO, MIN_ROWS, distance_to_invalid
-import fusion_external_test as fet
+from models.lst_fusion.fusion_external_dataset import (
+    EMBARGO,
+    MIN_ROWS,
+    distance_to_invalid,
+)
+from models.lst_fusion import fusion_external_test as fet
 
 
 class DistanceToInvalid(unittest.TestCase):
     def test_metres_to_nearest_invalid_municipal_cell(self):
         municipal = np.ones((1, 5), bool)
         valid = np.array([[False, True, True, True, True]])
-        self.assertEqual(distance_to_invalid(municipal, valid)[0].tolist(), [0.0, 100.0, 200.0, 300.0, 400.0])
+        self.assertEqual(
+            distance_to_invalid(municipal, valid)[0].tolist(),
+            [0.0, 100.0, 200.0, 300.0, 400.0],
+        )
 
     def test_cells_outside_municipality_are_not_invalid(self):
         municipal = np.array([[False, True, True]])

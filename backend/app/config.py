@@ -37,10 +37,10 @@ class Settings:
     max_availability_buckets: int = field(
         default_factory=lambda: _int_env('UHAI_API_MAX_AVAILABILITY_BUCKETS', 400))
 
-    # Directory written by suhi/export_maps.py (absolute, or relative to the
+    # Directory written by models/ab/export_maps.py (absolute, or relative to the
     # repository root). Unset means the SUHI map endpoints answer 503.
     suhi_maps_dir: str | None = field(default_factory=lambda: os.getenv('UHAI_SUHI_MAPS_DIR') or None)
-    # Directory written by suhi/export_lst_maps.py (Hypothesis 1: LST and SUHI
+    # Directory written by models/lst_fusion/export_lst_maps.py (Hypothesis 2: LST and SUHI
     # estimated by M1). Unset means that collection is reported as unavailable.
     lst_maps_dir: str | None = field(default_factory=lambda: os.getenv('UHAI_LST_MAPS_DIR') or None)
 

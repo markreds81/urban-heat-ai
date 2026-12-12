@@ -22,9 +22,10 @@ Scene predictors use no Landsat temperature:
 
 Read-only on the database; outputs go to a new directory with hashes.
 
-    suhi/.venv/bin/python suhi/intensity_dataset.py \
+    models/.venv/bin/python -m models.ab.intensity_dataset \
         --a-dataset data/reports/suhi-a-dataset-20261110 --output data/reports/suhi-b-dataset-NEW
 """
+
 from __future__ import annotations
 
 import argparse
@@ -38,10 +39,21 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from common import connection, log, readonly, save_json, sha  # also puts importers/ and audits/ on sys.path
+from models.shared.common import (
+    connection,
+    log,
+    readonly,
+    save_json,
+    sha,
+)  # also puts importers/ and audits/ on sys.path
 from audit_suhi_thermal_coverage import WEIGHTS_SQL
-from spatial_common import POLICY, Grid, normalized_difference, solar_position
-from spatial_dataset import INVENTORY_SQL, composite, s2_cells, s2_footprint_check
+from models.ab.spatial_common import POLICY, Grid, normalized_difference, solar_position
+from models.ab.spatial_dataset import (
+    INVENTORY_SQL,
+    composite,
+    s2_cells,
+    s2_footprint_check,
+)
 
 RURAL_PIXEL_SUPPORT = 0.8
 RURAL_COVERAGE = 0.8
@@ -90,7 +102,17 @@ def rural_reference(conn, extraction, regions, rural_area, weights_cache):
     srid, ox, oy = extraction[6], extraction[7], extraction[8]
     if grid_id not in weights_cache:
         weights_cache[grid_id] = conn.execute(
-            WEIGHTS_SQL, (["rural"] * len(regions), [bytes(r[0]) for r in regions], grid_id, ox, oy, ox, oy, srid)
+            WEIGHTS_SQL,
+            (
+                ["rural"] * len(regions),
+                [bytes(r[0]) for r in regions],
+                grid_id,
+                ox,
+                oy,
+                ox,
+                oy,
+                srid,
+            ),
         ).fetchall()
     weights = weights_cache[grid_id]
     rows = conn.execute(LANDSAT_PIXELS_SQL, (ex, [w[0] for w in weights])).fetchall()
@@ -101,7 +123,12 @@ def rural_reference(conn, extraction, regions, rural_area, weights_cache):
         if r is None or area / cell < RURAL_PIXEL_SUPPORT:
             continue
         _, temperature, uncertainty, good = r
-        if good and temperature is not None and uncertainty is not None and uncertainty <= 3.0:
+        if (
+            good
+            and temperature is not None
+            and uncertainty is not None
+            and uncertainty <= 3.0
+        ):
             covered += area
             weighted += area * temperature
     coverage = covered / rural_area
@@ -117,22 +144,36 @@ def main(args) -> None:
         raise ValueError("Component A dataset incomplete")
     static_dir = Path(a_report["static_dir"])
     static_info = json.loads((static_dir / "static_sources.json").read_text())
-    grid = Grid.from_layer_metadata(static_info["grid"]["bounds"], static_info["grid"]["shape"])
+    grid = Grid.from_layer_metadata(
+        static_info["grid"]["bounds"], static_info["grid"]["shape"]
+    )
     lon, lat = static_info["grid_centre_lonlat"]
     cells = pd.read_parquet(static_dir / "cells.parquet")
     iy, ix = cells.iy.to_numpy(), cells.ix.to_numpy()
-    medians = {s["extraction_id"]: s["municipal_median"] for s in a_report["scenes"] if s["status"] == "complete"}
+    medians = {
+        s["extraction_id"]: s["municipal_median"]
+        for s in a_report["scenes"]
+        if s["status"] == "complete"
+    }
 
     out.mkdir(parents=True)
     rows, notes = [], {}
     with connection() as conn:
         readonly(conn)
-        snapshot = conn.execute("SELECT transaction_timestamp(), pg_current_snapshot()::text").fetchone()
-        regions = conn.execute("SELECT ST_AsEWKB(geom), ST_Area(geom) FROM uhai.suhi_rural_reference").fetchall()
+        snapshot = conn.execute(
+            "SELECT transaction_timestamp(), pg_current_snapshot()::text"
+        ).fetchone()
+        regions = conn.execute(
+            "SELECT ST_AsEWKB(geom), ST_Area(geom) FROM uhai.suhi_rural_reference"
+        ).fetchall()
         rural_area = sum(r[1] for r in regions)
-        fractions = conn.execute(RURAL_FRACTION_SQL, (static_info["static_layer_id"],)).fetchall()
+        fractions = conn.execute(
+            RURAL_FRACTION_SQL, (static_info["static_layer_id"],)
+        ).fetchall()
         rural_fraction = np.zeros(len(cells))
-        position = {(r, c): i for i, (r, c) in enumerate(zip(cells.cell_row, cells.cell_col))}
+        position = {
+            (r, c): i for i, (r, c) in enumerate(zip(cells.cell_row, cells.cell_col))
+        }
         captured = 0.0
         for r, c, f in fractions:
             if (r, c) in position:
@@ -141,15 +182,21 @@ def main(args) -> None:
         notes["rural_area_m2"] = rural_area
         notes["rural_area_captured_by_static_cells"] = captured / rural_area
 
-        inventory = conn.execute(INVENTORY_SQL.replace("g.resolution_x, e.validation_status",
-                                                       "g.resolution_x, e.validation_status, g.pkid")).fetchall()
+        inventory = conn.execute(
+            INVENTORY_SQL.replace(
+                "g.resolution_x, e.validation_status",
+                "g.resolution_x, e.validation_status, g.pkid",
+            )
+        ).fetchall()
         landsat = [e for e in inventory if e[4] == "LANDSAT"]
         s2_by_acq = defaultdict(dict)
         for e in inventory:
             if e[4] == "SENTINEL_2":
                 s2_by_acq[e[1]][int(e[9])] = e
-        s2_acqs = sorted(((acq, d[10][3]) for acq, d in s2_by_acq.items() if set(d) == {10, 20}),
-                         key=lambda a: (a[1], a[0]))
+        s2_acqs = sorted(
+            ((acq, d[10][3]) for acq, d in s2_by_acq.items() if set(d) == {10, 20}),
+            key=lambda a: (a[1], a[0]),
+        )
         window = timedelta(days=POLICY["s2_window_days"])
         cache = {}
         for n, (acq, t) in enumerate(s2_acqs):
@@ -164,35 +211,72 @@ def main(args) -> None:
         weights_cache = {}
         for number, e in enumerate(landsat):
             ex, when = e[0], e[3]
-            rural, rural_coverage = rural_reference(conn, e, regions, rural_area, weights_cache)
+            rural, rural_coverage = rural_reference(
+                conn, e, regions, rural_area, weights_cache
+            )
             median = medians.get(ex)
-            row = dict(landsat_extraction_id=ex, product_id=e[2], observed_at=when, date=when.date().isoformat(),
-                       platform=e[5], rural_temperature=rural, rural_coverage=rural_coverage,
-                       municipal_median=median,
-                       target_b=(median - rural) if (median is not None and rural is not None) else None)
+            row = dict(
+                landsat_extraction_id=ex,
+                product_id=e[2],
+                observed_at=when,
+                date=when.date().isoformat(),
+                platform=e[5],
+                rural_temperature=rural,
+                rural_coverage=rural_coverage,
+                municipal_median=median,
+                target_b=(
+                    (median - rural)
+                    if (median is not None and rural is not None)
+                    else None
+                ),
+            )
             elevation, _ = solar_position(when, lon, lat)
             day = when.timetuple().tm_yday
-            row.update(solar_elevation=elevation, doy_sin=math.sin(2 * math.pi * (day - 1) / 365.2425),
-                       doy_cos=math.cos(2 * math.pi * (day - 1) / 365.2425))
+            row.update(
+                solar_elevation=elevation,
+                doy_sin=math.sin(2 * math.pi * (day - 1) / 365.2425),
+                doy_cos=math.cos(2 * math.pi * (day - 1) / 365.2425),
+            )
 
-            bands, dates, _ = composite(s2_acqs, cache, when, POLICY["s2_window_days"], POLICY["s2_cell_support"])
+            bands, dates, _ = composite(
+                s2_acqs,
+                cache,
+                when,
+                POLICY["s2_window_days"],
+                POLICY["s2_cell_support"],
+            )
             row["s2_dates"] = len(dates)
             if bands is not None:
                 b03, b04, b08, b11, b12 = (b[iy, ix] for b in bands)
-                ndvi, ndbi = normalized_difference(b08, b04), normalized_difference(b11, b08)
+                ndvi, ndbi = normalized_difference(b08, b04), normalized_difference(
+                    b11, b08
+                )
                 valid = np.isfinite(ndvi) & np.isfinite(ndbi)
                 rural_weight = rural_fraction * valid
-                row["s2_rural_support"] = float(rural_weight.sum() / rural_fraction.sum())
+                row["s2_rural_support"] = float(
+                    rural_weight.sum() / rural_fraction.sum()
+                )
                 row["s2_municipal_support"] = float(valid.mean())
-                if row["s2_rural_support"] >= RURAL_S2_SUPPORT and row["s2_municipal_support"] >= RURAL_S2_SUPPORT:
-                    row["ndvi_rural"] = float(np.sum(rural_weight * np.where(valid, ndvi, 0)) / rural_weight.sum())
-                    row["ndbi_rural"] = float(np.sum(rural_weight * np.where(valid, ndbi, 0)) / rural_weight.sum())
+                if (
+                    row["s2_rural_support"] >= RURAL_S2_SUPPORT
+                    and row["s2_municipal_support"] >= RURAL_S2_SUPPORT
+                ):
+                    row["ndvi_rural"] = float(
+                        np.sum(rural_weight * np.where(valid, ndvi, 0))
+                        / rural_weight.sum()
+                    )
+                    row["ndbi_rural"] = float(
+                        np.sum(rural_weight * np.where(valid, ndbi, 0))
+                        / rural_weight.sum()
+                    )
                     row["ndvi_municipal"] = float(np.median(ndvi[valid]))
                     row["ndbi_municipal"] = float(np.median(ndbi[valid]))
                     row["ndvi_contrast"] = row["ndvi_municipal"] - row["ndvi_rural"]
                     row["ndbi_contrast"] = row["ndbi_municipal"] - row["ndbi_rural"]
 
-            weather = conn.execute(WEATHER_SQL, (when - WEATHER_MAX_AGE, when)).fetchall()
+            weather = conn.execute(
+                WEATHER_SQL, (when - WEATHER_MAX_AGE, when)
+            ).fetchall()
             row["weather_stations"] = len(weather)
             if weather:
                 row["air_temperature"] = float(np.median([w[2] for w in weather]))
@@ -201,25 +285,54 @@ def main(args) -> None:
             rows.append(row)
             rural_text = "none" if rural is None else f"{rural:.2f}"
             b_text = "none" if row["target_b"] is None else f"{row['target_b']:.2f}"
-            log(f"Landsat {number + 1}/{len(landsat)} {e[2]}: rural {rural_text} ({rural_coverage:.0%}), B {b_text}")
+            log(
+                f"Landsat {number + 1}/{len(landsat)} {e[2]}: rural {rural_text} ({rural_coverage:.0%}), B {b_text}"
+            )
 
     frame = pd.DataFrame(rows)
     frame.to_parquet(out / "scenes.parquet", index=False, compression="zstd")
-    report = dict(status="complete", version=POLICY["version"], a_dataset=str(args.a_dataset.resolve()),
-                  a_manifest_sha256=sha(args.a_dataset / "extraction.json"), snapshot=snapshot,
-                  rules=dict(rural_pixel_support=RURAL_PIXEL_SUPPORT, rural_coverage=RURAL_COVERAGE,
-                             s2_support=RURAL_S2_SUPPORT, weather_max_age_seconds=WEATHER_MAX_AGE.total_seconds(),
-                             weather_networks=["ITIS/ITIS", "SKYTEL/STA"], s2_window_days=POLICY["s2_window_days"]),
-                  scenes=len(frame), with_target=int(frame.target_b.notna().sum()), notes=notes,
-                  environment={p: importlib.metadata.version(p) for p in ["numpy", "pandas", "psycopg"]})
+    report = dict(
+        status="complete",
+        version=POLICY["version"],
+        a_dataset=str(args.a_dataset.resolve()),
+        a_manifest_sha256=sha(args.a_dataset / "extraction.json"),
+        snapshot=snapshot,
+        rules=dict(
+            rural_pixel_support=RURAL_PIXEL_SUPPORT,
+            rural_coverage=RURAL_COVERAGE,
+            s2_support=RURAL_S2_SUPPORT,
+            weather_max_age_seconds=WEATHER_MAX_AGE.total_seconds(),
+            weather_networks=["ITIS/ITIS", "SKYTEL/STA"],
+            s2_window_days=POLICY["s2_window_days"],
+        ),
+        scenes=len(frame),
+        with_target=int(frame.target_b.notna().sum()),
+        notes=notes,
+        environment={
+            p: importlib.metadata.version(p) for p in ["numpy", "pandas", "psycopg"]
+        },
+    )
     save_json(out / "report.json", report)
-    save_json(out / "manifest.json", dict(status="complete", artifacts={f.name: sha(f) for f in sorted(out.iterdir())
-                                                                          if f.name != "manifest.json"}))
-    log(f"Component B dataset: {len(frame)} scenes, {report['with_target']} with target B")
+    save_json(
+        out / "manifest.json",
+        dict(
+            status="complete",
+            artifacts={
+                f.name: sha(f)
+                for f in sorted(out.iterdir())
+                if f.name != "manifest.json"
+            },
+        ),
+    )
+    log(
+        f"Component B dataset: {len(frame)} scenes, {report['with_target']} with target B"
+    )
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     parser.add_argument("--a-dataset", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     main(parser.parse_args())

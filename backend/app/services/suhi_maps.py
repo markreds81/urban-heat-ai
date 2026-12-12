@@ -1,4 +1,4 @@
-"""Read-only access to the SUHI maps exported by suhi/export_maps.py.
+"""Read-only access to the SUHI maps exported by models/ab/export_maps.py.
 
 Maps are files, not database tables: the export keeps model outputs outside
 the operational database (see AGENTS.md). Every file is checked against the

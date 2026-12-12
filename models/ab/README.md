@@ -1,7 +1,11 @@
-# Modello SUHI in due componenti (A + B)
+# Scomposizione della SUHI in due componenti (A + B) — analisi esplorativa
 
-Modello concordato il 10 novembre 2026. La pipeline diretta descritta in
-[README.md](README.md) resta invariata e serve da baseline documentata.
+Analisi esplorativa della tesi (paragrafi 7.2–7.4), sviluppata il 10–11
+novembre 2026 dopo il [modello diretto](../direct/README.md) e prima del
+modello principale ([lst_fusion/](../lst_fusion/README.md)), che riusa le celle,
+le covariate e la validazione della componente A. Questa cartella contiene
+anche l'analisi di sensibilità al riferimento rurale, le ablazioni con i dati
+ISPRA e DSM e le mappe esplorative del Web GIS.
 
 > **Correzione del 10 novembre 2026.** La prima esecuzione della componente A
 > conteneva un errore di indicizzazione: righe e colonne delle celle
@@ -62,7 +66,7 @@ dell'errore quadratico sul test era uno scarto costante per data.
 
 ## Componente A
 
-### Predittori (33, solo superficie e terreno)
+### Predittori (28, solo superficie e terreno)
 
 | Gruppo | Feature |
 |---|---|
@@ -104,7 +108,7 @@ Gli iperparametri sono fissati a priori, senza tuning:
 
 Ogni data ha lo stesso peso totale nel training.
 
-### Risultati (`data/reports/suhi-a-model-20261110-run02`)
+### Risultati (`data/reports/suhi-a-model-20261212`)
 
 Dataset: 1.187.114 celle-data, 33 date; valutate fuori fold 239.490.
 
@@ -249,8 +253,8 @@ Cautele, da riportare insieme ai numeri:
 
 ## Sensibilità del riferimento rurale
 
-Run `data/reports/suhi-reference-sensitivity-20261110-run02`, script
-`suhi/reference_sensitivity.py`. Tutte le varianti sono **interne al comune**
+Run `data/reports/suhi-reference-sensitivity-20261212`, script
+`reference_sensitivity.py`. Tutte le varianti sono **interne al comune**
 e derivano dai raster QGIS originali con hash verificati:
 
 | Variante | Definizione | Area (km²) |
@@ -369,34 +373,35 @@ di sensibilità da riportare nella tesi.
 
 ## Riproduzione
 
-Ambiente dedicato con Python 3.11, senza il Python di QGIS:
+Ambiente unico dei modelli (vedere [models/README.md](../README.md)):
 
 ```bash
-/opt/homebrew/bin/python3.11 -m venv suhi/.venv
-suhi/.venv/bin/pip install -r suhi/requirements.txt
-brew install libomp   # runtime OpenMP richiesto da XGBoost su macOS
+python3.11 -m venv models/.venv
+models/.venv/bin/python -m pip install -r models/requirements.txt
 ```
 
 Pipeline, sempre su directory di output nuove:
 
 ```bash
-suhi/.venv/bin/python suhi/spatial_static.py --project-dir "<Vault>/UHAI/Arezzo" --output data/reports/suhi-a-static-NEW
-suhi/.venv/bin/python suhi/spatial_dataset.py --static data/reports/suhi-a-static-NEW --output data/reports/suhi-a-dataset-NEW
-suhi/.venv/bin/python suhi/spatial_train.py --dataset data/reports/suhi-a-dataset-NEW --output data/reports/suhi-a-model-NEW
-suhi/.venv/bin/python suhi/intensity_dataset.py --a-dataset data/reports/suhi-a-dataset-NEW --output data/reports/suhi-b-dataset-NEW
-suhi/.venv/bin/python suhi/intensity_train.py --b-dataset data/reports/suhi-b-dataset-NEW --a-model data/reports/suhi-a-model-NEW --direct-model data/reports/suhi-model-20261108 --output data/reports/suhi-ab-model-NEW
-suhi/.venv/bin/python suhi/reference_sensitivity.py --project-dir "<Vault>/UHAI/Arezzo" --a-dataset data/reports/suhi-a-dataset-NEW --a-model data/reports/suhi-a-model-NEW --b-dataset data/reports/suhi-b-dataset-NEW --output data/reports/suhi-reference-sensitivity-NEW
-suhi/.venv/bin/python -m unittest suhi/tests/test_spatial.py suhi/tests/test_intensity.py
+models/.venv/bin/python -m models.ab.spatial_static --project-dir "<Vault>/UHAI/Arezzo" --output data/reports/suhi-a-static-NEW
+models/.venv/bin/python -m models.ab.spatial_dataset --static data/reports/suhi-a-static-NEW --output data/reports/suhi-a-dataset-NEW
+models/.venv/bin/python -m models.ab.spatial_train --dataset data/reports/suhi-a-dataset-NEW --output data/reports/suhi-a-model-NEW
+models/.venv/bin/python -m models.ab.intensity_dataset --a-dataset data/reports/suhi-a-dataset-NEW --output data/reports/suhi-b-dataset-NEW
+models/.venv/bin/python -m models.ab.intensity_train --b-dataset data/reports/suhi-b-dataset-NEW --a-model data/reports/suhi-a-model-NEW --direct-model data/reports/suhi-model-NEW --output data/reports/suhi-ab-model-NEW
+models/.venv/bin/python -m models.ab.reference_sensitivity --project-dir "<Vault>/UHAI/Arezzo" --a-dataset data/reports/suhi-a-dataset-NEW --a-model data/reports/suhi-a-model-NEW --b-dataset data/reports/suhi-b-dataset-NEW --output data/reports/suhi-reference-sensitivity-NEW
+models/.venv/bin/python -m unittest models.tests.test_spatial models.tests.test_intensity
 ```
 
-Run correnti:
+Run correnti (tag `20261212`, ambiente unico `models/.venv`; riproducono
+fino a 10⁻¹⁵ i run del 10–11 novembre 2026 con suffisso `-run02`, vedere
+[RICALCOLO_20261212.md](../RICALCOLO_20261212.md)):
 
-- `suhi-a-static-20261110`;
-- `suhi-a-dataset-20261110-run02`;
-- `suhi-a-model-20261110-run02`;
-- `suhi-b-dataset-20261110-run02`;
-- `suhi-ab-model-20261110-run02`;
-- `suhi-reference-sensitivity-20261110-run02` (circa 10 minuti; il run senza suffisso contiene le prime quattro varianti con valori identici).
+- `suhi-a-static-20261212`;
+- `suhi-a-dataset-20261212`;
+- `suhi-a-model-20261212`;
+- `suhi-b-dataset-20261212`;
+- `suhi-ab-model-20261212`;
+- `suhi-reference-sensitivity-20261212` (circa 7 minuti).
 
 La catena completa richiede circa 25 minuti, quasi tutti per aggregare
 Sentinel-2. Ogni run salva policy, codice, hash, versioni, predizioni fuori
@@ -432,12 +437,12 @@ modificata.
 - Il codice 1 (consumo non sottoclassificato) conta come consumato ma non
   come pavimentato.
 - I codici 2 e 201–206 contano come non consumati.
-- Le covariate di base restano identiche (`suhi-a-static-20261110-run02`).
+- Le covariate di base restano identiche (`suhi-a-static-ispra-20261212`).
 - Valori ottenuti: suolo consumato 8,6% nel comune e 56% nel poligono
   urbano; edifici 21% nel poligono urbano.
 
-**Ablazione** (`suhi/spatial_ablation.py`, run
-`suhi-a-ablation-ispra-20261110`). Confronta `base` e `ispra` sulle stesse
+**Ablazione** (`spatial_ablation.py`, run
+`suhi-a-ablation-ispra-20261212`). Confronta `base` e `ispra` sulle stesse
 1.187.114 righe, con la stessa CV diagonale, lo stesso sottocampione di
 training per fold e gli stessi iperparametri:
 
@@ -487,7 +492,7 @@ dichiarano RDN2008 / UTM 32N (EPSG:6707): ogni foglio viene controllato
 contro il quadro di unione (angolo di origine entro 1 m, griglia contenuta
 nel riquadro; 3 fogli di confine con l'Umbria sono più piccoli del riquadro).
 
-**Calcolo (`suhi/heights.py`).**
+**Calcolo (`heights.py`).**
 - Altezza sopra il terreno = DSM − DTM a 10 m, interpolato bilinearmente
   sul foglio.
 - Edifici dalla classe ISPRA 111, alberi dalla classe WorldCover 10, con
@@ -501,7 +506,7 @@ nel riquadro; 3 fogli di confine con l'Umbria sono più piccoli del riquadro).
   oggi tutte le 38.479 celle ne hanno uno.
 - Le trasformazioni EPSG:7794/3003 → 6707 → 32632 sono esplicite.
 
-**Plausibilità** (run `suhi-a-static-20261111`; le covariate precedenti
+**Plausibilità** (run `suhi-a-static-heights-20261212`; le covariate precedenti
 restano identiche):
 - altezza implicita degli edifici, nelle celle con più del 20% di edifici:
   mediana 6,3 m, 90° percentile 11,6 m;
@@ -511,7 +516,7 @@ restano identiche):
 Il DSM è fotogrammetrico e il DTM ha passo 10 m: le altezze dei singoli
 pixel hanno un errore dell'ordine di 1–2 m, ridotto dalla media su 100 m.
 
-**Ablazione** (run `suhi-a-ablation-heights-20261111`): stesse 1.187.114 righe
+**Ablazione** (run `suhi-a-ablation-heights-20261212`): stesse 1.187.114 righe
 e stessa CV dell'ablazione ISPRA.
 
 | Modello | MAE per data, base | MAE per data, altezze | Differenza (IC 95%) | Differenza nelle celle urbane (IC 95%) |
@@ -548,8 +553,8 @@ vegetazione del vicinato e il terreno spiegano già la variabilità spaziale.
 
 ## Mappe per il Web GIS
 
-`suhi/export_maps.py` esporta, per ognuna delle 33 date, 12 mappe in file JSON
-(run `data/reports/suhi-maps-20261110`, circa 60 MB, circa 5 minuti):
+`export_maps.py` esporta, per ognuna delle 33 date, 12 mappe in file JSON
+(run `data/reports/suhi-maps-20261212`, circa 60 MB, circa 5 minuti):
 
 - **Osservato e derivato.** LST, A osservato e SUHI osservato.
 - **Modello.** A previsto e SUHI previsto (A previsto + B previsto).
@@ -571,22 +576,22 @@ Il backend legge l'export tramite `UHAI_SUHI_MAPS_DIR` (vedere
 `backend/README.md`).
 
 ```bash
-suhi/.venv/bin/python suhi/export_maps.py --a-dataset data/reports/suhi-a-dataset-20261110-run02 --b-dataset data/reports/suhi-b-dataset-20261110-run02 --ab-model data/reports/suhi-ab-model-20261110-run02 --output data/reports/suhi-maps-NEW
+models/.venv/bin/python -m models.ab.export_maps --a-dataset data/reports/suhi-a-dataset-20261212 --b-dataset data/reports/suhi-b-dataset-20261212 --ab-model data/reports/suhi-ab-model-20261212 --output data/reports/suhi-maps-NEW
 ```
 
 ## Pacchetto dei risultati per la tesi
 
-`suhi/thesis_pack.py` raccoglie in una sola cartella figure (PNG a 300 dpi e
+`models/thesis/pack_exploratory.py` raccoglie in una sola cartella figure (PNG a 300 dpi e
 PDF) e tabelle (CSV e Markdown) con etichette e didascalie in italiano.
 Legge solo i run definitivi, ne verifica gli hash e rifiuta quelli marcati
 `INVALIDATO.md`. Non ricalcola nulla e scrive un indice (`INDICE.md`) con
 didascalie e run sorgenti di ogni elemento.
 
 ```bash
-suhi/.venv/bin/python suhi/thesis_pack.py --output data/reports/tesi-risultati-NEW
+models/.venv/bin/python -m models.thesis.pack_exploratory --tag TAG --output data/reports/tesi-esplorative-NEW
 ```
 
-Run corrente: `data/reports/tesi-risultati-20261111`, con 9 figure e
+Run corrente: `data/reports/tesi-esplorative-20261212`, con 9 figure e
 7 tabelle:
 
 - **Figure:**
@@ -612,5 +617,6 @@ Run corrente: `data/reports/tesi-risultati-20261111`, con 9 figure e
 
 1. **Precipitazioni.** Acquisirle (per esempio SIR B13011) e verificare se
    spiegano casi come il 4 giugno.
-2. **Piattaforma.** Inferenza su richiesta e mappe per le date senza Landsat
-   (oggi il Web GIS mostra solo le 33 date esportate).
+2. **Piattaforma.** Le mappe dei giorni senza Landsat sono oggi prodotte dal
+   modello principale M1 ([lst_fusion/](../lst_fusion/README.md)); queste
+   mappe A + B restano limitate alle 33 date della coorte.

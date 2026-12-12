@@ -698,11 +698,11 @@ operational rule before constructing SUHI or a complete model feature vector.
 ## Direct SUHI model authorization and implementation — 8 November 2026
 
 The maintainer subsequently explicitly authorized creating and training SUHI
-with all available complete inputs. `suhi/` is a fresh direct-SUHI pipeline,
+with all available complete inputs. `models/direct/` (formerly `suhi/`) is a fresh direct-SUHI pipeline,
 not a restoration of the deleted LST experiment. The binding prohibition on
 reusing that experiment remains. Target is same-acquisition Landsat LST minus
 the area-weighted municipal rural mean; negative anomalies remain valid.
-Protocol and results: suhi/README.md and suhi/RESULTS.md. Core requires S2,
+Protocol and results: models/direct/README.md. Core requires S2,
 preceding daytime SLSTR, paired urban weather and static covariates; missing
 inputs reject prediction. SIR is an explicit extended contract, never fallback.
 Layer 5 AREZZO_STATIC_COVARIATES_100M registers 38,479 derived cells with hashes;
@@ -721,16 +721,16 @@ rural mean as predictor, no imputation, no continuous annual availability claim.
 
 Su richiesta del maintainer, il target concordato viene scomposto in modo
 esatto: `SUHI(x,t) = A(x,t) + B(t)`, con `A = LST − mediana comunale LST` e
-`B = mediana comunale − LST_rurale`. La pipeline diretta in `suhi/` resta
+`B = mediana comunale − LST_rurale`. La pipeline diretta (oggi `models/direct/`) resta
 invariata come baseline. Il riferimento rurale adottato non cambia; va
 rivalutato solo dopo i risultati e su richiesta del maintainer.
 
-- Codice: `suhi/spatial_*.py` (componente A) e `suhi/intensity_*.py`
-  (componente B e ricomposizione); test in `suhi/tests/test_spatial.py` e
-  `test_intensity.py`. Documentazione e risultati: `suhi/MODELLO_SPAZIALE.md`.
-- Ambiente dedicato `suhi/.venv` (Python 3.11, `suhi/requirements.txt`,
-  XGBoost/SHAP; su macOS richiede `brew install libomp`). Non usare il Python
-  di QGIS per questo lavoro.
+- Codice: `models/ab/spatial_*.py` (componente A) e `models/ab/intensity_*.py`
+  (componente B e ricomposizione); test in `models/tests/test_spatial.py` e
+  `test_intensity.py`. Documentazione e risultati: `models/ab/README.md`.
+- Ambiente unico `models/.venv` (Python 3.11, `models/requirements.txt`,
+  XGBoost/SHAP, rasterio/pyogrio/shapely); vedere «Riorganizzazione dei
+  modelli — 12 dicembre 2026».
 - Regole fissate prima dei punteggi: scene con ≥80% delle celle comunali
   valide (33 su 96), composito Sentinel-2 ±15 giorni (B03/B04/B08 a 10 m,
   B11/B12 a 20 m nativi), CV spazio-temporale diagonale per A (blocchi di
@@ -751,7 +751,7 @@ rivalutato solo dopo i risultati e su richiesta del maintainer.
 - B è dominato dallo stato dei campi del riferimento rurale (correlazione
   0,85 con il loro NDVI); il database operativo non contiene precipitazioni.
   Sigeo non dispone di dati su edifici o impermeabilizzazione.
-- Sensibilità del riferimento rurale (`suhi/reference_sensitivity.py`, run
+- Sensibilità del riferimento rurale (`models/ab/reference_sensitivity.py`, run
   `suhi-reference-sensitivity-20261110`), solo varianti interne al comune:
   d'estate la SUHII urbana è −0,8 °C con il riferimento adottato e +7,1 °C con
   il riferimento "non urbano e non d'acqua"; in primavera le due concordano
@@ -767,7 +767,7 @@ rivalutato solo dopo i risultati e su richiesta del maintainer.
   alternative operative.
 - Web GIS (10 novembre 2026): sezione «Surface urban heat island» in Explore
   con mappe per data di LST, A e SUHI osservati, A e SUHI del modello e SHAP
-  per gruppo. Le mappe sono file prodotti da `suhi/export_maps.py` (XGBoost
+  per gruppo. Le mappe sono file prodotti da `models/ab/export_maps.py` (XGBoost
   in cross-fitting temporale; MAE medio di A 1,18 °C) e serviti in sola
   lettura da `/api/v1/suhi/maps*` tramite `UHAI_SUHI_MAPS_DIR`, con verifica
   SHA-256; non vanno caricate nel database. La griglia EPSG:32632 è
@@ -788,7 +788,7 @@ rivalutato solo dopo i risultati e su richiesta del maintainer.
   Toscana (1 m, CC BY 4.0): 74 fogli scaricati con autorizzazione dal link
   della scheda ufficiale (`data/dsm2021/raw/`, manifesto SHA-256 in
   `data/dsm2021/download_manifest.json`; 299024 non disponibile).
-  `suhi/heights.py` calcola altezza media, volume edificato (ISPRA 111) e
+  `models/ab/heights.py` calcola altezza media, volume edificato (ISPRA 111) e
   volume arboreo (WorldCover 10) da DSM − DTM 10 m (`suhi-a-static-20261111`).
   Ablazione `suhi-a-ablation-heights-20261111`: Random Forest invariato
   (−0,002 °C), XGBoost −0,018 °C; il guadagno viene dal volume arboreo,
@@ -828,7 +828,7 @@ rivalutato solo dopo i risultati e su richiesta del maintainer.
 
 ## Esito dell'esperimento dell'ipotesi 2 — 12 novembre 2026
 
-- Protocollo `suhi/PROTOCOLLO_IPOTESI_2.md` (commit 19c1538, chiarimenti
+- Protocollo `models/lst_fusion/PROTOCOLLO_IPOTESI_2.md` (commit 19c1538, chiarimenti
   14c4b64, codice 7092404, tutti precedenti all'esecuzione). Run:
   `lst-fusion-phase0-20261112`, `lst-fusion-dataset-20261112`,
   `lst-fusion-model-20261112`. Fold verificati identici al modello A
@@ -866,7 +866,7 @@ rivalutato solo dopo i risultati e su richiesta del maintainer.
 
 ## Mappe dell'ipotesi 2 nel Web GIS — 13 novembre 2026
 
-- `suhi/export_lst_maps.py` (run `lst-maps-20261113`, file non nel database)
+- `models/lst_fusion/export_lst_maps.py` (run `lst-maps-20261113`, file non nel database)
   esporta la raccolta `lst-sentinel3` con il modello M1, senza modifiche al
   modello: 205 giorni, cioè le 33 date Landsat (stime con la data esclusa
   dall'addestramento, non i luoghi; LST e SUHI osservate accanto) e 172 giorni
@@ -896,15 +896,44 @@ rivalutato solo dopo i risultati e su richiesta del maintainer.
 - Gli audit in sola lettura (`analyze_temperatures.py`,
   `audit_suhi_thermal_coverage.py`, `verify_suhi_thermal_coverage.py`) e il
   loro test sono in `audits/`. `audits/audit_suhi_thermal_coverage.py` importa
-  `load_env` da `importers/`; `suhi/common.py` aggiunge entrambe le cartelle a
-  `sys.path`.
+  `load_env` da `importers/`; `models/shared/common.py` aggiunge entrambe le
+  cartelle a `sys.path`.
 - I riferimenti storici a `scripts/` (rapporti già generati, protocolli
-  datati come `suhi/PROTOCOLLO_IPOTESI_2.md`, cronologia Git) restano
+  datati come `models/lst_fusion/PROTOCOLLO_IPOTESI_2.md`, cronologia Git) restano
   invariati.
-- Gli importer QGIS richiedono i binding GDAL/OGR (`osgeo`) e NumPy, non
-  presenti in `importers/requirements.txt` perché dipendono dalla libreria GDAL
-  del sistema. La documentazione non deve indicare percorsi o applicazioni
-  specifici di un sistema operativo.
+- Gli importer QGIS usano rasterio/pyogrio/shapely (versioni in
+  `importers/requirements.txt`, uguali a `models/requirements.txt`). La
+  documentazione non deve indicare percorsi o applicazioni specifici di un
+  sistema operativo.
 - Il test di sincronizzazione del catalogo (`test_meteo_units.py`) usa il
   database usa e getta dello schema canonico, non più le fixture
   `backend/tests/fixtures/legacy_sql`.
+
+
+## Riorganizzazione dei modelli — 12 dicembre 2026
+
+- **La tesi è il riferimento principale** (`Tesi finale.odt`): numeri, nomi e
+  verdetti del repository vanno allineati a essa. Numerazione delle ipotesi
+  come nella tesi: ipotesi 1 = calibrazione intersensore M0 (baseline),
+  ipotesi 2 = M1–M4 con covariate (M1 Ridge = modello operativo).
+- `suhi/` è stata rinominata `models/`, organizzata in sottocartelle per
+  pipeline: `lst_fusion/` (modello principale, capitoli 4–6 e 8), `ab/`
+  (scomposizione A + B, sensibilità, ablazioni; paragrafi 7.2–7.4), `direct/`
+  (modello diretto, paragrafo 7.1, e griglia statica a 100 m), `shared/`,
+  `thesis/` (pacchetti di figure e tabelle), `tests/`. Gli script si eseguono
+  come moduli dalla radice: `models/.venv/bin/python -m models.<cartella>.<script>`.
+  `models/run_all.sh <tag>` riesegue l'intera catena; i pacchetti per la tesi
+  leggono i run con `--tag`. Mappa completa in `models/README.md`.
+- **Ambiente unico** `models/.venv` (Python 3.11, `models/requirements.txt`
+  con versioni fissate). Non si usa più il Python di un'applicazione GIS:
+  `suhi/python.sh` è stato rimosso e ogni uso di `osgeo` è stato sostituito da
+  rasterio, pyogrio e shapely (le loro wheel includono GDAL/GEOS/PROJ). La
+  media per area (`warp_mean`) è risultata identica bit per bit alla versione
+  `osgeo`; la griglia statica registrata e i layer QGIS importati si
+  ricostruiscono identici (`--check-only`, replay dell'importer).
+- `PROTOCOLLO_IPOTESI_2.md` è stato spostato senza modifiche; i percorsi
+  `suhi/...` al suo interno sono storici. Non modificarlo.
+- Tutti i run della tesi sono stati rieseguiti con tag `20261212` nel nuovo
+  ambiente; il confronto con i run precedenti è in
+  `models/RICALCOLO_20261212.md`. Se un ricalcolo cambia un verdetto della
+  tesi, fermarsi e discuterne con il maintainer.

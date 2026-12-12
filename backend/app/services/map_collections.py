@@ -1,8 +1,8 @@
 """Map collections: several file-based map exports served through one contract.
 
-* ``lst-sentinel3`` (main): LST and SUHI estimated by model M1 of Hypothesis 1, written by
-  suhi/export_lst_maps.py in the collection format.
-* ``suhi-ab`` (exploratory): the A + B maps of the 33 Landsat dates, written by suhi/export_maps.py
+* ``lst-sentinel3`` (main): LST and SUHI estimated by model M1 of Hypothesis 2, written by
+  models/lst_fusion/export_lst_maps.py in the collection format.
+* ``suhi-ab`` (exploratory): the A + B maps of the 33 Landsat dates, written by models/ab/export_maps.py
   in its original format and adapted here, so that export stays unchanged.
 
 Files are read through ``suhi_maps.MapStore``: every file is checked against its export manifest (SHA-256).

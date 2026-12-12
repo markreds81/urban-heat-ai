@@ -14,7 +14,7 @@ Git.
 Usano lo stesso ambiente degli importer (`.venv` con
 `importers/requirements.txt`) e le stesse variabili di connessione PG*/UHAI.
 `audit_suhi_thermal_coverage.py` riusa `load_env` di
-`importers/import_sentinel2.py`; il codice SUHI in `suhi/` riusa a sua volta
+`importers/import_sentinel2.py`; il codice dei modelli in `models/` riusa a sua volta
 `WEIGHTS_SQL` di questo audit.
 
 Test (senza database):

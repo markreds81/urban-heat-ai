@@ -126,17 +126,22 @@ geometria e attributo memorizzati, quindi saltano il caricamento; nessuna riga
 viene sovrascritta. Metadati in conflitto o elementi esistenti modificati causano
 un errore.
 
-Serve un ambiente Python con i binding GDAL/OGR (modulo `osgeo`), NumPy e
-psycopg; non servono un ambiente ML o altre dipendenze. I binding GDAL non sono
-in `importers/requirements.txt`, perché la loro installazione dipende dalla
-libreria GDAL presente nel sistema: vanno forniti dall'ambiente usato. Il
-GDAL registrato nei metadati dell'importazione attuale è 3.13.3
-(`gdal_version` 3130300).
+Le dipendenze sono in `importers/requirements.txt` (psycopg, NumPy, rasterio,
+pyogrio, shapely, pyproj): rasterio e pyogrio includono la propria libreria
+GDAL, quindi non servono un GDAL di sistema né il Python di un'applicazione
+GIS. La poligonizzazione è quella di GDAL (`GDALPolygonize`, quattro-connessa).
 
 ```sh
-python importers/import_qgis_reference.py --project-dir /path/to/Arezzo --check-only
-python importers/import_qgis_reference.py --project-dir /path/to/Arezzo
+.venv/bin/python importers/import_qgis_reference.py --project-dir /path/to/Arezzo --check-only
+.venv/bin/python importers/import_qgis_reference.py --project-dir /path/to/Arezzo
 ```
+
+L'importazione originale (8 novembre 2026) era stata eseguita con i binding
+`osgeo` di GDAL 3.13.3 (`gdal_version` 3130300 nei metadati). Il 12 dicembre
+2026 l'importer è stato portato a rasterio/pyogrio (GDAL 3.10.3 e 3.12.4): le
+306 feature ricalcolate coincidono byte per byte con quelle memorizzate e la
+riesecuzione le verifica e le salta. `gdal_version` è un dato di provenienza
+dell'esecuzione ed è escluso dal confronto dei metadati.
 
 Eseguire `importers/verify_qgis_reference.py --project-dir /path/to/Arezzo`
 nello stesso ambiente per verificare, in sola lettura e pixel per pixel, la corrispondenza
@@ -190,4 +195,4 @@ EPSG:3003. Tutti i centri ricadono nel confine comunale; le impronte delle celle
 sul bordo possono oltrepassarlo. Sono registrati gli hash delle sorgenti
 originali, i metadati di elaborazione e l’hash del nuovo GeoPackage. Non viene
 duplicata alcuna tabella di osservazioni satellitari. Consultare il
-[protocollo del modello](../suhi/README.md).
+[modello diretto](../models/direct/README.md).
