@@ -219,11 +219,11 @@ database:
 | File | Contenuto |
 | --- | --- |
 | `database/init/01-schema.sql` | PostGIS, fuso orario UTC, schemi, tabelle, sequenze, vincoli, indici, commenti |
-| `database/init/02-functions.sql` | Funzioni, trigger e viste, comprese le funzioni di importazione da staging |
+| `database/init/02-functions.sql` | Funzioni, trigger e viste |
 | `database/init/03-data.sql` | Dati di riferimento fissi con semplici `INSERT INTO`: fornitori, reti, variabili, contesti, piattaforme satellitari |
 
 L'inizializzazione crea solo schema e cataloghi: stazioni, osservazioni e
-staging restano vuoti finché non si eseguono gli importer. I file valgono per
+consegne restano vuote finché non si eseguono gli importer. I file valgono per
 un database vuoto e non esiste una cronologia di migrazioni; per aggiornare
 una funzione su un volume esistente si riesegue `database/init/02-functions.sql` (le
 istruzioni sono `CREATE OR REPLACE`).
@@ -233,7 +233,7 @@ istruzioni sono `CREATE OR REPLACE`).
 | Insieme | Contenuto |
 | --- | --- |
 | Osservazioni meteorologiche operative | 17.302.567 osservazioni, 280 stazioni (tabella sotto) |
-| Staging meteorologico | SIR 10.780.529 osservazioni di 405 stazioni; ITIS 648.052 righe; AirQino 504.041; SkyTel 2.122.723 |
+| Consegne meteorologiche | 14 file originali registrati in `uhai.meteo_delivery`: 10 esportazioni mensili MeteoHub (dicembre 2025 – settembre 2026), 1 ITIS, 1 AirQino, 2 SkyTel |
 | Landsat 8/9 C2 L2 ST | 96 scene, 41.046.240 osservazioni |
 | Sentinel-3 SLSTR L2 LST | 1.305 granuli (S3A 666, S3B 639), 453.343 osservazioni |
 | Sentinel-2 L2A | 224 acquisizioni a 10 e 20 m (448 estrazioni), 1.077.305.600 osservazioni |
@@ -260,23 +260,20 @@ sorgenti senza una richiesta esplicita del responsabile del progetto.
 
 ### Osservazioni meteorologiche
 
-#### Staging: dati originali
+#### Provenienza
 
-- `staging.sir_station`: sorgente, rete, ID esterno (NULL in tutte le
-  stazioni attuali), etichetta leggibile, quota e geometria in EPSG:4326.
-- `staging.sir_unit`: codice originale dell'unità, nome, URI WMO.
-- `staging.sir_variable`: codice BUFR, FXY WMO e `fk_sir_unit`.
-- `staging.sir_observation`: stazione, variabile, timestamp UTC, valore
-  originale, entrambe le coppie di livello, intervallo temporale e
-  affidabilità (`reliable`, NULL ovunque: la sorgente non fornisce flag di
-  qualità).
-- `staging.meteo_itis`, `staging.meteo_airqino2`, `staging.meteo_skytel`:
-  testo grezzo esattamente come fornito.
-- `staging.meteo_airqino`: un'estrazione AirQino aggregata, conservata solo
-  come dato originale e mai letta da alcun importer.
+I file originali restano fuori da PostgreSQL. Gli importer li leggono
+direttamente e registrano ogni file importato in `uhai.meteo_delivery`: rete,
+nome del file, SHA-256 e dimensione dei byte letti, importer e versione,
+istante dell'importazione e conteggi dell'esito (righe lette e rifiutate,
+misure inserite, duplicate, non valide, in conflitto e non supportate,
+stazioni create, coordinate aggiornate, conflitti di posizione). `metadata`
+conserva i parametri dell'importer (per esempio SHA-256 e data del catalogo
+WMO, fuso orario e Plus Code di ITIS). Un file già registrato per la stessa
+rete con lo stesso SHA-256 viene saltato.
 
-Lo staging SIR conserva le unità WMO originali (kelvin, pascal). L'API non
-legge mai lo staging; le importazioni vi aggiornano solo i marcatori `loaded`.
+Le osservazioni non hanno un riferimento alla consegna: la stessa misura può
+comparire in più file e la provenienza è registrata per file.
 
 #### Modello operativo
 
@@ -325,7 +322,7 @@ reintrodurre l'intero modello BUFR di livelli e intervalli.
   tabella applicativa è in `public`.
 - Non si usa mai `name` come nome di colonna o campo nei modelli e nei
   contratti del progetto: `display_name` è l'etichetta leggibile. Sono esclusi
-  i campi grezzi conservati nello staging e i formati esterni.
+  i formati esterni.
 - Nessun suffisso di unità nei nomi dei campi: le unità sono nel catalogo, nei
   commenti SQL e nella documentazione.
 
@@ -387,140 +384,134 @@ responsabile del progetto o dal proprietario dei dati.
 | SIR B11002, livello 103/10000, [254,0,0] | WIND_SPEED | m/s | nessuna | istantaneo, 10 m | supportato |
 | SIR B13011, livello 1, [1,0,900] | PRECIPITATION | kg m-2 | nessuna (1 kg m-2 = 1 mm) | somma sui 900 s con termine in `observed_at` | supportato |
 | SIR B13012 | - | m | - | neve fresca «accumulata» su 900 s: valori speciali non documentati | sospeso |
-| AirQino `temperature`, `humidity` | AIR_TEMP, REL_HUMIDITY | °C, % | nessuna | istantaneo, circa 4 m (INSTANT_4M) | supportato |
-| SkyTel `temperature`, `humidity` | AIR_TEMP, REL_HUMIDITY | °C, % | nessuna | istantaneo, altezza non documentata (INSTANT_UNKNOWN_LEVEL) | supportato |
+| AirQino `temp`, `rh` | AIR_TEMP, REL_HUMIDITY | °C, % | nessuna | istantaneo, circa 4 m (INSTANT_4M) | supportato |
+| SkyTel `metric_tempAvg`, `humidityAvg` | AIR_TEMP, REL_HUMIDITY | °C, % | nessuna | registrato come istantaneo, altezza non documentata (INSTANT_UNKNOWN_LEVEL); vedi [SkyTel](#skytel) | supportato |
 | ITIS `outtemp`, `outhumidity` | AIR_TEMP, REL_HUMIDITY | °C, % | nessuna | istantaneo (`dataora` è l'istante della misura), altezza non documentata | supportato |
 | Altre colonne ITIS | - | - | - | significato, unità o intervallo non documentati, valori sentinella o assenti | sospese |
 
-Lo staging SIR attuale contiene solo B12101 e B13003; le altre corrispondenze
-SIR sono supportate dalle funzioni ma oggi non hanno dati. I valori non
-mappati restano nello staging e le importazioni li riportano come
+I file MeteoHub importati contengono solo B12101 e B13003; le altre
+corrispondenze SIR sono supportate dall'importer ma oggi non hanno dati. I
+valori non mappati non vengono importati e sono contati come
 `measurements_unsupported`. Un campo non si mappa mai dal solo nome.
 
-#### Funzioni di importazione da staging
+#### Regole delle importazioni meteorologiche
 
-Ogni importazione richiede una chiamata esplicita:
-
-```sql
-SELECT * FROM staging.import_sir();                       -- MH / SIR
-SELECT * FROM staging.import_itis(
-    11.8733125, 43.4648125, 'Europe/Rome', '%', true);    -- ITIS / ITIS
-SELECT * FROM staging.import_airqino2();                  -- CNR / AQ
-SELECT * FROM staging.import_skytel();                    -- SKYTEL / STA
--- Rebuild without touching staging: add p_replay => true, e.g.
-SELECT * FROM staging.import_sir(p_replay => true);
-```
-
-Regole comuni, applicate in modo set-based:
+Gli importer ([comandi](#dati-meteorologici)) leggono il file originale,
+caricano le misure candidate in una tabella temporanea della sessione e le
+classificano in modo set-based, in un'unica transazione per file:
 
 - valore assente (NULL, vuoto, stringa `NULL`): nessuna misura;
 - testo non interpretabile, NaN, ±Infinity o valore fuori dai limiti: `invalid`;
-- righe sorgenti con valori diversi per la stessa stazione/variabile/istante:
-  `conflict` per tutte, senza preferirne alcuna;
+- righe del file con valori o contesti diversi per la stessa
+  stazione/variabile/istante: `conflict` per tutte, senza preferirne alcuna;
 - valore e contesto già memorizzati identici: `duplicate`; diversi, o serie
   con un altro contesto: `conflict`. I valori memorizzati non vengono mai
   sovrascritti;
+- ripetizioni identiche nel file: una sola riga inserita, le altre `duplicate`;
 - altrimenti `inserted`.
 
 Problemi a livello di riga (timestamp non interpretabile o ambiguo, codice o
 coordinate non validi, metadati di stazione in conflitto, nessun valore
-supportato) rifiutano l'intera riga. Gli errori imprevisti del database
-interrompono la chiamata e la transazione. Non restano stazioni senza
-osservazioni.
+supportato) rifiutano l'intera riga e sono contati in `rows_rejected`. Un
+record MeteoHub malformato, un'intestazione inattesa o un errore imprevisto
+del database annullano l'intero file; i file già confermati restano. Non
+restano stazioni senza osservazioni. Fornitore, rete, variabili e contesti si
+risolvono per codice e devono esistere (`database/init/03-data.sql`). Le
+importazioni sono serializzate da un advisory lock.
 
-Colonne restituite, uguali per le quattro funzioni: `rows_read`,
-`rows_loaded`, `rows_rejected`, `measurements_inserted`,
-`measurements_duplicate`, `measurements_invalid`, `measurements_conflict`,
-`measurements_unsupported`, `stations_inserted`, `coordinates_updated`,
-`coordinate_conflicts`.
+##### SIR
 
-**Marcatori `loaded` e replay.** La chiamata predefinita legge le righe con
-`loaded = 0` e incrementa `loaded` solo se ogni misura supportata della riga è
-`inserted` o `duplicate`; le altre restano a 0 e una nuova esecuzione è
-idempotente. `p_replay => true` rilegge tutte le righe, non scrive marcatori e
-non modifica lo staging: serve a ricostruire le osservazioni. Ogni chiamata
-analizza l'intera tabella sorgente per individuare righe discordanti.
+Fornitore `MH` / MeteoHub, rete `SIR` / SIR Toscana. Sono importati solo i
+record della rete MeteoHub `sir-toscana` con le corrispondenze della tabella
+sopra (secondo livello nullo); un'unità diversa da quella del catalogo WMO
+rende la misura `invalid`. Poiché la sorgente non fornisce identificativi, il
+codice di stazione è `SIR-` seguito dall'MD5 dell'EWKB del punto EPSG:4326
+(ordine dei byte XDR): è un identificativo interno, non un codice SIR
+ufficiale. Etichetta (B01019) e quota (B07030) vengono dal file. Stazioni
+coincidenti con metadati diversi nello stesso file, o una stazione esistente
+con nome, quota o posizione diversi, vengono rifiutate per una risoluzione
+manuale. Nessun filtro di affidabilità: la sorgente non fornisce flag di
+qualità e i file con attributi di qualità vengono rifiutati.
 
-##### SIR (`staging.import_sir`)
+##### ITIS
 
-Fornitore `MH` / MeteoHub, rete `SIR` / SIR Toscana. Sono supportate le
-stazioni di staging `meteohub` / `sir-toscana` e le corrispondenze di
-`staging.sir_measurement_mapping()`; una variabile mappata con unità diversa è
-`invalid`. Poiché la sorgente non fornisce identificativi, il codice di
-stazione è `SIR-` seguito dall'MD5 dell'EWKB del punto EPSG:4326 (ordine dei
-byte XDR): è un identificativo interno, non un codice SIR ufficiale. Stazioni
-coincidenti con metadati diversi vengono rifiutate per una risoluzione
-manuale. Nessun filtro di affidabilità.
-
-##### ITIS (`staging.import_itis`)
-
-`staging.import_itis(p_longitude, p_latitude, p_timezone, p_humidity_unit,
-p_is_observation_time DEFAULT false, p_replay DEFAULT false)`. Fornitore
-`ITIS` / ITIS G. Galileo Arezzo, rete e stazione `ITIS`. Posizione: centro
-della cella Plus Code `8FMHFV7F+W8` (longitudine 11.8733125, latitudine
+Fornitore `ITIS` / ITIS G. Galileo Arezzo, rete e stazione `ITIS`. Posizione:
+centro della cella Plus Code `8FMHFV7F+W8` (longitudine 11.8733125, latitudine
 43.4648125, EPSG:4326; centro di una cella, non posizione rilevata del
-sensore), senza quota. `dataora` è l'ora locale `Europe/Rome`: gli orari
+sensore), senza quota. `Dataora` è l'ora locale `Europe/Rome`: gli orari
 inesistenti o ambigui al cambio dell'ora legale vengono rifiutati, senza mai
-sostituire un offset fisso.
+sostituire un offset fisso. Una riga senza `outTemp` né `outHumidity` viene
+rifiutata; i valori presenti nelle altre colonne sono contati come non
+supportati.
 
-##### AirQino (`staging.import_airqino2`)
+##### AirQino
 
-Fornitore `CNR`, rete `AQ` / AirQino. `smart_id` è il codice della stazione;
-le stazioni mancanti vengono create senza quota. `timestamp_utc` è UTC.
-Letture istantanee in °C e %, sensori a circa 4 m dal suolo per tutta la rete.
+Fornitore `CNR`, rete `AQ` / AirQino. `smart_id` è il codice e l'etichetta
+della stazione; le stazioni mancanti vengono create senza quota.
+`timestamp_utc` è UTC. Letture istantanee in °C e %, sensori a circa 4 m dal
+suolo per tutta la rete. L'estrazione aggregata superata
+(`bucket_start_timestamp`) non è accettata.
 
-Le coordinate vengono ricavate a ogni chiamata dall'intera tabella di
-staging, così importazioni incrementali e replay convergono:
+Le coordinate arrivano con ogni lettura e la posizione della stazione si
+ricava dal file importato:
 
 - **lettura ammissibile**: riga non rifiutata con almeno una misura valida e
   nessuna misura in conflitto;
-- **posizione**: le coordinate del più recente `observed_at` in cui tutte le
+- **posizione**: le coordinate del più recente istante in cui tutte le
   letture ammissibili concordano;
 - **conflitto**: letture discordanti all'istante più recente; nessuna viene
-  preferita, il conflitto è contato in `coordinate_conflicts` e la stazione
-  resta all'ultima posizione non ambigua;
+  preferita, il conflitto è contato in `coordinate_conflicts` e si usa
+  l'ultima posizione non ambigua;
 - **nessuna posizione risolvibile**: una stazione esistente conserva la sua
-  geometria; una nuova non viene creata.
+  geometria; una nuova non viene creata e le sue misure sono `conflict`;
+- una stazione esistente si sposta solo se la posizione risolta è più
+  recente della sua ultima osservazione memorizzata: letture più vecchie
+  importate in seguito non la spostano mai.
 
 Due istanti di SMART270 (2026-07-01, 13:35 e 19:21 UTC) hanno righe sorgenti
 discordanti e restano conflitti.
 
-##### SkyTel (`staging.import_skytel`)
+##### SkyTel
 
-Fornitore `SKYTEL`, rete `STA` / SkyTel Arezzo. `station` è l'ID Weather
-Underground della stazione; nessuna quota. `observedat` è UTC; letture
-istantanee ogni 5 minuti in °C e %, altezza non documentata.
+Fornitore `SKYTEL`, rete `STA` / SkyTel Arezzo. Il file è l'esportazione
+«all observations» di Weather Underground di una stazione; `stationID` è il
+codice della stazione, nessuna quota. `obsTimeUtc` è UTC; letture ogni
+5 minuti in °C e %, altezza non documentata.
 
 | Codice | Etichetta | Riferimenti |
 | --- | --- | --- |
 | IARAREZZ2 | SkyTel - Via Fiorentina 218/A, Arezzo | <https://meteo.skytel.it/>, <https://www.wunderground.com/dashboard/pws/IARAREZZ2> |
 | ITOSCANA327 | Località Stroppiello | <https://www.wunderground.com/dashboard/pws/ITOSCANA327> |
 
+- Temperatura e umidità vengono da `metric_tempAvg` e `humidityAvg` e sono
+  registrate, come dichiarato dal responsabile, con il contesto istantaneo
+  `INSTANT_UNKNOWN_LEVEL`. Il suffisso `Avg` suggerisce invece una media sul
+  passo di 5 minuti, e il file non ne documenta il significato: è un limite
+  noto, da chiarire con il gestore prima di trattare SkyTel come misura
+  istantanea.
 - Una riga con temperatura **e** umidità entrambe pari a 0 è un segnaposto
   per valori mancanti e viene rifiutata; un singolo zero è una misura valida.
-- Coordinate: stessa regola di AirQino.
+- Coordinate: stessa regola di AirQino; le etichette si assegnano solo alle
+  stazioni nuove e non vengono mai cambiate.
 - Il resto è importato come fornito, comprese anomalie entro i limiti fisici
   (per esempio −29.1 °C il 2016-04-20 su IARAREZZ2, umidità sotto il 5%).
 
-Importare una nuova estrazione nella stessa tabella è sicuro: i nuovi istanti
-vengono inseriti, quelli identici sono duplicati, quelli diversi conflitti.
-Per **sostituire** l'estrazione attuale, solo su richiesta esplicita del
-responsabile e in un'unica transazione:
+Importare una nuova esportazione è sicuro: i nuovi istanti vengono inseriti,
+quelli identici sono duplicati, quelli diversi conflitti. Per **sostituire**
+le osservazioni SkyTel attuali, solo su richiesta esplicita del responsabile,
+si cancellano in un'unica transazione le osservazioni della rete `STA` e si
+importano i nuovi file:
 
 ```sql
-BEGIN;
 DELETE FROM uhai.meteo_observation o
     USING uhai.meteo_station s, uhai.meteo_network n
     WHERE o.fk_meteo_station = s.pkid AND s.fk_meteo_network = n.pkid AND n.code = 'STA';
--- replace staging.meteo_skytel rows here (keep a copy of the old extract)
-SELECT * FROM staging.import_skytel();
-COMMIT;
 ```
 
 ### Osservazioni satellitari
 
 Le osservazioni satellitari si importano direttamente dai file delle consegne
-con gli [importer Python](#consegne-satellitari), senza staging.
+con gli [importer Python](#consegne-satellitari).
 
 #### Cataloghi condivisi
 
@@ -784,77 +775,63 @@ Il codice in `importers/` carica i dati nel [database](#database):
 
 | File | Cosa importa | Destinazione |
 | --- | --- | --- |
-| `import_meteohub.py`, `meteo_catalog.py`, `catalogs/` | esportazioni MeteoHub (SIR) in JSON Lines | `staging.sir_*` |
+| `meteo_import.py` (motore comune), `import_meteohub.py`, `meteo_catalog.py`, `catalogs/` | esportazioni MeteoHub (SIR) in JSON Lines | `uhai.meteo_*` |
+| `import_itis.py`, `import_airqino.py`, `import_skytel.py` | esportazioni CSV di ITIS, AirQino e SkyTel | `uhai.meteo_*` |
 | `import_sentinel2.py` | consegne Sentinel-2 L2A (CSV/gzip e JSON) | `uhai.satellite_*`, `uhai.sentinel2_observation` |
 | `thermal_import.py`, `import_landsat.py`, `import_sentinel3.py` | consegne Landsat C2 L2SP e Sentinel-3 SLSTR LST | `uhai.satellite_*`, `uhai.landsat_observation`, `uhai.sentinel3_observation` |
 | `import_qgis_reference.py`, `verify_qgis_reference.py` | riferimenti territoriali del progetto QGIS dell'area di studio | `uhai.territorial_*` |
 
-I dati meteorologici delle altre reti (ITIS, AirQino, SkyTel) arrivano come
-tabelle grezze in `staging`; il passaggio dallo staging al modello operativo
-avviene con le [funzioni SQL di importazione da staging](#funzioni-di-importazione-da-staging).
 Le importazioni si eseguono solo su richiesta esplicita: l'inizializzazione
 del database non carica dati. Ambiente e connessione sono descritti in
 [Avvio e ambienti](#avvio-e-ambienti).
 
-### MeteoHub (SIR)
+### Dati meteorologici
 
 ```bash
-.venv/bin/python importers/import_meteohub.py --validate-only /path/to/export.json
-.venv/bin/python importers/import_meteohub.py /path/to/export.json
-.venv/bin/python importers/import_meteohub.py /path/to/exports/*.json
+B="/path/to/originals"   # folder of the original files
+.venv/bin/python importers/import_meteohub.py --check-only "$B"/MeteoHub/data-*.json
+.venv/bin/python importers/import_meteohub.py "$B"/MeteoHub/data-*.json
+.venv/bin/python importers/import_itis.py "$B/ITIS/meteo_itis sep virgola.csv"
+.venv/bin/python importers/import_airqino.py "$B/AIrQino/AirQino_All_Smarts_UTC_Hf.csv"
+.venv/bin/python importers/import_skytel.py "$B"/SkyTel/*_all_observations.csv
 ```
 
-#### Formato e significato
+Le regole di classificazione e di posizione delle stazioni sono descritte in
+[Regole delle importazioni meteorologiche](#regole-delle-importazioni-meteorologiche).
+Ogni file è una transazione e produce una riga JSON su stdout con SHA-256,
+conteggi ed esito (`imported`, oppure `skipped` se lo stesso file è già
+registrato in `uhai.meteo_delivery`); avvisi ed errori vanno su stderr.
+`--check-only` legge e valida i file senza connettersi al database;
+`--report` scrive i risultati in un nuovo file JSON e non ne sovrascrive mai
+uno esistente; `--env-file` indica il file `.env` con la connessione. Il file
+viene letto una sola volta e lo SHA-256 dei byte letti deve coincidere con
+quello del file sul disco.
+
+Gli originali vanno conservati in sola lettura, insieme alla richiesta di
+estrazione e alla licenza del fornitore, che non sono nei file.
+
+#### Formato MeteoHub
 
 L'esportazione MeteoHub è in formato **JSON Lines** (un oggetto della
-versione `0.1` per riga, nonostante il suffisso `.json`), letto in streaming e
-caricato con COPY verso tabelle temporanee.
+versione `0.1` per riga, nonostante il suffisso `.json`), letto in streaming.
 
 - `network`, `ident`, B01019 e B07030 corrispondono a rete, identificativo
-  esterno, nome e quota in metri; la sorgente è `meteohub`.
-- Longitudine e latitudine intere sono divise per 100000 e memorizzate come
-  punti EPSG:4326; B05001/B06001 vengono controllati quando presenti.
+  esterno, nome e quota in metri.
+- Longitudine e latitudine intere sono divise per 100000 e diventano punti
+  EPSG:4326; B05001/B06001 vengono controllati quando presenti.
 - `date` con fuso orario è normalizzata in UTC; timestamp senza fuso sono
   rifiutati.
-- Sono osservazioni solo le variabili nei contesti di misura; i metadati di
-  stazione e di calendario non lo sono.
-- I valori sono copiati **senza conversione di unità**: 305.35 K resta 305.35
-  e i Pa non diventano hPa. I codici sono risolti con il
-  [catalogo WMO](#catalogo-wmo-bufr-table-b); descrittori
-  sconosciuti o unità in conflitto interrompono il file.
-- Entrambe le coppie di livelli e i tre elementi di `timerange` sono
-  conservati invariati, quindi valori istantanei e cumulati restano distinti.
-- Le misure nulle sono contate e scartate, mai sostituite con zero.
-  L'affidabilità resta NULL (la sorgente non fornisce flag di qualità);
-  attributi non vuoti generano un errore finché il loro significato non è
-  mappato.
+- Sono misure solo le variabili nei contesti con livello e `timerange`; i
+  metadati di stazione e di calendario non lo sono.
+- I codici sono risolti con il [catalogo WMO](#catalogo-wmo-bufr-table-b);
+  descrittori sconosciuti interrompono il file. Le unità si convertono solo
+  secondo la [corrispondenza delle sorgenti](#corrispondenza-delle-sorgenti)
+  (K − 273.15, Pa ÷ 100), dopo aver verificato l'unità nel catalogo.
+- Le misure nulle sono contate (`metadata.missing_values`) e scartate, mai
+  sostituite con zero; attributi di qualità non vuoti generano un errore
+  finché il loro significato non è mappato.
 
-Le stazioni sono riconosciute per sorgente, rete e identificativo esterno,
-oppure per sorgente, rete e coordinate quando `ident` è nullo, come in tutte
-le stazioni SIR attuali: è un criterio interno, non un codice ufficiale del
-fornitore. Nomi, quote o posizioni in conflitto generano un errore.
-
-#### Transazioni e ricevute
-
-Ogni file è una transazione: un record non valido o un valore in conflitto
-con quello memorizzato annulla l'intero file, mentre i file già confermati
-restano. Le osservazioni identiche ripetute vengono saltate; valori diversi
-per la stessa identità sono un errore, mai una sovrascrittura.
-
-Ogni file confermato stampa una ricevuta JSON (percorso, SHA-256, ora di
-importazione UTC, conteggi, SHA-256 e data del catalogo), da accumulare
-accanto alle sorgenti, per esempio in `data/meteohub-import-receipts.jsonl`;
-avanzamento ed errori vanno su stderr. Il file registra le esecuzioni: lo
-stesso file può comparire più volte (`observations_inserted` e
-`duplicates_skipped` distinguono una prima importazione da una riesecuzione).
-I file grezzi vanno conservati in sola lettura, insieme alla richiesta di
-estrazione e alla licenza del fornitore, che non sono nel file.
-
-`--validate-only` controlla parsing e copertura del catalogo senza
-connettersi al database. `--sync-catalog` completa unità e nomi delle
-variabili già presenti nello staging senza toccare le osservazioni; unità in
-conflitto o codici non supportati falliscono in modo atomico. `--catalog`
-seleziona un'altra istantanea verificata del catalogo.
+`--catalog` seleziona un'altra istantanea verificata del catalogo.
 
 #### Catalogo WMO BUFR Table B
 
@@ -899,24 +876,22 @@ descrittore con `?_format=ttl`. Un futuro programma di aggiornamento del
 catalogo potrebbe scaricare i descrittori selezionati, validarli e produrre lo
 stesso schema JSON, senza riscrivere il parser o la memorizzazione delle
 osservazioni. Lo scaricamento automatico non è implementato e l'importazione
-non richiede mai l'accesso a internet. La ricevuta registra lo SHA-256 esatto
-del catalogo e la data di recupero usati, per la riproducibilità. Conservare la
-versione del catalogo insieme alle ricevute di importazione e ai file sorgente
-invariati.
+non richiede mai l'accesso a internet. `uhai.meteo_delivery.metadata` registra
+lo SHA-256 esatto del catalogo e la data di recupero usati, per la
+riproducibilità.
 
 Per estendere il catalogo: verificare il descrittore nel registro,
 aggiungere o riusare la sua unità, aggiungere la voce FXY/nome/sorgente
 corrispondente, aggiornare la data di revisione, esaminare le differenze ed
 eseguire i test. `--catalog /path/to/catalog.json` seleziona un'altra
-istantanea verificata. Vengono inserite solo le unità delle variabili
-effettivamente importate o già presenti. I codici sconosciuti, compresi i
+istantanea verificata. I codici sconosciuti, compresi i
 descrittori di misura con valore nullo, generano un errore esplicito. Nessun
 ripiego automatico deduce un'unità dai valori numerici.
 
 Scala e valore di riferimento BUFR descrivono la codifica binaria. Il JSON
-MeteoHub contiene valori numerici già decodificati: l'importer non applica né
-quelle trasformazioni di codifica né conversioni di unità. Per esempio, 305.35
-resta 305.35 K.
+MeteoHub contiene valori numerici già decodificati: l'importer non applica
+quelle trasformazioni di codifica, ma solo le conversioni di unità della
+corrispondenza delle sorgenti. Per esempio, 298.15 K diventa 25 °C.
 
 Il contenuto del registro è attribuito al WMO Codes Registry; le sue pagine
 indicano che si applica la
@@ -939,7 +914,7 @@ scrive un nuovo file JSON e non ne sovrascrive mai uno esistente.
 
 #### Comportamento comune
 
-- **Lettura diretta, senza staging.** I CSV (anche `.csv.gz`, letti
+- **Lettura diretta.** I CSV (anche `.csv.gz`, letti
   direttamente) sono elaborati in streaming a batch limitati
   (`--batch-size`, predefinito 100000 per Sentinel-2 e 50000 per Landsat e
   Sentinel-3) e caricati con COPY nelle tabelle normalizzate.
@@ -1048,7 +1023,7 @@ Git.
 
 | File | Cosa verifica |
 | --- | --- |
-| `analyze_temperatures.py` | confrontabilità delle temperature SIR (B12101) in staging |
+| `analyze_temperatures.py` | confrontabilità delle temperature dell'aria SIR (`AIR_TEMP`) |
 | `audit_suhi_thermal_coverage.py` | copertura termica Landsat/SLSTR sul riferimento rurale e urbano |
 | `verify_suhi_thermal_coverage.py` | controllo indipendente dei rapporti dell'audit precedente |
 
@@ -1058,8 +1033,9 @@ volta `WEIGHTS_SQL` di questo audit.
 
 ### Audit di confrontabilità delle temperature
 
-`analyze_temperatures.py` legge B12101 in un'unica istantanea in sola lettura
-e repeatable read. Produce un rapporto HTML in italiano per la discussione,
+`analyze_temperatures.py` legge la temperatura dell'aria della rete SIR
+(`AIR_TEMP`, in °C, dal modello operativo) in un'unica istantanea in sola
+lettura e repeatable read. Produce un rapporto HTML in italiano per la discussione,
 più esportazioni JSON e CSV in `data/reports/temperature-audit/` (esclusa da
 Git). Non interpola, non modifica il database e non classifica le osservazioni
 come validate.
@@ -1089,14 +1065,17 @@ osservazioni sono lette con un cursore lato server.
 I confronti esatti orari e triorari usano i confini delle ore UTC. Le
 tolleranze di 15 e 60 minuti sono scenari diagnostici separati e rivolti
 all'indietro, non valori scientificamente simultanei. La riconciliazione
-opzionale con il file JSONL legge in streaming il file originale e confronta i
-conteggi non nulli per ogni timestamp; non afferma un'identità a livello di
+opzionale con il file JSONL legge in streaming il file originale e confronta,
+per ogni timestamp, i conteggi non nulli di B12101 della rete `sir-toscana` a
+livello 103/2000 e `timerange` [254,0,0] (la corrispondenza importata come
+`INSTANT_2M`); non afferma un'identità a livello di
 stazione o di valore. Vengono registrate le impronte delle osservazioni, dello
 script e dei metadati delle stazioni, insieme a Git HEAD e all'hash del file
 sorgente quando fornito.
 
 L'interpretazione del livello 103 e del timerange 254 segue la documentazione
-DB-All.e collegata. L'unità K segue il catalogo WMO verificato del progetto.
+DB-All.e collegata. L'unità originale K segue il catalogo WMO verificato del
+progetto; la conversione in °C avviene nell'importer.
 L'elaborazione del sensore da parte del fornitore, i metadati di qualità, la
 classificazione urbano/rurale e il riferimento rurale per la temperatura
 dell'aria richiedono ancora approfondimenti.
@@ -1166,9 +1145,9 @@ ab/spatial_static ──► ab/spatial_dataset ──► ab/spatial_train ──
 dipendenze; ogni passo scrive una cartella `data/reports/<nome>-<tag>`:
 
 ```bash
-UHAI_PROJECT_DIR="/percorso/del/progetto/QGIS/Arezzo" sh models/run_all.sh 20261212
-models/.venv/bin/python -m models.thesis.pack_hypothesis2 --tag 20261212 --output data/reports/tesi-ipotesi2-20261212
-models/.venv/bin/python -m models.thesis.pack_exploratory --tag 20261212 --output data/reports/tesi-esplorative-20261212
+UHAI_PROJECT_DIR="/percorso/del/progetto/QGIS/Arezzo" sh models/run_all.sh 20261213
+models/.venv/bin/python -m models.thesis.pack_hypothesis2 --tag 20261213 --output data/reports/tesi-ipotesi2-20261213
+models/.venv/bin/python -m models.thesis.pack_exploratory --tag 20261213 --output data/reports/tesi-esplorative-20261213
 ```
 
 `UHAI_PROJECT_DIR` è la cartella del progetto QGIS originale (raster
@@ -1183,9 +1162,9 @@ Gli script si eseguono come moduli dalla radice del repository, nell'ambiente
 [griglia statica](#griglia-statica-a-100-m) è già registrata e non fa parte
 della catena.
 
-I risultati della tesi provengono dai run con tag `20261212`; i pacchetti
-`tesi-ipotesi2-20261212` (capitoli 5–6, `models.thesis.pack_hypothesis2`) e
-`tesi-esplorative-20261212` (capitolo 7, `models.thesis.pack_exploratory`)
+I risultati della tesi provengono dai run con tag `20261213`; i pacchetti
+`tesi-ipotesi2-20261213` (capitoli 5–6, `models.thesis.pack_hypothesis2`) e
+`tesi-esplorative-20261213` (capitolo 7, `models.thesis.pack_exploratory`)
 ne raccolgono figure e tabelle in italiano, leggendo solo run verificati con
 SHA-256 senza ricalcolare nulla.
 
@@ -1261,9 +1240,9 @@ nella validazione incrociata e nel test esterno:
 Δ = MAE del modello di partenza meno quello del più complesso (positivo: il
 più complesso è migliore). Diagnosi a posteriori, errori per stagione e vicino
 alle nubi, SHAP e importanza per permutazione sono nei capitoli 5–6 della tesi
-e nel pacchetto `tesi-ipotesi2-20261212`.
+e nel pacchetto `tesi-ipotesi2-20261213`.
 
-**Mappe (`lst-maps-20261212`).** 205 giorni: le 33 date della coorte (stima
+**Mappe (`lst-maps-20261213`).** 205 giorni: le 33 date della coorte (stima
 fuori fold) e 172 giorni senza Landsat utilizzabile in cui Sentinel-3 copre
 almeno l'80% delle celle comunali entro ±60 minuti dall'ora nominale del
 passaggio Landsat (09:53 UTC), stimati con M1 addestrato una volta sulle 33
@@ -1336,27 +1315,27 @@ ottimizzazioni.
 
 #### Risultati del modello diretto
 
-Il dataset completo `core` conta **380.536 celle su 30 date** (non 380.536
+Il dataset completo `core` conta **380.619 celle su 30 date** (non 380.619
 esempi temporali indipendenti). Tutte e tre le reti urbane contribuiscono
-all'addestramento: SkyTel 79.348 righe, AirQino 67.169, ITIS 25.598.
+all'addestramento: SkyTel 79.330 righe, AirQino 67.169, ITIS 25.659.
 
 | Contratto | Algoritmo scelto | Date addestr./valid./test | MAE per data (test) | IC 95% bootstrap a blocchi | Baseline |
 | --- | --- | --- | ---: | --- | ---: |
-| `core` | gradient boosting, 31 foglie | 16 / 7 / 7 | 2,022 °C | 1,20–3,46 °C | mediana di addestramento 4,467 °C; anomalia zero 4,106 °C |
+| `core` | gradient boosting, 31 foglie | 16 / 7 / 7 | 2,018 °C | 1,18–3,50 °C | mediana di addestramento 4,466 °C; anomalia zero 4,106 °C |
 | `with_sir` | Ridge | 12 / 5 / 6 | 1,556 °C | 1,46–1,70 °C | anomalia zero 4,143 °C |
 
-Altri valori del test `core`: MAE 2,044 °C, RMSE 2,673 °C, R² 0,740; MAE sul
-poligono urbano 2,069 °C (13.369 celle), R² urbano 0,565.
+Altri valori del test `core`: MAE 2,035 °C, RMSE 2,687 °C, R² 0,737; MAE sul
+poligono urbano 2,091 °C (13.369 celle), R² urbano 0,550.
 
 - **Il test copre solo aprile, giugno e luglio 2026** (sette date, cinque
   blocchi): nessuna prestazione invernale o autunnale né generalizzazione a
   un anno futuro è dimostrata.
 - **SIR non migliora il modello.** Il valore più basso di `with_sir` esclude
   il 4 giugno, la data peggiore di `core`, per cui mancano le osservazioni SIR.
-  Sulle stesse 102.449 celle e sei date il MAE per data di `core` è 1,473 °C
+  Sulle stesse 102.465 celle e sei date il MAE per data di `core` è 1,450 °C
   contro 1,556 °C con SIR. `core` resta il contratto principale.
-- Il 4 giugno `core` ha MAE 5,319 °C e bias −5,316 °C; per SUHI osservata
-  ≥5 °C il MAE è 3,799 °C con bias −3,618 °C: le anomalie positive forti sono
+- Il 4 giugno `core` ha MAE 5,429 °C e bias −5,426 °C; per SUHI osservata
+  ≥5 °C il MAE è 3,907 °C con bias −3,742 °C: le anomalie positive forti sono
   sottostimate.
 - Il 74% dell'errore quadratico del test è uno scarto costante per data: il
   modello sbaglia soprattutto il livello di ciascuna scena (paragrafo 7.1
@@ -1367,7 +1346,7 @@ esclusione registrata: riferimento rurale insufficiente (35), nessuna SLSTR
 precedente valida (22), nessuna SLSTR precedente (2), nessun Sentinel-2 di
 qualità (3), nessun meteo urbano appaiato (4).
 
-Run di riferimento: `suhi-training-inputs-20261212` e `suhi-model-20261212`.
+Run di riferimento: `suhi-training-inputs-20261213` e `suhi-model-20261213`.
 
 #### Verifica e inferenza
 
@@ -1383,9 +1362,9 @@ riga; il contratto SIR rifiuta le righe senza SIR invece di imputarle.
 Applicare un modello a una tabella di predittori verificata:
 
 ```bash
-models/.venv/bin/python -m models.direct.predict --model data/reports/suhi-model-20261212/suhi_core.joblib \
-  --input data/reports/suhi-training-inputs-20261212/scenes/1489.parquet \
-  --provenance data/reports/suhi-training-inputs-20261212/extraction.json --output data/reports/suhi-predictions-NEW.parquet
+models/.venv/bin/python -m models.direct.predict --model data/reports/suhi-model-20261213/suhi_core.joblib \
+  --input data/reports/suhi-training-inputs-20261213/scenes/1489.parquet \
+  --provenance data/reports/suhi-training-inputs-20261213/extraction.json --output data/reports/suhi-predictions-NEW.parquet
 ```
 
 Il manifesto di provenienza deve corrispondere all'hash dell'input e alla
@@ -1574,22 +1553,22 @@ all'errore in misura simile.
 
 ##### Confronto con il modello diretto
 
-Sulle stesse 20.027 celle e 6 date di test del modello diretto (target
+Sulle stesse 20.025 celle e 6 date di test del modello diretto (target
 identici):
 
 | Modello | MAE | MAE per data | MAE urbano |
 | --- | ---: | ---: | ---: |
-| Diretto (contratto `core`) | 1,991 | 2,087 | 3,120 |
+| Diretto (contratto `core`) | 1,989 | 2,093 | 3,160 |
 | **A + B** | **1,482** | **1,616** | **1,659** |
 
 | Data | Diretto | A + B |
 | --- | ---: | ---: |
-| 2026-04-09 | 0,90 | 0,72 |
-| 2026-04-10 | 1,10 | 0,74 |
-| 2026-06-04 | 5,31 | 5,31 |
-| 2026-06-20 | 1,48 | 0,85 |
-| 2026-07-15 | 2,06 | 0,93 |
-| 2026-07-31 | 1,68 | 1,13 |
+| 2026-04-09 | 0,89 | 0,72 |
+| 2026-04-10 | 1,09 | 0,74 |
+| 2026-06-04 | 5,48 | 5,31 |
+| 2026-06-20 | 1,46 | 0,85 |
+| 2026-07-15 | 2,02 | 0,93 |
+| 2026-07-31 | 1,62 | 1,13 |
 
 Cautele:
 
@@ -1598,7 +1577,8 @@ Cautele:
 2. il composito Sentinel-2 di A + B comprende immagini successive alla scena,
    mentre il modello diretto usava solo dati precedenti;
 3. il modello diretto era addestrato su 16 date, A + B su 25–27 per fold;
-4. le date sono solo 6, e il 4 giugno è un fallimento identico per entrambi.
+4. le date sono solo 6, e il 4 giugno è un fallimento per entrambi
+   (MAE 5,48 °C il diretto, 5,31 °C A + B).
 
 #### Sensibilità del riferimento rurale
 
@@ -1761,7 +1741,7 @@ Codice in `backend/`. API FastAPI (Python 3.11, Pydantic, Psycopg 3 asincrono) c
 - le mappe di temperatura superficiale e SUHI esportate dai
   [modelli](#modelli), lette da file.
 
-L'API non legge mai lo staging, non scrive, non converte unità e non esegue
+L'API non scrive, non converte unità e non esegue
 modelli: restituisce dati osservati e mappe già calcolate.
 
 ### Configurazione
@@ -2025,7 +2005,7 @@ influenzato.
 ### Limiti dell'API
 
 Nessun endpoint di scrittura, nessuna autenticazione, nessuna conversione di
-unità, nessuna lettura dello staging, nessun calcolo di LST o SUHI e nessuna
+unità, nessun calcolo di LST o SUHI e nessuna
 inferenza dei modelli; nessuna configurazione di produzione (CORS o
 deployment).
 
@@ -2366,13 +2346,13 @@ cd frontend && npm run typecheck && npm run lint && npm run test && npm run buil
 
 Tutti i test usano solo dati sintetici e non leggono né modificano dati reali:
 
-- **Importer.** I test degli importer MeteoHub e satellitari lavorano in
-  transazioni annullate (consumano valori delle sequenze ma non lasciano dati);
-  quelli delle funzioni SQL di importazione da staging
-  (`test_import_{sir,itis,airqino2,skytel}_sql.py`) e della sincronizzazione del
-  catalogo WMO creano un database usa e getta da `database/init/*.sql` e lo
-  eliminano al termine. Coprono, tra l'altro, idempotenza, conflitti, codici
-  non supportati, unità in conflitto e valori K/Pa invariati.
+- **Importer.** I test degli importer satellitari lavorano in transazioni
+  annullate (consumano valori delle sequenze ma non lasciano dati); quelli
+  degli importer meteorologici (`test_meteo_import.py`) creano un database usa
+  e getta da `database/init/*.sql` e lo eliminano al termine. Coprono, tra
+  l'altro, idempotenza, file già registrati, conflitti, duplicati, limiti
+  fisici, posizione delle stazioni, ora locale ITIS, segnaposto SkyTel,
+  codici WMO non supportati e conversioni K/Pa.
 - **Backend.** `test_health.py`, `test_suhi_maps.py` e `test_map_collections.py`
   non usano il database (le mappe usano esportazioni sintetiche). Gli altri
   creano un database usa e getta (`tests/helpers.py`) con una fixture di due

@@ -50,8 +50,9 @@ class TemperatureAuditTests(unittest.TestCase):
             timestamp('2026-08-01T00:00:00')
 
     def test_raw_comparison_respects_nulls_and_end_exclusion(self):
-        row = lambda date, value: dict(
+        row = lambda date, value, network='sir-toscana': dict(
             date=date,
+            network=network,
             data=[
                 dict(
                     level=[103, 2000, None, None],
@@ -69,6 +70,7 @@ class TemperatureAuditTests(unittest.TestCase):
                         row('2026-08-01T00:00:00Z', 300),
                         row('2026-08-01T00:15:00Z', None),
                         row('2026-08-02T00:00:00Z', 301),
+                        row('2026-08-01T00:00:00Z', 302, 'other-network'),
                     ]
                 )
             )

@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
-"""Read-only, reproducible B12101 audit. No interpolation or database writes."""
+"""Read-only, reproducible audit of SIR Toscana air temperature (AIR_TEMP) in uhai.
+
+Reads the operational model only (values already in degrees Celsius; the
+importer converts the original BUFR B12101 kelvin). No interpolation or
+database writes. Optionally reconciles timestamp counts with an original
+MeteoHub JSONL file.
+"""
 from __future__ import annotations
 import argparse
 from bisect import bisect_right
@@ -26,6 +32,13 @@ SOURCES = {
     'DB-All.e JSON format': 'https://arpa-simc.github.io/dballe/general_ref/json.html',
     'WMO BUFR 012101 (unit reference; local reviewed catalog)': 'https://codes.wmo.int/bufr4/b/12/101',
 }
+
+
+NETWORK = 'SIR'
+# Original MeteoHub records imported as AIR_TEMP / INSTANT_2M (importers/import_meteohub.py).
+SOURCE_NETWORK = 'sir-toscana'
+SOURCE_LEVEL = [103, 2000, None, None]
+SOURCE_TIMERANGE = [254, 0, 0]
 
 
 def iso(stamp):
@@ -126,14 +139,17 @@ def audit(start, end):
         conn.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY')
         conn.execute("SET LOCAL TIME ZONE 'UTC'")
         inventory = conn.execute(
-            '''SELECT v.code,u.code AS unit,count(*) AS observations,
-            count(distinct o.fk_sir_station) AS stations,min(observed_at) AS first,max(observed_at) AS last
-            FROM staging.sir_observation o JOIN staging.sir_variable v ON v.pkid=o.fk_sir_variable
-            LEFT JOIN staging.sir_unit u ON u.pkid=v.fk_sir_unit GROUP BY v.code,u.code ORDER BY v.code'''
+            '''SELECT v.code,v.unit,count(*) AS observations,
+            count(distinct o.fk_meteo_station) AS stations,min(observed_at) AS first,max(observed_at) AS last
+            FROM uhai.meteo_observation o JOIN uhai.meteo_variable v ON v.pkid=o.fk_meteo_variable
+            JOIN uhai.meteo_station s ON s.pkid=o.fk_meteo_station
+            JOIN uhai.meteo_network n ON n.pkid=s.fk_meteo_network
+            WHERE n.code=%s GROUP BY v.code,v.unit ORDER BY v.code''',
+            (NETWORK,),
         ).fetchall()
-        temp = [r for r in inventory if r['code'] == 'B12101']
-        if len(temp) != 1 or temp[0]['unit'] != 'K':
-            raise ValueError('Expected B12101 with verified unit K')
+        temp = [r for r in inventory if r['code'] == 'AIR_TEMP']
+        if len(temp) != 1 or temp[0]['unit'] != '°C':
+            raise ValueError('Expected AIR_TEMP in °C')
         first, last = temp[0]['first'], temp[0]['last']
         start = (
             timestamp(start)
@@ -157,8 +173,10 @@ def audit(start, end):
         stations = {
             r['pkid']: r
             for r in conn.execute(
-                '''SELECT pkid,display_name,source,network,external_id,elevation,
-            ST_X(geom) AS lon,ST_Y(geom) AS lat FROM staging.sir_station ORDER BY pkid'''
+                '''SELECT s.pkid,s.display_name,n.code AS network,s.code,s.elevation,
+            ST_X(s.geom) AS lon,ST_Y(s.geom) AS lat FROM uhai.meteo_station s
+            JOIN uhai.meteo_network n ON n.pkid=s.fk_meteo_network WHERE n.code=%s ORDER BY s.pkid''',
+                (NETWORK,),
             )
         }
         groups = {}
@@ -166,29 +184,25 @@ def audit(start, end):
         with conn.cursor(name='temperature_audit') as cur:
             cur.itersize = 10000
             cur.execute(
-                '''SELECT o.pkid,fk_sir_station,observed_at,value,level_type,level_value,
-                level_type2,level_value2,timerange,reliable FROM staging.sir_observation o
-                JOIN staging.sir_variable v ON v.pkid=o.fk_sir_variable
-                WHERE v.code='B12101' AND observed_at >= %s AND observed_at < %s
-                ORDER BY level_type NULLS FIRST,level_value NULLS FIRST,level_type2 NULLS FIRST,
-                level_value2 NULLS FIRST,timerange NULLS FIRST,fk_sir_station,observed_at,o.pkid''',
-                (datetime.fromtimestamp(start, UTC), datetime.fromtimestamp(end, UTC)),
+                '''SELECT o.fk_meteo_station,o.observed_at,o.value,c.code AS context,
+                c.processing,c.level_type,c.level_height FROM uhai.meteo_observation o
+                JOIN uhai.meteo_variable v ON v.pkid=o.fk_meteo_variable
+                JOIN uhai.meteo_context c ON c.pkid=o.fk_meteo_context
+                JOIN uhai.meteo_station s ON s.pkid=o.fk_meteo_station
+                JOIN uhai.meteo_network n ON n.pkid=s.fk_meteo_network
+                WHERE n.code=%s AND v.code='AIR_TEMP' AND o.observed_at >= %s AND o.observed_at < %s
+                ORDER BY c.code,o.fk_meteo_station,o.observed_at,o.pkid''',
+                (NETWORK, datetime.fromtimestamp(start, UTC), datetime.fromtimestamp(end, UTC)),
             )
             for r in cur:
-                context = (
-                    r['level_type'],
-                    r['level_value'],
-                    r['level_type2'],
-                    r['level_value2'],
-                    tuple(r['timerange']) if r['timerange'] is not None else None,
-                )
+                context = (r['context'], r['processing'], r['level_type'], r['level_height'])
                 g = groups.setdefault(context, defaultdict(list))
                 stamp = r['observed_at'].timestamp()
                 if stamp != int(stamp):
                     raise ValueError(
                         'Sub-second observations require explicit precision handling'
                     )
-                g[r['fk_sir_station']].append((int(stamp), r['value'], r['reliable']))
+                g[r['fk_meteo_station']].append((int(stamp), r['value']))
                 digest.update(
                     (json.dumps(r, default=str, sort_keys=True) + '\n').encode()
                 )
@@ -198,7 +212,6 @@ def audit(start, end):
     for i, (key, group) in enumerate(groups.items(), 1):
         cid = f'C{i}'
         station_rows = []
-        quality = Counter()
         values = []
         exact = Counter()
         for sid, obs in group.items():
@@ -206,9 +219,6 @@ def audit(start, end):
             exact.update(times)
             vals = [o[1] for o in obs if math.isfinite(o[1])]
             values.extend(vals)
-            quality.update(
-                'unknown' if o[2] is None else 'true' if o[2] else 'false' for o in obs
-            )
             row = dict(
                 context=cid,
                 **stations[sid],
@@ -217,8 +227,8 @@ def audit(start, end):
                 duplicate_timestamps=len(obs) - len(times),
                 first=iso(times[0]),
                 last=iso(times[-1]),
-                min_c=min(vals) - 273.15 if vals else None,
-                max_c=max(vals) - 273.15 if vals else None,
+                min_c=min(vals) if vals else None,
+                max_c=max(vals) if vals else None,
                 nonfinite=len(obs) - len(vals),
                 **cadence(times, start, end),
             )
@@ -291,14 +301,15 @@ def audit(start, end):
         contexts.append(
             dict(
                 id=cid,
-                level=list(key[:4]),
-                timerange=key[4],
-                declared_instantaneous_2m=(key == (103, 2000, None, None, (254, 0, 0))),
+                context_code=key[0],
+                processing=key[1],
+                level_type=key[2],
+                level_height=key[3],
+                declared_instantaneous_2m=(key[1:] == ('instant', 'height_above_ground', 2.0)),
                 observations=sum(len(o) for o in group.values()),
                 stations=len(group),
-                quality=dict(quality),
-                min_c=min(values) - 273.15 if values else None,
-                max_c=max(values) - 273.15 if values else None,
+                min_c=min(values) if values else None,
+                max_c=max(values) if values else None,
                 cadence_station_counts=dict(
                     Counter(str(r['cadence_seconds']) for r in station_rows)
                 ),
@@ -346,8 +357,11 @@ def verify_source(path, data):
             stamp = timestamp(record['date'])
             if not start <= stamp < end:
                 continue
+            if record.get('network') != SOURCE_NETWORK:
+                continue
             for block in record['data']:
-                if 'level' not in block or 'timerange' not in block:
+                # Only the mapping imported as AIR_TEMP / INSTANT_2M.
+                if block.get('level') != SOURCE_LEVEL or block.get('timerange') != SOURCE_TIMERANGE:
                     continue
                 entry = block.get('vars', {}).get('B12101')
                 if entry is not None:
@@ -429,11 +443,11 @@ def report(data):
         )
         parts.append(
             f'''<section><h2>{cid} · Confrontabilità dichiarata</h2><p>{desc}
-        Livello <code>{html.escape(str(ctx['level']))}</code>; timerange <code>{html.escape(str(ctx['timerange']))}</code>.</p>
+        Contesto <code>{html.escape(ctx['context_code'])}</code> ({html.escape(ctx['processing'])}, {html.escape(ctx['level_type'])}{'' if ctx['level_height'] is None else f", {ctx['level_height']:g} m"}).</p>
         <div class="cards"><div><b>{ctx['observations']:,}</b> osservazioni</div><div><b>{ctx['stations']}</b> stazioni</div>
         <div><b>{ctx['all_station_instants']}</b> istanti con tutte le stazioni</div></div>
         <p>Intervallo dei valori finiti: {ctx['min_c']:.2f}–{ctx['max_c']:.2f} °C. Estremi descrittivi, non validazione fisica né intensità UHI.</p>
-        <p>Qualità nel database: {'; '.join(f'{name}: {ctx["quality"].get(key,0)}' for key,name in [('unknown','non disponibile'),('true','affidabile'),('false','non affidabile')])}. L'importer attuale assegna NULL e rifiuta attributi di qualità non mappati: “unknown” non significa misura errata né misura validata.</p></section>'''
+        <p>Il modello operativo non conserva flag di qualità: l'importer rifiuta i file con attributi di qualità non mappati, quindi l'assenza di flag non significa misura validata.</p></section>'''
         )
         parts.append(
             '<section><h2>Frequenze osservate, non frequenze nominali</h2>'
@@ -598,9 +612,9 @@ body{font:17px/1.55 system-ui,sans-serif;color:#193343;background:#edf3f5;margin
         + f'''<p>Preparato per il confronto con Franco · estrazione {data['generated_at'][:10]}<br>Campione analizzato: <strong>{data['window_start']} ≤ t &lt; {data['window_end_exclusive']}</strong> (UTC).</p>
 <section><h2>Che cosa dimostra questo rapporto</h2><p>Descrive il contenuto del database locale, senza interpolazioni, riempimento dei vuoti o scritture nel database. Le conclusioni riguardano soltanto questa finestra: non sono una climatologia, una tendenza climatica né una validazione della rete.</p><p>La compatibilità dichiarata nei metadati va confermata con il fornitore, in particolare il trattamento del segnale del sensore e l’eventuale media interna prima dell’esportazione.</p></section>'''
         + ''.join(parts)
-        + '''<section><h2>Decisioni proposte per la call</h2><ol><li>Confermare con Franco e il fornitore la semantica “istantanea” e l'altezza di misura; distinguere cadenza di trasmissione da elaborazione del sensore.</li><li>Concordare area pilota e griglia temporale usando la copertura effettiva; confrontare un insieme fisso di stazioni, senza sostituzioni temporali implicite.</li><li>Verificare qualità, quote e rappresentatività dei siti; le anomalie di copertura non dimostrano guasti.</li><li>Acquisire e valutare CORINE Land Cover per l'area scelta, mantenendo anno e scala. Urbanità e riferimento rurale restano da definire.</li><li>Solo dopo: confronto tra metodi di interpolazione con validazione su stazioni escluse. Separare temperatura dell'aria, LST e differenziale UHI.</li></ol></section><section><h2>Metodo e riproducibilità</h2><p>Una transazione PostgreSQL REPEATABLE READ, READ ONLY; ordinamento deterministico delle osservazioni e impronta SHA-256. Finestra semiaperta [inizio,fine). Timestamp deduplicati per stazione e contesto per il conteggio temporale. Contesti diversi mai sommati nelle analisi di simultaneità. Celsius solo nel rapporto: K − 273,15. Valori non finiti esclusi dagli estremi ma conteggiati nel CSV. Il numero di stazioni non misura da solo l'adeguatezza spaziale.</p><p>Le griglie sono ancorate alle ore UTC (trioraria: 00,03,…,21). In Europa/Roma, nel periodo di agosto, l'ora civile è UTC+2. Il dataset non contiene un calendario nominale di acquisizione: tutte le stime di cadenza sono diagnostiche.</p><p>File allegati: <a href="summary.json">risultati JSON</a>, <a href="stations.csv">audit per stazione</a>, <a href="availability.csv">disponibilità per istante</a>, <a href="daily.csv">conteggi giornalieri</a>. I risultati generati restano in data/, esclusa da Git.</p><h3>Fonti</h3><ul>'''
+        + '''<section><h2>Decisioni proposte per la call</h2><ol><li>Confermare con Franco e il fornitore la semantica “istantanea” e l'altezza di misura; distinguere cadenza di trasmissione da elaborazione del sensore.</li><li>Concordare area pilota e griglia temporale usando la copertura effettiva; confrontare un insieme fisso di stazioni, senza sostituzioni temporali implicite.</li><li>Verificare qualità, quote e rappresentatività dei siti; le anomalie di copertura non dimostrano guasti.</li><li>Acquisire e valutare CORINE Land Cover per l'area scelta, mantenendo anno e scala. Urbanità e riferimento rurale restano da definire.</li><li>Solo dopo: confronto tra metodi di interpolazione con validazione su stazioni escluse. Separare temperatura dell'aria, LST e differenziale UHI.</li></ol></section><section><h2>Metodo e riproducibilità</h2><p>Una transazione PostgreSQL REPEATABLE READ, READ ONLY; ordinamento deterministico delle osservazioni e impronta SHA-256. Finestra semiaperta [inizio,fine). Timestamp deduplicati per stazione e contesto per il conteggio temporale. Contesti diversi mai sommati nelle analisi di simultaneità. Valori in °C: la conversione K − 273,15 dal descrittore BUFR B12101 avviene nell'importer. Valori non finiti esclusi dagli estremi ma conteggiati nel CSV. Il numero di stazioni non misura da solo l'adeguatezza spaziale.</p><p>Le griglie sono ancorate alle ore UTC (trioraria: 00,03,…,21). In Europa/Roma, nel periodo di agosto, l'ora civile è UTC+2. Il dataset non contiene un calendario nominale di acquisizione: tutte le stime di cadenza sono diagnostiche.</p><p>File allegati: <a href="summary.json">risultati JSON</a>, <a href="stations.csv">audit per stazione</a>, <a href="availability.csv">disponibilità per istante</a>, <a href="daily.csv">conteggi giornalieri</a>. I risultati generati restano in data/, esclusa da Git.</p><h3>Fonti</h3><ul>'''
         + links
-        + '''</ul><p>Le convenzioni di livello e timerange provengono da DB-All.e; non sono dedotte dai valori né confuse con la sola BUFR Table B. Il riferimento dell'unità K è il catalogo WMO locale già verificato nel progetto; il registry online non era accessibile durante questa analisi.</p></section>'''
+        + '''</ul><p>Le convenzioni di livello e timerange della corrispondenza importata provengono da DB-All.e; non sono dedotte dai valori né confuse con la sola BUFR Table B. Il riferimento dell'unità K è il catalogo WMO locale già verificato nel progetto; il registry online non era accessibile durante questa analisi.</p></section>'''
         + f'<footer>SHA-256 osservazioni: {data["observation_sha256"]}<br>Script SHA-256: {data["script_sha256"]}<br>Git HEAD di riferimento (lo script può essere non committato): {data["git_head"]}</footer></main></html>'
     )
 

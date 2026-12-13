@@ -16,8 +16,8 @@ Descrive lo stato attuale; la storia del lavoro è nella cronologia Git.
 - Numerazione delle ipotesi: **ipotesi 1** = calibrazione intersensore M0
   (baseline); **ipotesi 2** = modelli con covariate fini M1–M4. **M1 (Ridge)
   è il modello operativo.**
-- I numeri della tesi provengono dai run con tag `20261212` in `data/reports/`
-  e dai pacchetti `tesi-ipotesi2-20261212` e `tesi-esplorative-20261212`.
+- I numeri della tesi provengono dai run con tag `20261213` in `data/reports/`
+  e dai pacchetti `tesi-ipotesi2-20261213` e `tesi-esplorative-20261213`.
 - Lo studio è la base di partenza per sviluppi applicativi con Sigeo, che
   sostiene il percorso del responsabile per acquisire competenze di AI e
   Machine Learning. Nuove alternative si valuteranno in seguito, su sua
@@ -120,17 +120,18 @@ ambienti sono tre: `.venv` (importer, verifiche, backend), `models/.venv`
   stabilizza; per aggiornare una funzione su un volume esistente si riesegue
   `02-functions.sql`. Il codice SQL in `backend/tests/fixtures/legacy_sql` è
   solo una fixture di test.
-- **Staging e modello operativo.** `staging.*` conserva i dati meteorologici
-  originali, con unità e contesti completi; `uhai` contiene il modello
-  operativo (`meteo_source` → `meteo_network` → `meteo_station` →
-  `meteo_observation`, con i cataloghi `meteo_variable` e `meteo_context`). API
-  e frontend leggono solo il modello operativo, mai lo staging.
+- **Modello operativo e provenienza.** Non esiste uno schema di staging: gli
+  importer leggono i file originali, che restano fuori da PostgreSQL, e
+  scrivono solo in `uhai` (`meteo_source` → `meteo_network` → `meteo_station`
+  → `meteo_observation`, con i cataloghi `meteo_variable` e `meteo_context`).
+  Ogni file importato è registrato in `uhai.meteo_delivery` con SHA-256 e
+  conteggi; non vanno reintrodotte tabelle grezze nel database.
 - **Convenzioni.** Tabelle applicative nello schema `uhai`; PK `pkid` (int4, o
   int8 per le osservazioni); FK `fk_<tabella>`; sequenze esplicite
   `<tabella>_seq` con ownership. Mai `name` come nome di colonna o campo nei
   modelli e nei contratti del progetto (SQL, Pydantic, API, TypeScript): si usa
   `display_name` per le etichette o un nome specifico (sono esclusi i formati
-  esterni e i campi grezzi dello staging). Nessun suffisso di unità nei nomi:
+  esterni). Nessun suffisso di unità nei nomi:
   le unità stanno nel catalogo, nei commenti SQL e nella documentazione.
 - **Osservazioni meteorologiche.** Una riga per stazione, variabile e istante
   (`observed_at`), con `value` finito, non nullo, nei limiti della variabile e
@@ -146,21 +147,22 @@ ambienti sono tre: `.venv` (importer, verifiche, backend), `models/.venv`
   Entrambi `timestamptz`, presentati in UTC.
 - **Unità.** Le unità delle sorgenti si ricavano da documenti verificati (per
   SIR il WMO Codes Registry, BUFR Table B, tramite il catalogo in
-  `importers/catalogs/`) o da conferme del responsabile, mai dai valori. Lo
-  staging conserva le unità originali (K, Pa); la conversione avviene solo nel
-  passaggio al modello operativo. Descrittori non supportati o unità in
+  `importers/catalogs/`) o da conferme del responsabile, mai dai valori. La
+  conversione (K − 273.15, Pa ÷ 100) avviene solo nell'importer, secondo la
+  corrispondenza documentata in `README.md`. Descrittori non supportati o unità in
   conflitto falliscono esplicitamente. Un campo non si mappa mai dal solo nome.
 - **Fornitori e reti.** I codici dei fornitori sono maiuscoli e univoci; quelli
   delle reti univoci nel fornitore; quelli delle stazioni nella rete. Le
   importazioni risolvono cataloghi, fornitori e reti per codice, mai per PK
   numerica, e falliscono se mancano. Il fornitore di una rete è quello attuale,
   non la storia delle importazioni.
-- **Importazioni da staging** (`staging.import_sir`, `import_itis`,
-  `import_airqino2`, `import_skytel`): set-based; righe sorgenti discordanti
-  sulla stessa identità sono conflitti e nessuna prevale; i valori memorizzati
-  non vengono mai sovrascritti; `p_replay => true` rilegge tutto senza
-  modificare lo staging. Gli errori imprevisti del database annullano la
-  transazione.
+- **Importazioni meteorologiche** (`importers/import_meteohub.py`,
+  `import_itis.py`, `import_airqino.py`, `import_skytel.py`, con il motore
+  comune `meteo_import.py`): una transazione per file, classificazione
+  set-based in una tabella temporanea; righe sorgenti discordanti sulla stessa
+  identità sono conflitti e nessuna prevale; i valori memorizzati non vengono
+  mai sovrascritti; un file già registrato (stessa rete e SHA-256) si salta.
+  Gli errori imprevisti del database annullano il file.
 - **Dati già importati.** Osservazioni meteorologiche (SIR, ITIS, AirQino,
   SkyTel), consegne satellitari e riferimenti territoriali sono già nel
   database (conteggi nella sezione «Contenuto attuale» di `README.md`). **Non ripetere importazioni o
@@ -174,20 +176,24 @@ ambienti sono tre: `.venv` (importer, verifiche, backend), `models/.venv`
     fisso all'ora civile italiana. Posizione: centro della cella Plus Code
     `8FMHFV7F+W8`, non la posizione rilevata del sensore.
   - AirQino: letture istantanee in UTC, sensori a circa 4 m dal suolo
-    (`INSTANT_4M`); coordinate dalla lettura ammissibile più recente
-    dell'intera tabella di staging, mai dall'ordine fisico o dai batch.
-    `staging.meteo_airqino` (estrazione aggregata) non va mai reimportata.
+    (`INSTANT_4M`); coordinate dalla lettura ammissibile più recente del
+    file, mai dall'ordine fisico delle righe; letture più vecchie dell'ultima
+    osservazione memorizzata non spostano la stazione. L'estrazione aggregata
+    (`AirQino_Dataset_AREZZO.csv`, `bucket_start_timestamp`) non va mai
+    importata.
   - SkyTel: due stazioni Weather Underground, altezza non documentata; righe
     con temperatura e umidità entrambe 0 sono segnaposto e vengono rifiutate.
+    Valori da `metric_tempAvg`/`humidityAvg`, registrati come istantanei per
+    decisione del responsabile; il significato di `Avg` è un limite noto.
     La sostituzione dell'estrazione segue la procedura descritta in `README.md` (SkyTel).
-  - Colonne ITIS diverse da temperatura e umidità e SIR B13012 restano nello
-    staging finché significato, unità e intervallo non sono documentati.
+  - Colonne ITIS diverse da temperatura e umidità e SIR B13012 non si
+    importano finché significato, unità e intervallo non sono documentati.
 
 ## Dati satellitari
 
 - Gli importer (`importers/import_sentinel2.py`, `import_landsat.py`,
   `import_sentinel3.py`) leggono le consegne direttamente nelle tabelle
-  normalizzate, senza staging: ogni file è atomico, l'hash dei byte consegnati
+  normalizzate: ogni file è atomico, l'hash dei byte consegnati
   è verificato, e una consegna già completa si salta solo dopo averne
   verificato contenuto e metadati. Il fornitore di tutte le consegne è
   `SIGEO`.

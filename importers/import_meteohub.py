@@ -1,24 +1,44 @@
 #!/usr/bin/env python3
-"""Import MeteoHub v0.1 JSON Lines into staging.sir_*; one atomic transaction per file."""
+"""Import MeteoHub v0.1 JSON Lines (SIR Toscana) directly into uhai; one transaction per file.
+
+Supported measurements (variable, level, time range and WMO unit) follow
+SIR_MAPPING; others are counted as unsupported. Values are converted to the
+operational units (K - 273.15, Pa / 100). The source supplies no station
+identifier: the station code is internal, 'SIR-' + MD5 of the EWKB (XDR) of
+the EPSG:4326 point.
+"""
 from __future__ import annotations
 
 import argparse
 import hashlib
 import json
 import math
-import os
 from pathlib import Path
 import re
+import struct
 import sys
-from datetime import datetime, timezone
+from datetime import timezone, datetime
 
-from meteo_catalog import (
-    DEFAULT_CATALOG,
-    default_catalog,
-    load_catalog,
-    ensure_variables,
-    sync_existing_variables,
-)
+from meteo_catalog import DEFAULT_CATALOG, default_catalog, load_catalog
+from meteo_import import Parsed, Source, Station, add_common_arguments, open_text, run
+
+SOURCE = Source('MH', 'SIR', 'import_meteohub.py')
+NETWORK = 'sir-toscana'
+# (code, level_type, level_value, timerange) -> (variable, context, WMO unit, divisor, offset)
+SIR_MAPPING = {
+    ('B12101', 103, 2000, (254, 0, 0)): ('AIR_TEMP', 'INSTANT_2M', 'K', 1.0, -273.15),
+    ('B13003', 103, 2000, (254, 0, 0)): ('REL_HUMIDITY', 'INSTANT_2M', '%', 1.0, 0.0),
+    ('B10004', 1, None, (254, 0, 0)): ('ATM_PRESSURE', 'INSTANT_SURFACE', 'Pa', 100.0, 0.0),
+    ('B11001', 103, 10000, (254, 0, 0)): ('WIND_DIRECTION', 'INSTANT_10M', 'degree true', 1.0, 0.0),
+    ('B11002', 103, 10000, (254, 0, 0)): ('WIND_SPEED', 'INSTANT_10M', 'm/s', 1.0, 0.0),
+    ('B13011', 1, None, (1, 0, 900)): ('PRECIPITATION', 'SUM_900S_SURFACE', 'kg m-2', 1.0, 0.0),
+}
+
+
+def station_code(lon, lat):
+    """'SIR-' + MD5 of the hex EWKB (XDR byte order, SRID 4326) of the point."""
+    ewkb = struct.pack('>BII', 0, 0x20000001, 4326) + struct.pack('>dd', lon, lat)
+    return 'SIR-' + hashlib.md5(ewkb.hex().encode()).hexdigest()
 
 
 def number(value, label):
@@ -108,241 +128,63 @@ def parse_record(record, catalog=None):
     return station, observations, missing
 
 
-def import_file(conn, path: Path, catalog=None):
+def parse_file(path: Path, catalog=None):
+    """Candidate measurements of one MeteoHub file; returns (Parsed, streamed SHA-256)."""
     catalog = catalog if catalog is not None else default_catalog()
-    stations = {}
-    identities = {}
-    digest = hashlib.sha256()
-    records = missing = observations = 0
-    with conn.transaction():
-        # Serialize imports, including absent station identities, without schema-wide uniqueness guesses.
-        conn.execute(
-            'LOCK TABLE staging.sir_unit, staging.sir_station, staging.sir_variable, staging.sir_observation IN SHARE ROW EXCLUSIVE MODE'
-        )
-        conn.execute(
-            '''CREATE TEMP TABLE meteo_import_stage (
-            station_key int4, code text, observed_at timestamptz, value float8,
-            level_type int4, level_value float8, level_type2 int4, level_value2 float8,
-            timerange int4[], reliable boolean) ON COMMIT DROP'''
-        )
-        with conn.cursor().copy('COPY meteo_import_stage FROM STDIN') as copy:
-            with path.open('rb') as source:
-                for line_number, line in enumerate(source, 1):
-                    digest.update(line)
-                    if not line.strip():
-                        continue
-                    try:
-                        station, values, nulls = parse_record(json.loads(line), catalog)
-                        network, ident, name, elevation, lon, lat = station
-                        identity = (
-                            (network, ident)
-                            if ident is not None
-                            else (network, None, lon, lat)
-                        )
-                        if identity in identities and identities[identity] != station:
-                            raise ValueError(
-                                'station identity has conflicting name, elevation or position'
-                            )
-                        identities[identity] = station
-                        key = stations.setdefault(station, len(stations) + 1)
-                        for observation in values:
-                            copy.write_row((key, *observation))
-                        missing += nulls
-                        observations += len(values)
-                        records += 1
-                    except (
-                        ValueError,
-                        KeyError,
-                        TypeError,
-                        AttributeError,
-                        OverflowError,
-                    ) as exc:
-                        raise ValueError(f'{path}:{line_number}: {exc}') from exc
-                    if records % 100000 == 0:
-                        print(
-                            f'{path.name}: {records:,} records processed',
-                            file=sys.stderr,
-                        )
-        if records == 0:
-            raise ValueError(f'{path}: no records found')
-        conn.execute(
-            'CREATE TEMP TABLE meteo_import_station_map (local_key int4 PRIMARY KEY, pkid int4) ON COMMIT DROP'
-        )
-        station_count = 0
-        for station, key in stations.items():
+    parsed = Parsed(metadata=dict(catalog_sha256=catalog.sha256, catalog_retrieved_on=catalog.retrieved_on))
+    metadata_by_code = {}
+    missing = 0
+    text, reader = open_text(path)
+    with text:
+        for line_number, line in enumerate(text, 1):
+            if not line.strip():
+                continue
+            try:
+                station, values, nulls = parse_record(json.loads(line), catalog)
+            except (ValueError, KeyError, TypeError, AttributeError, OverflowError) as exc:
+                raise ValueError(f'{path}:{line_number}: {exc}') from exc
+            parsed.rows_read += 1
+            missing += nulls
             network, ident, name, elevation, lon, lat = station
-            rows = conn.execute(
-                '''SELECT pkid, display_name, elevation, ST_X(geom), ST_Y(geom)
-                FROM staging.sir_station WHERE source='meteohub' AND network=%s
-                AND external_id IS NOT DISTINCT FROM %s
-                AND (%s::text IS NOT NULL OR (ST_X(geom)=%s AND ST_Y(geom)=%s))''',
-                (network, ident, ident, lon, lat),
-            ).fetchall()
-            if len(rows) > 1:
-                raise ValueError(f'ambiguous existing station: {network}/{name}')
-            if rows:
-                pkid, old_name, old_elevation, old_lon, old_lat = rows[0]
-                if (old_name, old_elevation, old_lon, old_lat) != (
-                    name,
-                    elevation,
-                    lon,
-                    lat,
-                ):
-                    raise ValueError(
-                        f'existing station metadata differs: {network}/{name}'
-                    )
-            else:
-                pkid = conn.execute(
-                    '''INSERT INTO staging.sir_station
-                    (source,network,external_id,display_name,elevation,geom)
-                    VALUES ('meteohub',%s,%s,%s,%s,ST_SetSRID(ST_MakePoint(%s,%s),4326)) RETURNING pkid''',
-                    station,
-                ).fetchone()[0]
-                station_count += 1
-            conn.execute(
-                'INSERT INTO meteo_import_station_map VALUES (%s,%s)', (key, pkid)
-            )
-        codes = [
-            row[0]
-            for row in conn.execute('SELECT DISTINCT code FROM meteo_import_stage')
-        ]
-        catalog_counts = ensure_variables(conn, codes, catalog)
-        conn.execute(
-            '''CREATE TEMP TABLE meteo_import_values ON COMMIT DROP AS
-            SELECT DISTINCT m.pkid AS fk_sir_station, v.pkid AS fk_sir_variable,
-                s.observed_at,s.value,s.level_type,s.level_value,s.level_type2,s.level_value2,s.timerange,s.reliable
-            FROM meteo_import_stage s JOIN meteo_import_station_map m ON m.local_key=s.station_key
-            JOIN staging.sir_variable v ON v.code=s.code'''
-        )
-        key_columns = 'fk_sir_station,fk_sir_variable,observed_at,level_type,level_value,level_type2,level_value2,timerange'
-        conflict = conn.execute(
-            f'''SELECT 1 FROM meteo_import_values GROUP BY {key_columns}
-            HAVING count(*) > 1 LIMIT 1'''
-        ).fetchone()
-        if conflict:
-            raise ValueError(
-                'conflicting values for the same observation inside the file'
-            )
-        condition = ' AND '.join(
-            (
-                f'o.{c} = s.{c}'
-                if c in ('fk_sir_station', 'fk_sir_variable', 'observed_at')
-                else f'o.{c} IS NOT DISTINCT FROM s.{c}'
-            )
-            for c in key_columns.split(',')
-        )
-        conflict = conn.execute(
-            f'''SELECT 1 FROM meteo_import_values s JOIN staging.sir_observation o
-            ON {condition} WHERE o.value IS DISTINCT FROM s.value
-            OR o.reliable IS DISTINCT FROM s.reliable LIMIT 1'''
-        ).fetchone()
-        if conflict:
-            raise ValueError(
-                'file conflicts with stored observations; no data overwritten'
-            )
-        inserted = conn.execute(
-            '''INSERT INTO staging.sir_observation
-            (fk_sir_station,fk_sir_variable,observed_at,value,level_type,level_value,
-             level_type2,level_value2,timerange,reliable)
-            SELECT * FROM meteo_import_values ON CONFLICT DO NOTHING'''
-        ).rowcount
-    return dict(
-        file=str(path.resolve()),
-        sha256=digest.hexdigest(),
-        records=records,
-        observations=observations,
-        missing_values=missing,
-        stations_inserted=station_count,
-        **catalog_counts,
-        catalog_sha256=catalog.sha256,
-        catalog_retrieved_on=catalog.retrieved_on,
-        observations_inserted=inserted,
-        duplicates_skipped=observations - inserted,
-        imported_at=datetime.now(timezone.utc).isoformat(),
-    )
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        'files', type=Path, nargs='*', help='MeteoHub v0.1 JSON Lines files'
-    )
-    parser.add_argument(
-        '--catalog',
-        type=Path,
-        default=DEFAULT_CATALOG,
-        help='Verified local WMO catalog',
-    )
-    mode = parser.add_mutually_exclusive_group()
-    mode.add_argument(
-        '--sync-catalog',
-        action='store_true',
-        help='Update existing variable metadata without importing files',
-    )
-    mode.add_argument(
-        '--validate-only',
-        action='store_true',
-        help='Parse files without connecting to PostgreSQL',
-    )
-    args = parser.parse_args()
-    if args.sync_catalog and args.files:
-        parser.error('--sync-catalog does not accept input files')
-    if not args.sync_catalog and not args.files:
-        parser.error('at least one input file is required')
-    try:
-        catalog = load_catalog(args.catalog)
-        if args.validate_only:
-            for path in args.files:
-                count = missing = 0
-                with path.open('rb') as source:
-                    for line_number, line in enumerate(source, 1):
-                        if not line.strip():
-                            continue
-                        try:
-                            _, values, nulls = parse_record(json.loads(line), catalog)
-                        except (
-                            ValueError,
-                            KeyError,
-                            TypeError,
-                            AttributeError,
-                            OverflowError,
-                        ) as exc:
-                            raise ValueError(f'{path}:{line_number}: {exc}') from exc
-                        count += len(values)
-                        missing += nulls
-                if count == 0:
-                    raise ValueError(f'{path}: no non-null observations found')
-                print(
-                    json.dumps(
-                        dict(file=str(path), observations=count, missing_values=missing)
-                    )
+            if network != NETWORK:
+                parsed.unsupported += len(values)
+                continue
+            code = station_code(lon, lat)
+            meta = Station(code, name, None if elevation is None else float(elevation), lon, lat)
+            previous = metadata_by_code.setdefault(code, meta)
+            if (previous.display_name, previous.elevation) != (meta.display_name, meta.elevation):
+                # Collocated stations with different metadata: resolve manually.
+                parsed.rejected_stations.add(code)
+            for descriptor, stamp, value, lt, lv, lt2, lv2, timerange, _ in values:
+                mapping = None
+                if lt2 is None and lv2 is None:
+                    mapping = SIR_MAPPING.get((descriptor, lt, lv, tuple(timerange)))
+                if mapping is None:
+                    parsed.unsupported += 1
+                    continue
+                variable, context, unit, divisor, offset = mapping
+                converted = (
+                    value / divisor + offset if catalog.require(descriptor).unit.code == unit else None
                 )
-        else:
-            import psycopg
+                parsed.measurements.append(
+                    (line_number, code, stamp, variable, context, converted, None, None)
+                )
+    parsed.stations = metadata_by_code
+    parsed.metadata['missing_values'] = missing
+    if parsed.rows_read == 0:
+        raise ValueError(f'{path}: no records found')
+    return parsed, reader.digest.hexdigest()
 
-            # libpq PG* variables override local development defaults; passwords stay out of argv.
-            with psycopg.connect(
-                host=os.getenv('PGHOST', '127.0.0.1'),
-                port=os.getenv('PGPORT', os.getenv('UHAI_DB_PORT', '5432')),
-                dbname=os.getenv('PGDATABASE', 'uhai'),
-                user=os.getenv('PGUSER', 'uhai'),
-                password=os.getenv(
-                    'PGPASSWORD', os.getenv('UHAI_DB_PASSWORD', 'uhai_dev_only')
-                ),
-                connect_timeout=10,
-                autocommit=True,
-            ) as conn:
-                if args.sync_catalog:
-                    print(
-                        json.dumps(sync_existing_variables(conn, catalog)), flush=True
-                    )
-                else:
-                    for path in args.files:
-                        print(json.dumps(import_file(conn, path, catalog)), flush=True)
-        return 0
-    except Exception as exc:
-        print(f'Import failed: {exc}', file=sys.stderr)
-        return 1
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('files', type=Path, nargs='+', help='MeteoHub v0.1 JSON Lines files')
+    parser.add_argument('--catalog', type=Path, default=DEFAULT_CATALOG, help='Verified local WMO catalog')
+    add_common_arguments(parser)
+    args = parser.parse_args(argv)
+    catalog = load_catalog(args.catalog)
+    return run(SOURCE, lambda path: parse_file(path, catalog), args.files,
+               check_only=args.check_only, env_file=args.env_file, report=args.report)
 
 
 if __name__ == '__main__':

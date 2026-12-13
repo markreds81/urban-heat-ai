@@ -7,7 +7,7 @@ without depending on the web layer (see README.md, "Struttura").
 
 Reads only the operational tables ``uhai.meteo_source``, ``meteo_network``,
 ``meteo_station``, ``meteo_variable``, ``meteo_context`` and
-``meteo_observation``; never ``staging.*``. A request's variable code is
+``meteo_observation``. A request's variable code is
 resolved through the catalog with a bound parameter - never mapped to a
 column name or a hardcoded pkid - and every query filters that variable
 before selecting or counting observations.

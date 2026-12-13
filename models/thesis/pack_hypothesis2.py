@@ -30,7 +30,7 @@ from models.thesis.pack_exploratory import (
 
 # Key -> (directory, file listing the artifacts).
 # Runs written by models/run_all.sh with the same tag (directory suffix).
-TAG = "20261212"
+TAG = "20261213"
 
 
 def runs(tag):

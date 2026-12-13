@@ -6,9 +6,9 @@
 \set ON_ERROR_STOP on
 BEGIN;
 
--- Data providers and their networks, required by the source imports
--- (staging.import_sir, staging.import_skytel, staging.import_itis,
--- staging.import_airqino2).
+-- Data providers and their networks, required by the source importers
+-- (importers/import_meteohub.py, import_skytel.py, import_itis.py,
+-- import_airqino.py).
 INSERT INTO uhai.meteo_source (code, display_name) VALUES
     ('MH', 'MeteoHub'),
     ('SKYTEL', 'SkyTel Arezzo'),

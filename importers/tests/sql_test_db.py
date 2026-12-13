@@ -1,5 +1,5 @@
 """Disposable PostgreSQL database initialized with the database/init/*.sql files,
-for the SQL import tests. Run from the repository root with the development
+for the importer tests. Run from the repository root with the development
 Docker database available; never touches the real ``uhai`` data.
 """
 
@@ -73,26 +73,6 @@ class DisposableDatabase:
         return psycopg.connect(dbname=self.name, autocommit=True, **CONFIG)
 
 
-IMPORT_COLUMNS = (
-    'rows_read',
-    'rows_loaded',
-    'rows_rejected',
-    'measurements_inserted',
-    'measurements_duplicate',
-    'measurements_invalid',
-    'measurements_conflict',
-    'measurements_unsupported',
-    'stations_inserted',
-    'coordinates_updated',
-    'coordinate_conflicts',
-)
-
-
-def run_import(conn: psycopg.Connection, call: str) -> dict:
-    """An import call's single result row as a dict (see IMPORT_COLUMNS)."""
-    return dict(zip(IMPORT_COLUMNS, conn.execute(call).fetchone()))
-
-
 def long_rows(conn: psycopg.Connection) -> list[tuple]:
     """(station code, variable, context, UTC observed_at text, value) of every observation."""
     return conn.execute(
@@ -104,8 +84,3 @@ def long_rows(conn: psycopg.Connection) -> list[tuple]:
         JOIN uhai.meteo_context c ON c.pkid = o.fk_meteo_context
         ORDER BY 1, 2, 4'''
     ).fetchall()
-
-
-def table_rows(conn: psycopg.Connection, table: str) -> list[tuple]:
-    """Every row of a staging table as text, for before/after comparisons."""
-    return conn.execute(f'SELECT t::text FROM {table} t ORDER BY 1').fetchall()

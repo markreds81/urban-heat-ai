@@ -6,7 +6,7 @@
 # Usage, from the repository root:
 #   UHAI_PROJECT_DIR="/path/to/Vault/UHAI/Arezzo" sh models/run_all.sh <tag> [direct|ab|lst|all]
 #
-# <tag> is the suffix of the new run directories, e.g. 20261212.
+# <tag> is the suffix of the new run directories, e.g. 20261213.
 # UHAI_PROJECT_DIR is the original QGIS project folder (rasters, ISPRA, DSM).
 # The static grid layer AREZZO_STATIC_COVARIATES_100M must already be
 # registered (models.direct.prepare_static, run once).
