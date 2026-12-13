@@ -83,7 +83,7 @@ Descrive lo stato attuale; la storia del lavoro è nella cronologia Git.
 - Mantenere le modifiche nell'ambito richiesto e riportare ciò che si è
   lasciato fuori e perché.
 - Verificare prima di dichiarare concluso un lavoro: i test della parte
-  toccata (vedere i README delle cartelle) e, per il frontend, `npm install`,
+  toccata (sezione «Test» di `README.md`) e, per il frontend, `npm install`,
   `npm run typecheck`, `npm run lint`, `npm run build` in `frontend/`.
 - **Non fare commit né push** senza una richiesta esplicita; non modificare la
   configurazione dei remote Git.
@@ -94,24 +94,22 @@ Descrive lo stato attuale; la storia del lavoro è nella cronologia Git.
 - Nella documentazione restano invariati dati, valori numerici, soglie, unità,
   formule, comandi, blocchi di codice, identificatori, percorsi, nomi di file,
   URL e nomi definiti da codice, database, API o prodotti esterni.
+- **Un solo documento.** Tutta la documentazione del progetto sta in
+  `README.md` nella radice, senza ripetizioni tra le sezioni; non si creano
+  altri file Markdown nelle sottocartelle. Fanno eccezione questo file e il
+  protocollo `models/lst_fusion/PROTOCOLLO_IPOTESI_2.md`.
 - **La documentazione descrive lo stato attuale**: niente cronologia delle
   sperimentazioni o dei passaggi intermedi; `README.md` descrive solo ciò che è
-  implementato e mette il lavoro futuro nella sezione Roadmap.
+  implementato e mette il lavoro futuro nella sezione «Limiti e roadmap».
 - Preferire la chiarezza all'astuzia: il repository è anche un materiale
   didattico.
 
 ## Organizzazione del repository
 
-| Cartella | Contenuto |
-| --- | --- |
-| `database/` | Schema canonico (`init/01-schema.sql`, `02-functions.sql`, `03-data.sql`) e documentazione del modello dati |
-| `importers/` | Importazione di MeteoHub (SIR), consegne Sentinel-2, Landsat e Sentinel-3, riferimenti QGIS; ambiente `.venv` |
-| `audits/` | Verifiche in sola lettura sui dati del database |
-| `models/` | Modelli della tesi (`lst_fusion/`, `ab/`, `direct/`, `shared/`, `thesis/`, `tests/`); ambiente unico `models/.venv` |
-| `backend/` | API FastAPI di sola lettura |
-| `frontend/` | Web GIS React + OpenLayers |
-
-I dettagli di ciascuna parte sono nel README della cartella.
+Struttura delle cartelle, architettura, ambienti e comandi sono descritti in
+`README.md` («Organizzazione del repository», «Avvio e ambienti»). Gli
+ambienti sono tre: `.venv` (importer, verifiche, backend), `models/.venv`
+(modelli) e `frontend/node_modules` (Web GIS).
 
 ## Database
 
@@ -165,7 +163,7 @@ I dettagli di ciascuna parte sono nel README della cartella.
   transazione.
 - **Dati già importati.** Osservazioni meteorologiche (SIR, ITIS, AirQino,
   SkyTel), consegne satellitari e riferimenti territoriali sono già nel
-  database (conteggi in `database/README.md`). **Non ripetere importazioni o
+  database (conteggi nella sezione «Contenuto attuale» di `README.md`). **Non ripetere importazioni o
   promozioni, non importare nuove sorgenti e non sostituire estrazioni** senza
   una richiesta esplicita del responsabile.
 - Vincoli specifici delle sorgenti:
@@ -181,7 +179,7 @@ I dettagli di ciascuna parte sono nel README della cartella.
     `staging.meteo_airqino` (estrazione aggregata) non va mai reimportata.
   - SkyTel: due stazioni Weather Underground, altezza non documentata; righe
     con temperatura e umidità entrambe 0 sono segnaposto e vengono rifiutate.
-    La sostituzione dell'estrazione segue la procedura in `database/README.md`.
+    La sostituzione dell'estrazione segue la procedura descritta in `README.md` (SkyTel).
   - Colonne ITIS diverse da temperatura e umidità e SIR B13012 restano nello
     staging finché significato, unità e intervallo non sono documentati.
 
@@ -226,7 +224,7 @@ I dettagli di ciascuna parte sono nel README della cartella.
   diverso, non usare il confine comunale come maschera rurale e non
   considerare rurale l'intero territorio non urbano.
 - I layer QGIS originali sono conservati nel CRS nativo EPSG:3003 con la loro
-  provenienza (`database/QGIS_REFERENCE.md`).
+  provenienza (sezione «Riferimenti territoriali» di `README.md`).
 
 ## Modelli
 

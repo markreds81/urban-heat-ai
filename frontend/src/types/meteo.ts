@@ -2,8 +2,8 @@
  * Mirrors backend/app/schemas/meteo.py and schemas/common.py exactly.
  * These are observed station measurements: not LST, not a UHI indicator,
  * not AI output. Values arrive already in the unit of their variable (e.g.
- * °C, %, hPa) and are never converted here (see backend/README.md, "Units
- * and values").
+ * °C, %, hPa) and are never converted here (see README.md, "Unità,
+ * timestamp e paginazione").
  */
 
 /** One entry of the operational variable catalog (`uhai.meteo_variable`),
@@ -131,7 +131,7 @@ export interface AvailabilityBucketsOut {
  * would use, without fetching every feature. `window_station_count` always
  * includes every station counted by `exact_station_count` (a match at
  * exactly `at` is also inside `[at - max_age_seconds, at]`) - see
- * backend/README.md, "Temporal availability: buckets and instant summary".
+ * README.md, "Disponibilità".
  */
 export interface InstantAvailabilityOut {
   variable: VariableOut

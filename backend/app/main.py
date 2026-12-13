@@ -2,8 +2,8 @@
 
 This module is the only place that wires app.services/app.db to HTTP. A
 future AI module must not import from here or from fastapi/starlette at all;
-it should depend on app.services and app.db directly (see backend/README.md,
-"AI module boundary").
+it should depend on app.services and app.db directly (see README.md,
+"Struttura" under "API del backend").
 """
 from __future__ import annotations
 

@@ -39,7 +39,7 @@ export interface AvailabilityCalendarController {
  * daily station/observation counts for the displayed month, an hour grid
  * for whichever day is selected, and a summary of the currently selected
  * instant (exact vs. within-tolerance station counts) - all computed in the
- * database (see backend/README.md, "Temporal availability"), never by
+ * database (see README.md, "Disponibilità"), never by
  * downloading observations to count client-side.
  *
  * This reacts to the *in-preparation* selection (`variableCode`, `atInput`,

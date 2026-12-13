@@ -23,7 +23,7 @@ services:
     restart: unless-stopped
 
   # Optional containerized backend; not started by a plain `docker compose up`.
-  # Local `uvicorn --reload` against the venv (see backend/README.md) remains
+  # Local `uvicorn --reload` against the venv (see README.md, "Avvio e ambienti") remains
   # the primary development workflow. Start this with:
   #   docker compose --profile backend up -d --wait
   api:

@@ -1,7 +1,7 @@
 /**
  * Explicit UTC handling for the `at`/`start`/`end` timestamps this sprint
- * sends to and reads from the backend (see backend/README.md, "Timestamps,
- * intervals, bounding boxes, pagination"). A `datetime-local` HTML input
+ * sends to and reads from the backend (see README.md, "Unità,
+ * timestamp e paginazione"). A `datetime-local` HTML input
  * carries no time zone at all; every function here treats its value as UTC
  * on purpose, never the browser's local zone (`new Date(string)` without a
  * zone, or `Date#toLocaleString`, would silently use the local zone
@@ -34,7 +34,7 @@ export function datetimeLocalToUtcIso(value: string): string | null {
 
 /**
  * Formats an ISO timestamp (as returned by the API, always UTC — see
- * backend/README.md) as a `datetime-local` input value, reading UTC
+ * README.md, "Unità, timestamp e paginazione") as a `datetime-local` input value, reading UTC
  * calendar fields explicitly rather than the local ones.
  */
 export function utcIsoToDatetimeLocal(iso: string): string {
@@ -107,8 +107,8 @@ export function utcMonthStartIso({ year, month }: UtcMonth): string {
 }
 
 /** UTC midnight of the first day of the month *after* `month` - the
- * half-open range end matching `utcMonthStartIso` (see backend/README.md,
- * "Temporal availability"). */
+ * half-open range end matching `utcMonthStartIso` (see README.md,
+ * "Disponibilità"). */
 export function utcMonthEndIso(month: UtcMonth): string {
   return utcMonthStartIso(shiftUtcMonth(month, 1))
 }

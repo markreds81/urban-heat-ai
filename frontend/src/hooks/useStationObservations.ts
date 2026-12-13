@@ -6,7 +6,7 @@ import { createLatestRequestGuard } from '../utils/latestRequest'
 import { datetimeLocalToUtcIso, utcIsoToDatetimeLocal } from '../utils/utcTime'
 
 /** Requests one page at a time (the backend's own default; see
- * backend/README.md) and keeps accumulating until either the series is
+ * README.md, "Unità, timestamp e paginazione") and keeps accumulating until either the series is
  * complete or `MAX_CHART_POINTS` is exceeded - never a silent partial
  * result presented as complete. */
 const MAX_CHART_POINTS = 2000

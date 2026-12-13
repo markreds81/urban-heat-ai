@@ -1,7 +1,7 @@
 /**
  * A simple, explicitly non-scientific value-to-colour scale for the
  * observations layer, computed from whatever data is currently loaded (see
- * backend/README.md; the API never says a data point is "hot" or "cold").
+ * README.md, "API del backend"; the API never says a data point is "hot" or "cold").
  * This is a plain linear colour gradient over the loaded values' min/max,
  * not an interpolation, heatmap, or risk/health threshold of any kind.
  */

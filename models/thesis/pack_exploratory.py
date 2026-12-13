@@ -20,7 +20,7 @@ import pandas as pd
 
 from models.shared.common import log, save_json, sha
 
-# Final runs (see models/ab/README.md). Key -> (directory, manifest file).
+# Final runs (see README.md, "Scomposizione della SUHI in due componenti (A + B)"). Key -> (directory, manifest file).
 # Runs written by models/run_all.sh with the same tag (directory suffix).
 TAG = "20261212"
 

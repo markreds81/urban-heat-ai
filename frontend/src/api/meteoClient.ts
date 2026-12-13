@@ -1,5 +1,5 @@
 /**
- * Typed client for the backend read API (backend/README.md). Every call
+ * Typed client for the backend read API (README.md, "API del backend"). Every call
  * returns an `ApiResult`, never throws, and distinguishes:
  *
  * - `network`: the backend could not be reached at all (down, wrong URL,

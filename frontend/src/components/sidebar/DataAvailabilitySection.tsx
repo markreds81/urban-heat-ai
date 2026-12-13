@@ -26,8 +26,8 @@ function bucketLabel(bucket: TimeBucketOut, timeLabel: string): string {
  * conveyed by colour alone (keyboard and screen-reader accessible). Below
  * both, the instant summary distinguishes an exact match at the selected
  * reference instant from "anywhere within the tolerance window" - two
- * different, easily conflated questions (see backend/README.md, "Temporal
- * availability").
+ * different, easily conflated questions (see README.md,
+ * "Disponibilità").
  */
 export function DataAvailabilitySection({ controller, scope }: DataAvailabilitySectionProps) {
   return (

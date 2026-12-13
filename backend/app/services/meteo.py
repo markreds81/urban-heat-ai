@@ -3,7 +3,7 @@
 Framework-agnostic: functions take a psycopg AsyncConnection and plain
 values, and return plain dicts/pydantic models. No FastAPI import here, so a
 future independent AI module can reuse this module and app.db directly
-without depending on the web layer (see backend/README.md).
+without depending on the web layer (see README.md, "Struttura").
 
 Reads only the operational tables ``uhai.meteo_source``, ``meteo_network``,
 ``meteo_station``, ``meteo_variable``, ``meteo_context`` and
@@ -364,7 +364,7 @@ async def get_availability_buckets(
     network: str | None, source: str | None, spatial: SpatialScope = ENTIRE_NETWORK, max_buckets: int,
 ) -> AvailabilityBucketsOut:
     """Daily/hourly `[start, end)` distribution for the calendar and hour
-    grid (see backend/README.md): one query, aggregated in the database -
+    grid (see README.md, "Disponibilità"): one query, aggregated in the database -
     the caller asks once per displayed month or day, never once per cell.
     Empty buckets are included explicitly (`LEFT JOIN` below), not omitted.
     Only observations of the variable are counted.
