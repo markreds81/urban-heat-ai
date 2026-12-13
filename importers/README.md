@@ -1,445 +1,214 @@
 # Importer dei dati
 
-Questa cartella contiene il codice che carica i dati nel database PostgreSQL/
-PostGIS di UHAI:
+Codice che carica i dati nel database PostgreSQL/PostGIS
+([database/README.md](../database/README.md)):
 
 | File | Cosa importa | Destinazione |
 | --- | --- | --- |
 | `import_meteohub.py`, `meteo_catalog.py`, `catalogs/` | esportazioni MeteoHub (SIR) in JSON Lines | `staging.sir_*` |
-| `import_sentinel2.py` | consegne Sentinel-2 L2A (CSV/gzip + JSON) | `uhai.satellite_*`, `uhai.sentinel2_observation` |
+| `import_sentinel2.py` | consegne Sentinel-2 L2A (CSV/gzip e JSON) | `uhai.satellite_*`, `uhai.sentinel2_observation` |
 | `thermal_import.py`, `import_landsat.py`, `import_sentinel3.py` | consegne Landsat C2 L2SP e Sentinel-3 SLSTR LST | `uhai.satellite_*`, `uhai.landsat_observation`, `uhai.sentinel3_observation` |
-| `import_qgis_reference.py`, `verify_qgis_reference.py` | riferimenti territoriali del progetto QGIS di Arezzo | `uhai.territorial_*` |
+| `import_qgis_reference.py`, `verify_qgis_reference.py` | riferimenti territoriali del progetto QGIS dell'area di studio | `uhai.territorial_*` |
 
-La promozione dei dati meteorologici da `staging` al modello operativo lungo
-in `uhai` non avviene qui: è una chiamata SQL separata (`staging.import_sir()`
-e simili, vedere [database/README.md](../database/README.md)); in `tests/` ci
-sono i suoi test. Gli audit in sola lettura sono in [audits/](../audits/README.md).
-Eseguire le importazioni solo su richiesta esplicita; l'inizializzazione del
-database non carica dati.
+I dati meteorologici delle altre reti (ITIS, AirQino, SkyTel) arrivano come
+tabelle grezze in `staging`; il passaggio dallo staging al modello operativo
+avviene con funzioni SQL (`staging.import_sir()` e simili, vedere
+[database/README.md](../database/README.md#funzioni-di-importazione-da-staging)),
+i cui test sono in `tests/`. Le importazioni si eseguono solo su richiesta
+esplicita: l'inizializzazione del database non carica dati.
 
-## Dipendenze
+## Ambiente
 
-Python 3.11 o successivo. Tutti gli importer, tranne quelli QGIS, richiedono
-solo psycopg 3; i controlli offline (`--check-only`, `--validate-only`) usano
-la sola libreria standard. Gli importer QGIS usano anche NumPy, rasterio,
-pyogrio, shapely e pyproj, con le stesse versioni di `models/requirements.txt`.
-Tutto è in `requirements.txt`. Dalla radice del repository:
+Python 3.11. Gli importer MeteoHub e satellitari richiedono solo psycopg 3, e
+i loro controlli offline (`--check-only`, `--validate-only`) la sola libreria
+standard. Gli importer QGIS usano anche NumPy, rasterio, pyogrio, shapely e
+pyproj, con le stesse versioni di `models/requirements.txt`; le loro wheel
+includono GDAL, GEOS e PROJ. Dalla radice del repository:
 
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -r importers/requirements.txt
 ```
 
-rasterio e pyogrio includono la propria libreria GDAL: non servono un GDAL di
-sistema né il Python di un'applicazione GIS.
+Connessione: variabili `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`,
+`PGPASSWORD` (anche `UHAI_DB_PORT`, `UHAI_DB_PASSWORD`), con i valori
+predefiniti del servizio di sviluppo. Gli importer satellitari leggono anche
+il file `.env` del repository (`--env-file`); i valori già presenti
+nell'ambiente prevalgono. Le password non si passano mai come argomenti.
 
-## Importer MeteoHub JSON Lines
+## MeteoHub (SIR)
 
 ```bash
-# The database must match database/init/*.sql; see database/README.md.
 .venv/bin/python importers/import_meteohub.py --validate-only /path/to/export.json
 .venv/bin/python importers/import_meteohub.py /path/to/export.json
-# Multiple files or shell-expanded paths are accepted:
 .venv/bin/python importers/import_meteohub.py /path/to/exports/*.json
 ```
 
-Un volume dati Compose nuovo esegue automaticamente i file database/init/*.sql,
-caricando solo i fornitori, le reti, le variabili e i contesti fissi. Durante
-la modellazione non si mantiene uno storico delle migrazioni. Non rieseguire
-l'inizializzazione su un database esistente e non cancellarne il volume.
+### Formato e significato
 
-I valori di connessione predefiniti corrispondono al servizio Compose di
-sviluppo. Si possono sovrascrivere con `PGHOST`, `PGPORT`, `PGDATABASE`,
-`PGUSER`, `PGPASSWORD`; sono supportati anche `UHAI_DB_PORT` e
-`UHAI_DB_PASSWORD`. Le password non si passano come argomenti da riga di comando.
-
-### Input supportato e significato scientifico
-
-L'esportazione MeteoHub fornita è in formato **JSON Lines**, un oggetto della
-versione `0.1` per riga, nonostante il suffisso `.json`. L'importer legge le
-righe in streaming e usa COPY di PostgreSQL verso tabelle di staging temporanee.
-Non accetta array JSON arbitrari.
+L'esportazione MeteoHub è in formato **JSON Lines** (un oggetto della
+versione `0.1` per riga, nonostante il suffisso `.json`), letto in streaming e
+caricato con COPY verso tabelle temporanee.
 
 - `network`, `ident`, B01019 e B07030 corrispondono a rete, identificativo
-  esterno, nome ed elevazione in metri. La sorgente è `meteohub`.
+  esterno, nome e quota in metri; la sorgente è `meteohub`.
 - Longitudine e latitudine intere sono divise per 100000 e memorizzate come
-  punti WGS84 EPSG:4326 (prima la longitudine). B05001/B06001 vengono
-  controllati quando presenti.
-- `date` con fuso orario viene normalizzata in UTC. I timestamp senza fuso
-  orario sono rifiutati.
+  punti EPSG:4326; B05001/B06001 vengono controllati quando presenti.
+- `date` con fuso orario è normalizzata in UTC; timestamp senza fuso sono
+  rifiutati.
 - Sono osservazioni solo le variabili nei contesti di misura; i metadati di
-  stazione e di calendario non sono misure.
-- I valori sono copiati senza conversione di unità, temperatura compresa. I
-  codici delle variabili sono risolti con il
-  [sottoinsieme verificato della WMO Table B](catalogs/README.md).
-  `staging.sir_variable.fk_sir_unit` fa riferimento a una tabella condivisa
-  `staging.sir_unit`; i nomi WMO completano i nomi di variabile mancanti. FXY è
-  generato dal codice MeteoHub. Descrittori sconosciuti o unità esistenti in
-  conflitto interrompono il file. I valori restano nelle unità WMO: 305.35 K
-  resta 305.35 e i Pa non sono convertiti in hPa.
-- Entrambe le coppie di livelli e tutti e tre gli elementi di `timerange` sono
-  conservati invariati. I valori di livello non sono convertiti in metri.
-  L'indice di unicità delle osservazioni include questo contesto, quindi valori
-  istantanei e cumulati restano distinti.
+  stazione e di calendario non lo sono.
+- I valori sono copiati **senza conversione di unità**: 305.35 K resta 305.35
+  e i Pa non diventano hPa. I codici sono risolti con il
+  [sottoinsieme verificato della WMO Table B](catalogs/README.md); descrittori
+  sconosciuti o unità in conflitto interrompono il file.
+- Entrambe le coppie di livelli e i tre elementi di `timerange` sono
+  conservati invariati, quindi valori istantanei e cumulati restano distinti.
 - Le misure nulle sono contate e scartate, mai sostituite con zero.
-  L'affidabilità resta sconosciuta (NULL): il campione non contiene flag di
-  qualità. Attributi non vuoti generano un errore esplicito finché il loro
-  significato non è stato mappato.
+  L'affidabilità resta NULL (la sorgente non fornisce flag di qualità);
+  attributi non vuoti generano un errore finché il loro significato non è
+  mappato.
 
 Le stazioni sono riconosciute per sorgente, rete e identificativo esterno,
-oppure per sorgente, rete e coordinate quando `ident` è nullo. Nomi, elevazioni
-o posizioni in conflitto generano un errore invece di unire silenziosamente le
-stazioni. Nessun identificativo esterno viene inventato.
+oppure per sorgente, rete e coordinate quando `ident` è nullo, come in tutte
+le stazioni SIR attuali: è un criterio interno, non un codice ufficiale del
+fornitore. Nomi, quote o posizioni in conflitto generano un errore.
 
-### Transazioni, provenienza e importazioni ripetute
+### Transazioni e ricevute
 
-Una transazione per file: un record non valido o un valore memorizzato in
-conflitto annulla l'intero file. I file importati in precedenza con successo
-restano confermati. Le osservazioni ripetute identiche vengono saltate, anche
-con livelli NULL; valori diversi per la stessa identità generano un errore
-invece di sovrascrivere i dati originali. Le importazioni serializzano le
-scritture sulle tabelle per evitare stazioni duplicate in concorrenza.
-Pianificare le importazioni lontano da altre scritture. I salti nelle sequenze
-PostgreSQL dopo rollback o conflitti sono normali.
+Ogni file è una transazione: un record non valido o un valore in conflitto
+con quello memorizzato annulla l'intero file, mentre i file già confermati
+restano. Le osservazioni identiche ripetute vengono saltate; valori diversi
+per la stessa identità sono un errore, mai una sovrascrittura.
 
-I file grezzi sono in sola lettura e vanno conservati. Ogni file confermato
-stampa una ricevuta JSON con percorso assoluto, SHA-256, ora di importazione
-UTC, conteggi, SHA-256 esatto del catalogo e data in cui è stato recuperato.
-Salvare lo stdout accanto alla sorgente invariata, per esempio
-`... >> data/meteohub-import-receipts.jsonl`; avanzamento ed errori vanno su
-stderr. Il file grezzo conserva tutti i metadati della sorgente, compresi i
-campi non rappresentati nel modello relazionale. L'ora di acquisizione della
-sorgente e la licenza non sono presenti nel campione: conservare separatamente
-la richiesta di estrazione originale e la licenza del fornitore. L'ora di
-importazione non è l'ora di acquisizione.
+Ogni file confermato stampa una ricevuta JSON (percorso, SHA-256, ora di
+importazione UTC, conteggi, SHA-256 e data del catalogo), da accumulare
+accanto alle sorgenti, per esempio in `data/meteohub-import-receipts.jsonl`;
+avanzamento ed errori vanno su stderr. Il file registra le esecuzioni: lo
+stesso file può comparire più volte (`observations_inserted` e
+`duplicates_skipped` distinguono una prima importazione da una riesecuzione).
+I file grezzi vanno conservati in sola lettura, insieme alla richiesta di
+estrazione e alla licenza del fornitore, che non sono nel file.
 
-`--validate-only` controlla il parsing e la copertura del catalogo senza
-connettersi al database; i controlli di identità e conflitto sul database
-avvengono solo durante l'importazione vera e propria. In caso di errore il
-processo restituisce un codice diverso da zero. Se si interrompe dopo il commit
-ma prima di scrivere la ricevuta, basta rieseguire il file, senza rischi.
+`--validate-only` controlla parsing e copertura del catalogo senza
+connettersi al database. `--sync-catalog` completa unità e nomi delle
+variabili già presenti nello staging senza toccare le osservazioni; unità in
+conflitto o codici non supportati falliscono in modo atomico. `--catalog`
+seleziona un'altra istantanea verificata del catalogo.
 
-### Metadati completi per le osservazioni esistenti
-
-Dopo aver importato esplicitamente dati nello schema di staging attuale, i
-metadati del catalogo per le variabili esistenti si sincronizzano con:
+## Consegne satellitari
 
 ```bash
-.venv/bin/python importers/import_meteohub.py --sync-catalog
+D="/path/to/delivery"   # the delivery folder
+.venv/bin/python importers/import_sentinel2.py --input "$D" --provider SIGEO --check-only
+.venv/bin/python importers/import_landsat.py --input "$D" --provider SIGEO --check-only
+.venv/bin/python importers/import_sentinel3.py --input "$D" --provider SIGEO --check-only
 ```
 
-Il comando risolve solo le variabili già presenti; non precarica il catalogo e
-non tocca le osservazioni. È ripetibile. Le unità esistenti compatibili sono
-riusate, unità e nomi mancanti sono completati e i nomi di variabile non nulli
-già presenti sono mantenuti. Associazioni di unità in conflitto o codici legacy
-non supportati falliscono in modo atomico; vanno esaminati esplicitamente invece
-di rietichettare misure storiche. Un alias legacy di unità (per esempio una
-grafia diversa) non viene considerato equivalente in modo implicito.
+Senza `--check-only` gli importer scrivono nel database; con l'opzione
+eseguono una validazione offline completa senza connettersi. `--report`
+scrive un nuovo file JSON e non ne sovrascrive mai uno esistente.
 
-`--catalog /path/to/catalog.json` seleziona un'altra corrispondenza locale
-verificata per validazione, importazione o sincronizzazione. Vedere la
-[documentazione del catalogo](catalogs/README.md) per gli URL delle fonti, le
-regole di estensione e la futura acquisizione automatica del catalogo.
+### Comportamento comune
 
-### Ricevute di importazione
+- **Lettura diretta, senza staging.** I CSV (anche `.csv.gz`, letti
+  direttamente) sono elaborati in streaming a batch limitati
+  (`--batch-size`, predefinito 100000 per Sentinel-2 e 50000 per Landsat e
+  Sentinel-3) e caricati con COPY nelle tabelle normalizzate.
+- **Metadati.** Ogni consegna ha un JSON di metadati: un sidecar per file
+  (`samples_*.json` per Sentinel-2, `<stem>_metadati.json` per Landsat e
+  Sentinel-3) oppure un catalogo di periodo (`*_metadati.json`) che descrive
+  tutti i file del periodo. Il JSON completo è conservato in ogni estrazione;
+  `--metadata` lo indica esplicitamente per un singolo file.
+- **Integrità.** Lo SHA-256 dei byte consegnati (il gzip, se compresso) è
+  calcolato in un passaggio preliminare e ricalcolato durante la lettura, per
+  rilevare modifiche. Gli hash dichiarati dal fornitore sono verificati quando
+  presenti (`impronte_sha256.txt` o `--checksum-file` per i file termici);
+  quando mancano, lo SHA-256 locale è un riferimento di integrità, non una
+  prova della consegna, e lo si annota nei `validation_notes`.
+- **Atomicità.** Ogni file è una transazione: acquisizioni, griglie, pixel,
+  osservazioni e completamento vengono annullati insieme in caso di dati
+  malformati, duplicati, hash o conteggi discordanti o errori del database. I
+  file già confermati restano; non esiste la ripresa parziale di un file.
+- **Riesecuzioni.** Una consegna completa identica viene saltata solo dopo
+  aver verificato contenuto e metadati; consegne incomplete o metadati in
+  conflitto sono un errore esplicito. Un advisory lock serializza le
+  importazioni.
+- **Nessuna elaborazione scientifica.** DN, valori calibrati, valori nulli,
+  validità e flag di qualità sono conservati; calibrazioni, formule e
+  contatori dichiarati sono verificati. Nessun filtro nubi, ricalibrazione,
+  ricampionamento o allineamento con le stazioni. Gli importer non accettano
+  mai scientificamente una consegna.
+- **Versioni sostituite.** Le acquisizioni dichiarate come superate
+  (`superseded`) generano un errore.
 
-`data/meteohub-import-receipts.jsonl` registra le esecuzioni, non una coda di
-file sorgente. Lo stesso file o hash può comparire più volte: leggere
-`observations_inserted` e `duplicates_skipped` per distinguere un'importazione
-iniziale da una riesecuzione idempotente. Le voci più vecchie si riferiscono al
-database precedente al reset. La voce del 2026-10-07 registra esplicitamente la
-destinazione `staging` e le tabelle `sir_*`. Non deduplicare questo storico
-delle esecuzioni solo perché i nomi dei file coincidono.
+### Sentinel-2 (`import_sentinel2.py`)
 
-Nell'estratto SIR importato il 2026-10-07 tutti i 735.411 record hanno
-ident=NULL. Le 405 stazioni hanno quindi external_id=NULL; l'importer le
-identifica tramite rete e coordinate e controlla i conflitti sugli altri
-metadati. Non inventare un identificativo esterno e non confondere questo
-criterio di ripiego con un codice di stazione verificato del fornitore. Le
-temperature in staging restano nelle unità originali, in kelvin.
+- Contratto L2A a 10 e 20 m in EPSG:32632; `--resolution 10 20` seleziona le
+  risoluzioni. Sono obbligatorie le mappe per risoluzione
+  `native_resolution_m`/`resampling`, `resampling_source = native` e
+  `nearest_tie = right-below`; la calibrazione è per acquisizione e SCL non è
+  scalata.
+- Con un catalogo di periodo, i file dichiarati si cercano per nome ovunque
+  sotto la cartella del catalogo (nomi duplicati sono un errore); i file
+  dichiarati ma assenti sono elencati come `missing` e fanno fallire
+  l'esecuzione, salvo `--allow-missing`. Il catalogo non dichiara hash per
+  file né `observation_id`, che si prende dal CSV (costante nel file).
+- Sono accettati gli ID Planetary Computer e Element84
+  (`S2C_32TQP_20260407_0_L2A`): gli Element84 hanno offset di calibrazione 0
+  (DN già armonizzato), i Planetary −0.1. Le riflettanze calibrate sono
+  confrontabili tra i due fornitori, i DN grezzi no.
+- Le griglie sono i tile sorgenti completi: l'origine si ricava dalla
+  trasformazione del ritaglio togliendo gli offset sorgenti; le dimensioni del
+  tile non si deducono mai dal ritaglio. L'impronta SHA-256 della griglia usa
+  srid, risoluzione, origine e rotazione. Ogni pixel è verificato rispetto al
+  ritaglio dichiarato; i duplicati sono rilevati con una bitmap per ritagli
+  fino a 200 milioni di celle.
+- Stato di validazione: 10 m `pending`; 20 m `flagged`, finché il
+  campionamento nearest «right-below» da 10 a 20 m dichiarato non è
+  verificato in modo indipendente.
 
-## Verifica
+### Landsat e Sentinel-3 (`thermal_import.py`)
+
+`import_landsat.py` e `import_sentinel3.py` condividono il motore
+`thermal_import.py`. Un file può descrivere più acquisizioni; il sidecar è
+`<stem>_metadati.json` sia per `x.csv` sia per `x.csv.gz`, e in una cartella
+il gzip prevale sul file non compresso. Una consegna il cui JSON dichiara
+l'altro prodotto viene saltata.
+
+- **Landsat.** Le scene arrivano in EPSG:32632 o EPSG:32633 (path 191): le
+  griglie mantengono il CRS nativo e il trigger dei pixel trasforma i centri
+  in EPSG:32632; altri CRS sono un errore. Conversione kelvin/Celsius,
+  coordinate affini dichiarate e ogni campo QA sono verificati rispetto al
+  JSON; i valori non sono calibrati due volte.
+- **Sentinel-3.** Si conservano riga e colonna locali e il centro nativo in
+  EPSG:4326, senza griglia regolare né impronta. Le codifiche possono
+  dipendere da `processing_baseline` (004/005); `swath_shape` è per granulo.
+  Coordinate ripetute, riempimenti cosmetici, pixel duplicati o non riempiti,
+  nubi e osservazioni notturne sono conservati; i codici grezzi di confidenza
+  (compreso 40, terra non riempita) non sono mai sostituiti con zero. I
+  duplicati riga/colonna sono rilevati per granulo.
+- Stato di validazione: `pending`.
+
+## Riferimenti territoriali QGIS
+
+`import_qgis_reference.py` memorizza i layer del progetto QGIS dell'area di
+studio come poligoni esatti nel CRS nativo, con gli hash delle sorgenti e gli
+stati 0/1/NoData separati; `verify_qgis_reference.py` ricostruisce la maschera
+rurale e la confronta pixel per pixel con la sorgente. Comandi e controlli
+sono in [database/QGIS_REFERENCE.md](../database/QGIS_REFERENCE.md#importazione-e-verifica).
+
+## Test
 
 ```bash
 .venv/bin/python -m unittest discover -s importers/tests -v
 UHAI_TEST_DB=1 .venv/bin/python -m unittest discover -s importers/tests -v
 ```
 
-I test sul database usano record sintetici in una transazione annullata oppure
-un database usa e getta con nome univoco, inizializzato da `database/init/*.sql`
-e rimosso al termine (`tests/sql_test_db.py`). Richiedono il database locale di
-sviluppo avviato con Docker Compose e il permesso CREATE DATABASE, di cui
-dispone il ruolo di sviluppo. Per l'importer MeteoHub coprono la
-sincronizzazione del catalogo per variabili prive di unità, l'idempotenza, i
-codici non supportati, le unità in conflitto e i valori K/Pa invariati.
-I file `test_import_{sir,itis,airqino2,skytel}_sql.py` provano invece le
-funzioni SQL di promozione da staging (`staging.import_sir()` e simili), con
-dati sintetici.
-
-La transizione una tantum dal modello largo al modello lungo (2026-10-10) è
-documentata in
-[database/README.md](../database/README.md#transizione-del-database-esistente-2026-10-10);
-lo script `transition_meteo_long.py` e i suoi test sono stati rimossi il
-2026-10-11 e restano nella cronologia Git.
-
-## Importazione diretta Sentinel-2 — 28 ottobre 2026
-
-`importers/import_sentinel2.py` legge i CSV/gzip consegnati e i JSON associati
-direttamente nelle tabelle normalizzate di `uhai`. Non usa tabelle di staging,
-né persistenti né temporanee. Python tiene in memoria un batch limitato, una
-mappa degli ID dei pixel e una bitmap compatta dei duplicati (un bit per cella
-del ritaglio; meno di 1 MB per queste finestre a 10 m). Durante lo sviluppo di
-questa CLI non è stata importata alcuna consegna reale.
-
-```bash
-.venv/bin/python importers/import_sentinel2.py --input /path/to/delivery --provider SIGEO --check-only
-.venv/bin/python importers/import_sentinel2.py --input /path/to/delivery --provider SIGEO
-```
-
-Il primo comando esegue una validazione completa offline senza accedere a
-PostgreSQL; il secondo scrive nel database configurato. `--input` accetta una
-cartella o un singolo CSV/CSV.gz. Nelle cartelle vengono individuati i file
-`samples_*.json` (e i cataloghi di periodo, vedere «Consegne con cataloghi di
-periodo»); ogni JSON seleziona il file dichiarato, preferendo il gzip
-effettivamente consegnato a un file non compresso con lo stesso nome. Se viene
-selezionato un CSV non compresso ma i metadati riportano l'hash del gzip, il
-gzip corrispondente deve esistere e viene letto al suo posto. La mancanza dei
-byte consegnati è un errore, non un modo per saltare la verifica dell'hash.
-`--metadata` sostituisce il percorso del file di metadati per un singolo input.
-`--resolution 10 20` seleziona le risoluzioni; `--batch-size` vale 100000 per
-impostazione predefinita. `--report` scrive un nuovo rapporto JSON e non
-sovrascrive mai un file esistente. `--env-file` vale per impostazione
-predefinita il file `.env` del repository; le variabili d'ambiente già presenti
-hanno la precedenza. La connessione usa PGHOST/PGPORT/PGDATABASE/PGUSER/
-PGPASSWORD con i valori predefiniti di sviluppo UHAI (compresi i ripieghi
-UHAI_DB_PORT/UHAI_DB_PASSWORD). Per le importazioni nel database serve solo
-psycopg da `importers/requirements.txt`; il controllo offline usa la libreria
-standard di Python.
-
-`--source-collection` è lo spazio dei nomi stabile del prodotto, per
-impostazione predefinita `PROVIDER/SENTINEL2_L2A`. Gli ID degli elementi
-consegnati sono conservati come ID di prodotto; non sono presentati come
-identificativi SAFE completi verificati in modo indipendente. La CLI supporta
-attualmente solo il contratto L2A esaminato, a 10/20 m, in EPSG:32632; l'ordine
-dei pixel può essere qualsiasi. Il rilevamento dei duplicati è limitato a
-ritagli di al massimo 200 milioni di celle (bitmap da 25 MB). Le convenzioni
-non supportate generano un errore esplicito. Longitudine e latitudine sono
-controllate entro limiti geografici finiti ma non sono riproiettate per il
-confronto: i centri autorevoli dei pixel derivano dalla griglia.
-
-Larghezza e altezza della griglia sorgente ora possono essere nulle. La
-trasformazione del ritaglio, la sua forma e gli offset sorgente presenti nei
-file di metadati esistenti sono sufficienti: l'origine sorgente si ricava
-togliendo l'offset. L'impronta SHA-256 usa il JSON UTF-8 compatto con chiavi
-ordinate di srid, resolution_x/y, origin_x/y e rotation_x/y (origini
-serializzate come float; risoluzione e rotazioni come interi). Le dimensioni
-sono escluse dall'identità. Non dedurre mai le dimensioni sorgente dal
-ritaglio. Le dimensioni note non possono cambiare; quelle ignote possono essere
-completate in seguito solo se contengono ogni pixel memorizzato. L'importer
-valida ogni pixel rispetto al ritaglio dichiarato; il database controlla in più
-i limiti della griglia completa solo quando sono noti.
-
-Ogni file viene eseguito in una transazione. Creazione di acquisizione, griglia
-e pixel, COPY e completamento vengono annullati insieme in caso di dati
-malformati, pixel duplicati, hash o conteggi non corrispondenti o errori del
-database. Calcolo dell'hash e parsing condividono un unico flusso sui byte
-consegnati; non serve una lettura preliminare. I file confermati in precedenza
-restano validi se un file successivo fallisce. Una nuova esecuzione salta le
-consegne complete identiche solo dopo aver verificato il contenuto locale e la
-corrispondenza dei metadati; consegne esistenti incomplete o metadati in
-conflitto generano un errore esplicito. Le importazioni si serializzano con un
-advisory lock di transazione per evitare la creazione concorrente di pixel
-condivisi. Non esiste una ripresa parziale di un file: rieseguire il file
-fallito. Nessun record di estrazione fallita sopravvive al rollback; i dettagli
-dell'errore stanno nell'output della CLI o nel rapporto.
-
-DN delle bande, valori calibrati, valori nulli, validità e flag di qualità sono
-conservati; calibrazione, formule e contatori dichiarati vengono controllati.
-Non vengono eseguiti filtraggio delle nubi, ricalibrazione, ricampionamento
-nearest o medio né allineamento meteorologico. L'importer non accetta mai
-scientificamente una consegna: i dati a 10 m restano `pending`, quelli a 20 m
-sono prudenzialmente `flagged` finché il campionamento nearest da 10 a 20 m
-dichiarato non viene verificato in modo indipendente. Il successo del controllo
-offline non lo verifica.
-
-Test: `.venv/bin/python -m unittest discover -s importers/tests -p test_import_sentinel2.py -v`.
-Impostare `UHAI_TEST_DB=1` per i test di integrazione PostgreSQL con rollback,
-che usano la connessione configurata. Consumano valori delle sequenze ma non
-lasciano fixture.
-
-## Importazioni dirette Landsat e Sentinel-3 — 31 ottobre 2026
-
-Due CLI usano `importers/thermal_import.py` per una lettura in streaming limitata,
-senza staging:
-
-```bash
-.venv/bin/python importers/import_landsat.py --input /path/to/delivery --provider SIGEO --check-only
-.venv/bin/python importers/import_sentinel3.py --input /path/to/delivery --provider SIGEO --check-only
-```
-
-Togliere `--check-only` per importare; con quell'opzione non si connettono mai
-a PostgreSQL. L'input è un CSV o una cartella di CSV, ciascuno abbinato a
-`<stem>_metadati.json`. L'opzione `--metadata` si applica a un singolo input;
-`--checksum-file` sostituisce `impronte_sha256.txt` accanto al CSV. Le impronte
-del fornitore mancanti vengono segnalate, non inventate: lo SHA-256 locale è
-una base di integrità, non una prova della consegna. Il controllo preliminare
-di integrità legge i byte una volta; parsing del CSV e COPY li leggono una
-seconda volta e ricalcolano l'hash per rilevare modifiche. Non c'è una seconda
-fase di decodifica, elaborazione o promozione. `--batch-size` vale 50000 per
-impostazione predefinita. `--env-file`, le variabili PG* e i valori predefiniti
-UHAI sono gli stessi della CLI Sentinel-2. `--report` scrive un nuovo file JSON
-senza mai sovrascriverne uno esistente. Servono solo la libreria standard di
-Python e la dipendenza psycopg già presente.
-
-I cataloghi condivisi di acquisizioni, prodotti, griglie e pixel vengono riusati.
-Il registro delle estrazioni ora permette a un file di descrivere più
-acquisizioni: l'identità è `(provider, file_sha256, acquisition, grid)` con
-NULLS NOT DISTINCT. Il JSON originale completo è conservato su ogni estrazione.
-Una griglia NULL indica una strisciata geolocalizzata; le osservazioni
-Sentinel-2 e Landsat richiedono comunque chiavi esterne di griglia non nulle e
-corrispondenti. Il catalogo fisso delle piattaforme include anche LANDSAT_8/9 e
-S3A/B.
-
-`uhai.landsat_observation` memorizza ST_B10/ST_QA grezzi, la LST in Celsius
-(float8) e l'incertezza in kelvin, QA_PIXEL grezzo e i campi QA decodificati
-generati. I centri usano il catalogo esistente dei pixel della griglia sorgente.
-Il campionamento a 30 m della consegna e la risoluzione termica di 100 m sono
-distinti e conservati nei metadati. ST_B10 pari a zero o -9999 è un valore
-mancante; ST_QA -9999 è mancante, ma un'incertezza pari a zero è valida.
-Conversione kelvin/Celsius, coordinate affini dichiarate e ogni campo QA sono
-verificati rispetto al JSON consegnato; i valori non vengono calibrati due volte.
-
-`uhai.sentinel3_observation` memorizza riga e colonna locali dell'acquisizione,
-il centro nativo WGS84 (EPSG:4326), row_reference_at, LST e incertezza grezze,
-la LST in Celsius (float8), l'incertezza in kelvin, confidence_in e i flag
-booleani generati. Non vengono introdotti una griglia regolare artificiale,
-un'impronta fissa o un vincolo di unicità delle coordinate. Coordinate ripetute,
-riempimenti cosmetici, flag di duplicato, pixel non riempiti, nubi e
-osservazioni notturne sono conservati. Il DN -32768 corrisponde a valori
-calibrati NULL. La confidenza 32 è sia il codice di mancanza dichiarato sia il
-bit di pixel non riempito; i codici grezzi, compreso 40 (terra + non riempito),
-sono conservati e non sostituiti con zero. Gli orari di riga si riferiscono al
-riferimento sub-satellitare del produttore, non all'istante esatto di
-acquisizione del pixel; possono cadere oltre l'inizio o la fine del granulo e
-non vengono troncati.
-
-Ogni file, con tutti i suoi granuli, è atomico. Conteggi e bit di qualità
-decodificati devono concordare con i metadati. Una combinazione
-acquisizione/riga/colonna duplicata è un errore; centri di strisciata
-coincidenti no. Bitmap compatte per acquisizione rilevano i duplicati; il
-limite di forma supportato è 200 milioni di celle ciascuna. Le consegne
-complete precedenti vengono saltate solo dopo la validazione di contenuto e
-metadati; conflitti ed errori tardivi annullano ogni scrittura del file. Un
-advisory lock globale per le importazioni termiche serializza le due CLI; i
-file già confermati restano tali se un input successivo fallisce. Non è
-prevista la ripresa parziale di un file.
-
-`landsat_observation_completed` / `sentinel3_observation_completed` espongono
-solo le estrazioni completate. Le viste `_accepted` corrispondenti richiedono
-anche l'accettazione scientifica manuale. Gli importer lasciano la validazione
-in attesa; non filtrano nubi o copie e non costruiscono target o modelli. La
-compatibilità dei prodotti è controllata da trigger del database e da chiavi
-esterne con griglia corrispondente. Durante lo sviluppo non è stata importata
-alcuna consegna reale Landsat o SLSTR; i test sintetici con rollback non
-lasciano fixture (le sequenze possono avanzare).
-
-Test: `.venv/bin/python -m unittest discover -s importers/tests -p test_thermal_import.py -v`;
-impostare `UHAI_TEST_DB=1` per la copertura sul database con rollback. Dopo
-modifiche allo schema condiviso eseguire anche la suite esistente
-`test_import_sentinel2.py`.
-
-## Consegne con cataloghi di periodo — 7 novembre 2026
-
-La consegna ottobre 2025 – ottobre 2026 descrive ogni prodotto con un unico JSON
-di catalogo di periodo. La precedente organizzazione con un file di metadati per
-ogni file è ancora accettata; le colonne dei CSV sono le stesse in entrambi i
-casi.
-
-```bash
-D="/path/to/BigData/Satellite"   # the delivery folder
-.venv/bin/python importers/import_sentinel2.py --input "$D" --provider SIGEO --check-only
-.venv/bin/python importers/import_landsat.py --input "$D" --provider SIGEO --check-only
-.venv/bin/python importers/import_sentinel3.py --input "$D" --provider SIGEO --check-only
-```
-
-Sentinel-2 (`import_sentinel2.py` 1.1.0):
-
-- Nelle cartelle vengono individuati anche i cataloghi `*_metadati.json`: un
-  JSON che descrive tutti i file del periodo. I cataloghi di altri prodotti
-  nella stessa struttura (Landsat, SLSTR) vengono saltati. I file dichiarati
-  sono cercati per nome in qualunque punto sotto la cartella del catalogo (la
-  cartella dichiarata può essere stata rinominata, per esempio `sentinel 2/`);
-  nomi di file duplicati sono un errore. Un singolo file richiede
-  `--metadata <catalog>`.
-- I file dichiarati nel catalogo ma assenti in locale sono elencati con stato
-  `missing`, e l'esecuzione fallisce a meno che non si indichi `--allow-missing`.
-- I cataloghi non dichiarano per ogni file SHA-256, dimensione in byte, hash
-  della richiesta o `observation_id`. L'importer calcola l'hash del gzip in una
-  lettura preliminare (una base di integrità locale, annotata in
-  `validation_notes`), lo ricalcola durante lo streaming, memorizza
-  `request_sha256` come NULL e prende `observation_id` dal CSV (costante
-  all'interno di un file). Il valore viene inserito nell'acquisizione se
-  assente, e verificato se già presente.
-- Sono obbligatori le mappe per risoluzione `native_resolution_m`/`resampling`,
-  `resampling_source = native` e `nearest_tie = right-below`. La calibrazione è
-  per acquisizione; SCL non deve essere scalata. Le acquisizioni elencate come
-  sostituite generano un errore.
-- Gli ID degli elementi Element84 (`S2C_32TQP_20260407_0_L2A`) sono accettati:
-  codice della tile dal nome, orbita relativa NULL. Il loro offset di
-  calibrazione è 0 (il DN è già armonizzato), mentre gli elementi di Planetary
-  Computer dichiarano -0.1. Le riflettanze calibrate sono confrontabili tra
-  fornitori; i valori grezzi `*_dn` no.
-- Il JSON completo del catalogo è memorizzato su ogni estrazione, come per i
-  file termici. I dati a 20 m restano `flagged`: il campionamento nearest
-  right-below dichiarato non è stato verificato in modo indipendente.
-
-Landsat e SLSTR (`thermal_import.py` 1.1.0):
-
-- Gli input `.csv.gz` vengono letti direttamente (l'hash copre i byte del
-  gzip). Il file di metadati è `<stem>_metadati.json` sia per `x.csv` sia per
-  `x.csv.gz`. In una cartella il gzip prevale su un file non compresso con lo
-  stesso nome, e una consegna il cui file di metadati dichiara l'altro prodotto
-  viene saltata.
-- Le scene Landsat del path 191 arrivano in EPSG:32633. Le griglie mantengono
-  il CRS nativo (`satellite_grid.srid` 32632 o 32633) e il trigger dei pixel
-  trasforma i centri in EPSG:32632. Gli altri CRS generano un errore. Le origini
-  delle scene differiscono tra acquisizioni, quindi la maggior parte delle scene
-  ha una propria griglia e un proprio catalogo di pixel.
-- Le codifiche SLSTR possono dipendere da `processing_baseline` (004/005). La
-  baseline 004 non dichiara un valore nodata per la confidenza; i codici grezzi
-  sono conservati in entrambi i casi. `swath_shape` è definita per granulo
-  (1200–1203 righe). Le piattaforme sono confrontate senza distinzione tra
-  maiuscole e minuscole (`Sentinel-3A`/`sentinel-3a`). Il rilevamento dei
-  duplicati SLSTR usa un insieme sparso per granulo invece delle bitmap (oltre
-  1.300 granuli per file).
-- Le acquisizioni elencate in `sources[].superseded_processing` generano un
-  errore.
-
-Controlli offline eseguiti sulla consegna il 7 novembre 2026 (senza importare
-nulla): SLSTR, l'intero file (453.343 righe, 1.305 granuli, tutti i contatori
-corrispondenti); Sentinel-2, individuazione di tutte le 448 voci del catalogo
-(437 presenti, 11 file dichiarati mancanti in locale) più la lettura completa
-di cinque file rappresentativi (Planetary 10/20 m, Element84 10/20 m,
-`20251210_S2B_parte2_20m`); Landsat, l'intero file (41.046.240 righe, 96 scene
-in EPSG:32632 e 32633, tutti i contatori corrispondenti).
-
-Stato attuale: la consegna ottobre 2025 – ottobre 2026 del fornitore `SIGEO` è
-stata importata il 7 e 8 novembre 2026 con gli importer 1.1.0, con tutte le
-estrazioni in stato `completed`: Landsat 96 scene (41.046.240 osservazioni),
-SLSTR 1.305 granuli (453.343 osservazioni) e Sentinel-2 224 acquisizioni a 10 m
-e 20 m (448 estrazioni, 1.077.305.600 osservazioni). Nessuna estrazione è stata
-accettata scientificamente: Landsat, SLSTR e Sentinel-2 a 10 m sono `pending`,
-Sentinel-2 a 20 m è `flagged`.
-
-## Import dei riferimenti territoriali QGIS
-
-`import_qgis_reference.py` memorizza i riferimenti originali del progetto QGIS
-di Arezzo esaminati come poligoni esatti nel CRS nativo, con gli hash delle
-sorgenti e gli stati 0/1/NoData separati. `verify_qgis_reference.py`
-ricostruisce la maschera sorgente e controlla ogni pixel. Questi comandi non
-generano alcun target o modello SUHI.
-
-Si eseguono nell'ambiente `.venv` degli importer. Comandi, controlli e storia
-dell'importazione (eseguita in origine con i binding `osgeo` e verificata
-identica dopo il passaggio a rasterio/pyogrio) sono in
-[database/QGIS_REFERENCE.md](../database/QGIS_REFERENCE.md#importazione-e-controlli).
+I test usano solo dati sintetici. Con `UHAI_TEST_DB=1` provano anche il
+database: i test degli importer lavorano in transazioni annullate (consumano
+valori delle sequenze ma non lasciano dati); quelli delle funzioni SQL di
+promozione (`test_import_{sir,itis,airqino2,skytel}_sql.py`) e della
+sincronizzazione del catalogo creano un database usa e getta da
+`database/init/*.sql` e lo eliminano al termine. Richiedono il database di
+sviluppo attivo e il permesso CREATE DATABASE.

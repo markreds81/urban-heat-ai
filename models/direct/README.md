@@ -1,8 +1,7 @@
 # Modello diretto della SUHI (analisi esplorativa)
 
-Primo modello del progetto, presentato nella tesi come analisi esplorativa
-(paragrafo 7.1): stimava direttamente la SUHI di ogni cella nelle date con
-Landsat osservato. Non è il modello principale, che stima la LST da
+Analisi esplorativa della tesi (paragrafo 7.1): stima direttamente la SUHI di
+ogni cella nelle date con Landsat osservato. Non è il modello principale, che stima la LST da
 Sentinel-3 (vedere [lst_fusion/](../lst_fusion/README.md)). La sua analisi
 degli errori ha motivato la scomposizione A + B ([ab/](../ab/README.md)).
 
@@ -66,13 +65,8 @@ EPSG:3003, covariate come proprietà). I raster originali non sono modificati e
 gli hash delle sorgenti e del GeoPackage derivato sono registrati. Ogni centro
 di cella cade nel comune; le impronte delle celle di bordo possono superare il
 confine. La media per area usa il warp di GDAL (`average`) tramite rasterio.
-
-Il layer era stato creato l'8 novembre 2026 con i binding `osgeo` di GDAL
-3.13.3. Il 12 dicembre 2026 il calcolo è stato portato a rasterio (GDAL
-3.10.3) e verificato: la nuova funzione di media coincide bit per bit con la
-precedente sia su dati sintetici sia sui raster dell'area di studio, e
-`--check-only` ricostruisce tutte le 38.479 celle con differenza 0 in ogni
-proprietà (vertici dei poligoni entro 3·10⁻⁹ m).
+`--check-only` ricalcola la griglia e la confronta con quella registrata senza
+scrivere nel database.
 
 ## Addestramento e valutazione
 
@@ -86,7 +80,7 @@ Non c'è una divisione casuale dei pixel né una separazione spaziale. Il test,
 ormai ispezionato, non può essere riusato come test intatto per ulteriori
 ottimizzazioni.
 
-## Risultati (run `suhi-model-20261212`)
+## Risultati
 
 Il dataset completo `core` conta **380.536 celle su 30 date** (non 380.536
 esempi temporali indipendenti). Tutte e tre le reti urbane contribuiscono
@@ -119,10 +113,7 @@ esclusione registrata: riferimento rurale insufficiente (35), nessuna SLSTR
 precedente valida (22), nessuna SLSTR precedente (2), nessun Sentinel-2 di
 qualità (3), nessun meteo urbano appaiato (4).
 
-Il run del 12 dicembre 2026, eseguito nell'ambiente unico `models/.venv`,
-riproduce quello dell'8 novembre (eseguito con il Python di un'applicazione
-GIS): input identici (differenze ≤10⁻¹² dovute all'ordine delle somme) e
-metriche identiche (differenza massima 2·10⁻¹⁵).
+Run di riferimento: `suhi-training-inputs-20261212` e `suhi-model-20261212`.
 
 ## Verifica
 

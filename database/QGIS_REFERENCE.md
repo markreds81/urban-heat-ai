@@ -1,198 +1,138 @@
-# Riferimenti territoriali originali di QGIS — Arezzo
+# Riferimenti territoriali del progetto QGIS — Arezzo
 
-Importati l’8 novembre 2026 dal progetto originale `Arezzo/Arezzo.qgz` del
-responsabile del progetto e dai relativi file di dati. Gli originali sono stati
-aperti in sola lettura e non sono stati modificati. Questa importazione riguarda
-esclusivamente la memorizzazione dei dati geografici: non esegue calcoli della
-SUHI, stime della temperatura rurale, creazione di dataset di variabili predittive
-o addestramento di modelli.
+Il progetto QGIS dell'area di studio (`Arezzo/Arezzo.qgz` e relativi file di
+dati) fornisce la maschera del riferimento rurale, il confine comunale, il
+poligono urbano e le statistiche altimetriche urbane. I layer sono conservati
+nel database senza modificare gli originali, con la loro provenienza completa.
 
-## Equazione di riferimento e ambito dello studio
+## Riferimento rurale e area di studio
 
-Il documento metodologico di WorldCover che accompagna i dati riporta:
+La SUHI è definita come
 
-`SUHII(x,t) = LST(x,t) - LST_rural(t)`
+`SUHII(x,t) = LST(x,t) − LST_rurale(t)`
 
-La maschera rurale importata è spaziale e statica. Contiene valori di selezione,
-non una serie di temperature rurali né valori di SUHI. Il calcolo del riferimento
-rurale variabile nel tempo richiede comunque temperature satellitari valide e
-contemporanee sulla geometria di riferimento, con una regola di aggregazione e
-copertura esplicitamente documentata. Non ricavare la temperatura superficiale
-dalla temperatura dell’aria e non sostituirla con un modello di stima della LST.
+dove `LST_rurale(t)` è la media pesata per area della LST, nella stessa
+acquisizione, sul riferimento rurale. La maschera rurale è spaziale e statica:
+seleziona le celle a 10 m che sono **terreno agricolo** (classe 40 di ESA
+WorldCover 2021), ad **almeno 500 m dall'edificato** (classe 50) e con quota
+del DTM tra **230 e 270 m**, la fascia altimetrica della città.
 
-Il responsabile del progetto ha chiarito che **il territorio oggetto di studio e
-il riferimento rurale operativo sono sempre limitati al Comune di Arezzo**.
-L’estensione maggiore del raster QGIS costituiva soltanto un margine nella fase
-di preparazione. La parte esterna non rientra nel riferimento e non richiede
-ulteriori richieste di dati satellitari. La maschera originale completa è
-conservata esclusivamente per documentarne la provenienza; per le analisi usare
-`uhai.suhi_rural_reference`.
+L'area di studio e il riferimento rurale sono **limitati al Comune di
+Arezzo**. Il raster QGIS si estende oltre il confine solo come margine di
+preparazione: la parte esterna è conservata per provenienza ma non entra mai
+nel riferimento. Il riferimento operativo è la vista `uhai.suhi_rural_reference`.
 
-## Layer importati
+## Layer
 
-| Codice | Sorgente | ID attuale del layer |
-|---|---|---:|
-| AREZZO_RURAL_MASK_QGIS | worldcover_rural_elevation_filtered_arezzo.tif | 1 |
-| AREZZO_MUNICIPAL_BOUNDARY_QGIS | comune_arezzo.shp e file accessori | 2 |
-| AREZZO_URBAN_AREA_QGIS | arezzo_urban_area.gpkg | 3 |
-| AREZZO_URBAN_ELEVATION_QGIS | arezzo_urban_elevation_stats.gpkg | 4 |
+| Codice | Sorgente |
+| --- | --- |
+| AREZZO_RURAL_MASK_QGIS | `worldcover_rural_elevation_filtered_arezzo.tif` |
+| AREZZO_MUNICIPAL_BOUNDARY_QGIS | `comune_arezzo.shp` e file accessori |
+| AREZZO_URBAN_AREA_QGIS | `arezzo_urban_area.gpkg` (poligono urbano, 19,45 km²) |
+| AREZZO_URBAN_ELEVATION_QGIS | `arezzo_urban_elevation_stats.gpkg` |
 
-Gli ID sono locali a questo database. Per le esecuzioni successive identificare
-la versione mediante codice e SHA-256 della sorgente; non selezionare
-implicitamente una versione diversa in presenza di più hash. Le informazioni di
-provenienza del layer comprendono percorsi relativi originali, hash dei file,
-hash del progetto, CRS e attributi. Gli hash dello shapefile includono tutti i
-file accessori forniti con lo stesso nome di base.
+`uhai.territorial_layer` memorizza versione e provenienza (percorsi relativi
+originali, hash dei file e del progetto, CRS, attributi; per lo shapefile
+l'hash copre tutti i file accessori). `uhai.territorial_feature` memorizza i
+poligoni esatti e gli attributi nel CRS nativo **EPSG:3003**, senza
+semplificazioni, snapping o riproiezioni. Le versioni si identificano per
+codice e SHA-256 della sorgente, mai per ID numerico.
 
-`uhai.territorial_layer` memorizza versione e provenienza;
-`uhai.territorial_feature` memorizza i poligoni esatti e gli attributi nel sistema
-di riferimento nativo **EPSG:3003**. Le geometrie sorgenti non vengono
-semplificate, allineate tramite snapping o riproiettate. Usare esplicitamente
-`ST_Transform` nelle associazioni con pixel satellitari in EPSG:32632 o centri
-delle scansioni satellitari in EPSG:4326. L’appartenenza del centro di un pixel e
-la ponderazione per area di sovrapposizione della sua impronta sono operazioni
-diverse: la scelta deve essere esplicita nelle successive elaborazioni scientifiche.
+La maschera categoriale è poligonizzata sulla griglia originale
+(quattro-connessione, `GDALPolygonize`), mantenendo distinti gli stati 0, 1 e
+NoData: geometrie, metadati della griglia e classi permettono di ricostruire
+ogni pixel sorgente senza una tabella di 12,5 milioni di righe né l'estensione
+raster di PostGIS.
 
-La maschera categoriale viene poligonizzata sulla griglia originale, considerando
-connesse soltanto le celle adiacenti per lato e mantenendo distinti gli stati
-0/1/NoData. In questo modo si evita una tabella con 12,5 milioni di righe, una per
-pixel, e non è necessaria l’estensione raster di PostGIS. Geometrie dei poligoni,
-metadati della griglia e classi consentono di riprodurre ogni pixel sorgente.
-Questa operazione non trasforma in poligoni i valori continui del DTM e non
-importa tutti i raster intermedi.
+Per associare questi layer ai pixel satellitari (EPSG:32632) o ai centri
+Sentinel-3 (EPSG:4326) si usa sempre `ST_Transform` esplicito. Appartenenza del
+centro di un pixel e ponderazione per area dell'impronta sono operazioni
+diverse, da scegliere esplicitamente.
 
-## Verifica della maschera originale
+## Verifica della maschera
 
-- Griglia: 3.976 colonne per 3.151 righe, con celle di 10 per 10 metri.
-- Angolo superiore sinistro nativo: (1715839.2274681781, 4829659.096305499), EPSG:3003.
-- 55.325 celle selezionate, pari a 5,5325 chilometri quadrati.
-- 11.290.928 celle valide escluse; 1.182.123 celle NoData.
-- 303 poligoni considerando tutti gli stati, di cui 214 componenti rurali.
-- NoData Float32 della sorgente: circa -3.4028234663852886e38; conservato nei metadati.
-- SHA-256 della maschera sorgente: `967c74803b97442bd5f5bd8551d511aa677768d03f01a73d0e5c4c211200a27e`.
+- Griglia: 3.976 colonne × 3.151 righe, celle di 10 m; angolo superiore
+  sinistro (1715839.2274681781, 4829659.096305499), EPSG:3003.
+- 55.325 celle selezionate (5,5325 km²), 11.290.928 celle valide escluse,
+  1.182.123 celle NoData; 303 poligoni, di cui 214 componenti rurali.
+- NoData Float32 della sorgente: circa −3.4028234663852886e38, conservato nei
+  metadati.
+- SHA-256 della maschera:
+  `967c74803b97442bd5f5bd8551d511aa677768d03f01a73d0e5c4c211200a27e`.
 
-Le celle selezionate corrispondono esattamente alla classe 40 di WorldCover,
-con distanza dalle aree edificate di classe 50 >=500 metri e quota valida del
-DTM allineato nell’intervallo [230,270] metri. Si tratta di una **verifica di
-equivalenza a livello di pixel**, non del recupero della cronologia di
-elaborazione: i limiti altimetrici sono stati dedotti dal raster fornito e
-verificati su tutte le celle. Non devono essere descritti come una soglia scelta
-ex novo o validata scientificamente in modo indipendente. L’importazione verifica
-la regola rispetto ai tre raster che contribuiscono alla selezione e ne registra
-gli hash.
+Le celle selezionate coincidono esattamente con la regola classe 40, distanza
+dall'edificato ≥500 m e quota in [230, 270] m, verificata su tutte le celle
+rispetto ai tre raster che contribuiscono alla selezione (di cui sono
+registrati gli hash). È una verifica di equivalenza a livello di pixel: i
+limiti di quota sono dedotti dal raster fornito, non da un registro
+dell'elaborazione originale.
 
-Confrontando i centri dei pixel sorgenti con il poligono comunale QGIS, 27.667
-celle rurali risultano interne e 27.658 esterne. Questi conteggi non rappresentano
-le aree esatte ottenute ritagliando i poligoni delle celle attraversate dal confine.
-Il confine QGIS proviene dal layer comunale regionale; la consegna satellitare
-dichiara invece ISTAT 2026. L’equivalenza geometrica non è stata certificata.
-Entrambi i dataset riguardano lo stesso comune: verificare la copertura
-satellitare effettiva per ciascuna data, senza estendere il territorio di studio
-o considerare le celle sorgenti esterne come copertura obbligatoria mancante.
+Rispetto al confine comunale QGIS, 27.667 celle rurali hanno il centro
+all'interno e 27.658 all'esterno. Il confine QGIS proviene dal layer comunale
+regionale, quello della consegna satellitare da ISTAT 2026: riguardano lo
+stesso comune, ma la loro equivalenza geometrica non è certificata.
 
-Attributi altimetrici urbani conservati da QGIS: conteggio 96.323; media
-252,9095338, mediana 250,3057098, minimo 223,9701385 e massimo 316,8137817 metri.
+Statistiche altimetriche urbane conservate da QGIS: 96.323 celle, media
+252,9095338 m, mediana 250,3057098 m, minimo 223,9701385 m, massimo
+316,8137817 m.
 
-## Esame dei layer intermedi
+## Raster intermedi da non usare
 
-Non utilizzare `dtm_arezzo_aligned_v2.tif`: dichiara EPSG:3857 e tutte le celle
-sono NoData. `dtm_arezzo_aligned.tif` presenta una colonna aggiuntiva e valori -99
-non dichiarati come NoData. La covariata verificata è
-`dtm_arezzo_aligned_v3.tif`, allineata alla maschera finale, in EPSG:3003 e con
-NoData -9999 esplicito.
+- `dtm_arezzo_aligned_v2.tif` dichiara EPSG:3857 e contiene solo NoData.
+- `dtm_arezzo_aligned.tif` ha una colonna in più e valori −99 non dichiarati
+  come NoData.
+- `dtm_builtup_arezzo_valid.tif` contiene valori sentinella Float32 diversi
+  dal NoData −9999 dichiarato.
 
-`dtm_builtup_arezzo_valid.tif` contiene ancora valori sentinella estremi Float32,
-diversi dal NoData -9999 dichiarato; le statistiche memorizzate nella cache non
-devono essere utilizzate senza verifica. Il vettore delle statistiche urbane
-importato conserva i valori originali, senza convalidare ogni operazione intermedia.
+Il DTM verificato è `dtm_arezzo_aligned_v3.tif` (EPSG:3003, allineato alla
+maschera, NoData −9999). I mosaici intermedi del progetto, alcuni di circa
+10 GB, non sono copiati nel database. WorldCover si riferisce al 2021, prima
+del periodo di studio 2025–2026.
 
-La cartella QGIS contiene mosaici intermedi di grandi dimensioni, alcuni di circa
-10 GB. Non sono stati copiati in PostgreSQL. WorldCover si riferisce al 2021:
-la differenza temporale rispetto al periodo di studio 2025–2026 rimane quindi
-un elemento da considerare nella metodologia. Il nome del file Landsat di esempio
-in QGIS si riferisce al 31 luglio 2026; non costituisce un archivio completo delle
-temperature del periodo di studio e non è stato importato come tale.
-
-## Importazione e controlli
-
-Interfaccia a riga di comando:
-`importers/import_qgis_reference.py --project-dir /path/to/Arezzo`.
-Usare `--check-only` per validare senza PostgreSQL. `--report` accetta il percorso
-di un nuovo file JSON. La connessione al database utilizza le impostazioni
-PG*/UHAI già previste e il file `.env` del repository.
-L’importazione dei quattro layer è atomica. Le importazioni ripetute confrontano
-i metadati secondo la semantica numerica JSONB di PostgreSQL e verificano ogni
-geometria e attributo memorizzati, quindi saltano il caricamento; nessuna riga
-viene sovrascritta. Metadati in conflitto o elementi esistenti modificati causano
-un errore.
-
-Le dipendenze sono in `importers/requirements.txt` (psycopg, NumPy, rasterio,
-pyogrio, shapely, pyproj): rasterio e pyogrio includono la propria libreria
-GDAL, quindi non servono un GDAL di sistema né il Python di un'applicazione
-GIS. La poligonizzazione è quella di GDAL (`GDALPolygonize`, quattro-connessa).
+## Importazione e verifica
 
 ```sh
 .venv/bin/python importers/import_qgis_reference.py --project-dir /path/to/Arezzo --check-only
 .venv/bin/python importers/import_qgis_reference.py --project-dir /path/to/Arezzo
+.venv/bin/python importers/verify_qgis_reference.py --project-dir /path/to/Arezzo
 ```
 
-L'importazione originale (8 novembre 2026) era stata eseguita con i binding
-`osgeo` di GDAL 3.13.3 (`gdal_version` 3130300 nei metadati). Il 12 dicembre
-2026 l'importer è stato portato a rasterio/pyogrio (GDAL 3.10.3 e 3.12.4): le
-306 feature ricalcolate coincidono byte per byte con quelle memorizzate e la
-riesecuzione le verifica e le salta. `gdal_version` è un dato di provenienza
-dell'esecuzione ed è escluso dal confronto dei metadati.
+`--check-only` valida senza PostgreSQL; `--report` scrive un nuovo file JSON.
+L'importazione dei quattro layer è atomica. Una riesecuzione confronta
+metadati (esclusa `gdal_version`, dato di provenienza dell'esecuzione) e ogni
+geometria e attributo memorizzati, poi salta il caricamento; metadati in
+conflitto o elementi modificati causano un errore, mai una sovrascrittura.
+`verify_qgis_reference.py` ricostruisce la maschera dai poligoni memorizzati e
+la confronta pixel per pixel con la sorgente: 12.528.376 celle, nessuna
+differenza. Le dipendenze sono in `importers/requirements.txt` (rasterio e
+pyogrio includono la propria libreria GDAL). I controlli SQL di copertura sono
+in `database/tests/territorial_reference.sql`.
 
-Eseguire `importers/verify_qgis_reference.py --project-dir /path/to/Arezzo`
-nello stesso ambiente per verificare, in sola lettura e pixel per pixel, la corrispondenza
-tra i dati nel database e la sorgente. L’importazione attuale ha superato il
-controllo su **12.528.376 celle senza alcuna differenza**. La riesecuzione
-verificata non ha creato duplicati. I quattro layer occupano complessivamente
-circa **416 kB**, inclusi indici e metadati. I controlli SQL della copertura si
-trovano in `database/tests/territorial_reference.sql`.
+## Riferimento rurale operativo
 
-## Riferimento rurale comunale operativo
-
-`uhai.suhi_rural_reference` interseca i poligoni rurali di classe 1 con il confine
-comunale di Arezzo importato. È una vista ordinaria: non crea raster aggiuntivi,
-tabelle di pixel o copie delle osservazioni. La sorgente originale con stati
-0/1/NoData rimane invariata. Attualmente la vista restituisce 82 elementi
-poligonali non vuoti, per una superficie di **2,7664946777 chilometri quadrati**,
-senza porzioni di area positiva esterne al comune. Si tratta di un ritaglio
-poligonale esatto, che comprende le porzioni di cella sul confine; differisce
-dalla selezione delle celle sorgenti intere in base ai loro centri.
+`uhai.suhi_rural_reference` interseca i poligoni rurali di classe 1 con il
+confine comunale: 82 poligoni, **2,7664946777 km²**, nessuna porzione esterna
+al comune. È una vista ordinaria (nessun raster o tabella di pixel
+aggiuntivi) e un ritaglio poligonale esatto, che comprende le porzioni di
+cella sul confine.
 
 ```sql
 SELECT fk_territorial_feature, geom
 FROM uhai.suhi_rural_reference;
 ```
 
-Le versioni delle sorgenti devono rimanere univoche: se vengono importate più
-versioni della maschera o del confine, la vista non effettua alcuna selezione
-implicita finché non viene definita la relativa regola. Associare i dati
-satellitari mediante trasformazioni esplicite del CRS e regole di qualità.
-Non usare la parte esterna della maschera sorgente per calcolare una media rurale.
-Non considerare rurale tutto il territorio comunale: attraverso la maschera
-originale continuano ad applicarsi i criteri di selezione relativi a colture,
-distanza e quota.
+Se venissero importate più versioni della maschera o del confine, la vista non
+sceglie implicitamente: va prima definita la regola. Non si usa la parte
+esterna della maschera e non si considera rurale l'intero territorio comunale.
+Le varianti del riferimento esaminate nella tesi sono analisi di sensibilità
+([models/ab/README.md](../models/ab/README.md)), non alternative operative.
 
-I precedenti file GeoJSON preparati per richiedere dati satellitari esterni sono
-stati rimossi perché superati. Tale richiesta non è necessaria e non è stata
-inviata. Le temperature satellitari già fornite per il comune possono essere
-valutate rispetto a questo riferimento comunale. Prima di calcolare la SUHI
-occorre comunque definire copertura spaziale valida, corrispondenza temporale,
-aggregazione e contratto degli ingressi obbligatori.
+## Griglia statica a 100 m
 
-## Covariate statiche derivate per il modello
-
-La pipeline di previsione diretta della SUHI registra inoltre il layer
-`AREZZO_STATIC_COVARIATES_100M` (38.479 elementi) nelle tabelle territoriali
-esistenti. Si tratta di un layer derivato, distinto dai quattro layer QGIS
-originali conservati. Le frazioni delle classi WorldCover, le informazioni
-altimetriche e la distanza dalle aree edificate vengono aggregate su celle di
-100 m in EPSG:32632 e memorizzate come proprietà, con geometria poligonale in
-EPSG:3003. Tutti i centri ricadono nel confine comunale; le impronte delle celle
-sul bordo possono oltrepassarlo. Sono registrati gli hash delle sorgenti
-originali, i metadati di elaborazione e l’hash del nuovo GeoPackage. Non viene
-duplicata alcuna tabella di osservazioni satellitari. Consultare il
-[modello diretto](../models/direct/README.md).
+Il layer derivato `AREZZO_STATIC_COVARIATES_100M` (38.479 celle) è la griglia
+di analisi di tutti i modelli: celle da 100 m in EPSG:32632 il cui centro cade
+nel comune, con le covariate statiche del modello diretto come proprietà e
+geometria poligonale in EPSG:3003. Le impronte delle celle di bordo possono
+superare il confine. È prodotto da `models.direct.prepare_static`
+([models/direct/README.md](../models/direct/README.md)), con gli hash delle
+sorgenti e del GeoPackage derivato.

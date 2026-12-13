@@ -83,14 +83,11 @@ La griglia statica è registrata una sola volta con
 `models.direct.prepare_static`; l'opzione `--check-only` la ricalcola e la
 confronta con quella registrata senza scrivere nel database.
 
-## Run correnti
+## Run di riferimento
 
-I risultati riportati nella tesi provengono dai run con tag `20261212`,
-eseguiti tutti nell'ambiente `models/.venv` descritto sopra. I run precedenti
-(8–13 novembre 2026) restano in `data/reports/` come storia: la pipeline
-diretta di quei giorni era stata eseguita con il Python di un'applicazione GIS
-e non è più riproducibile in quell'ambiente. Il confronto tra i valori
-precedenti e quelli attuali è in [RICALCOLO_20261212.md](RICALCOLO_20261212.md).
+I risultati della tesi provengono dai run con tag `20261212`, eseguiti tutti
+nell'ambiente `models/.venv`; i pacchetti `tesi-ipotesi2-20261212` e
+`tesi-esplorative-20261212` ne raccolgono figure e tabelle.
 
 ## Regole comuni
 
@@ -100,7 +97,7 @@ precedenti e quelli attuali è in [RICALCOLO_20261212.md](RICALCOLO_20261212.md)
   degli artefatti, e verifica gli hash dei propri ingressi.
 - Il protocollo dell'ipotesi 2 ([lst_fusion/PROTOCOLLO_IPOTESI_2.md](lst_fusion/PROTOCOLLO_IPOTESI_2.md))
   è registrato con il suo SHA-256 ed è stato scritto prima dell'esecuzione:
-  non va modificato. I percorsi `suhi/...` che contiene si riferiscono alla
-  cartella precedente, oggi `models/`.
+  non va modificato. I percorsi `suhi/...` che contiene indicano la cartella
+  che oggi si chiama `models/`.
 - La LST non è la temperatura dell'aria, e la SUHI è un prodotto derivato
   dalla LST con il riferimento rurale adottato (`uhai.suhi_rural_reference`).

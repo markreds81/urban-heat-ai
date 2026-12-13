@@ -32,21 +32,21 @@ Le figure e le tabelle dei capitoli 5 e 6 si generano con
 
 ## Protocollo
 
-[PROTOCOLLO_IPOTESI_2.md](PROTOCOLLO_IPOTESI_2.md) è registrato con il suo
-SHA-256 in ogni run e non va modificato. Le sue versioni, tutte nella
-cronologia Git:
+[PROTOCOLLO_IPOTESI_2.md](PROTOCOLLO_IPOTESI_2.md) fissa domanda di ricerca,
+coorte, regole di assegnazione di Sentinel-3, modelli e iperparametri,
+validazione, metrica e regole di decisione. È registrato con il suo SHA-256 in
+ogni run e non va modificato. Come descritto nel paragrafo 3.2 della tesi, le
+sue versioni nella cronologia Git documentano l'ordine delle decisioni:
 
-| Commit | Data | Contenuto | SHA-256 (inizio) |
-| --- | --- | --- | --- |
-| `19c1538` | 12/11/2026 | Protocollo iniziale, prima di qualsiasi esecuzione | `759417f2…` |
-| `14c4b64` | 12/11/2026 | Chiarimenti dopo la sola fase 0, prima dell'addestramento | `74c38fc2…` |
-| `e20e25e` | 12/11/2026 | Paragrafo 13, test esterno, prima di leggere le scene di test | `a478af07…` |
-| `4d90da9` | 13/11/2026 | Solo la numerazione: ipotesi 1 = calibrazione, ipotesi 2 = ML (due righe) | `2a1d663e…` |
+| Commit | Contenuto |
+| --- | --- |
+| `19c1538` | Protocollo, prima di qualsiasi esecuzione |
+| `14c4b64` | Chiarimenti dopo la sola verifica di fattibilità, prima dell'addestramento |
+| `e20e25e` | Paragrafo 13, test esterno, prima di leggere le scene di test |
+| `4d90da9` | Allineamento della numerazione delle ipotesi alla tesi |
 
-Fino al 13 novembre il file si chiamava `PROTOCOLLO_IPOTESI_1.md`, con la
-numerazione opposta; i percorsi `suhi/...` che contiene si riferiscono alla
-cartella precedente, oggi `models/`. I run del 12 dicembre 2026 registrano
-l'ultima versione, che differisce dalle precedenti solo per la numerazione.
+I percorsi `suhi/...` citati nel protocollo indicano la cartella che oggi si
+chiama `models/`.
 
 ## Riproduzione
 
@@ -102,7 +102,3 @@ e nel pacchetto `tesi-ipotesi2-20261212`.
 fuori fold) e 172 giorni senza Landsat utilizzabile (M1 addestrato una volta
 sulle 33 date). I giorni con Sentinel-3 valido sono 325; quelli mappabili
 senza Landsat utilizzabile, senza vincolo orario, 179.
-
-I run del 12 dicembre 2026 riproducono quelli del 12–13 novembre fino a
-10⁻¹⁵ (mappe identiche byte per byte): vedere
-[RICALCOLO_20261212.md](../RICALCOLO_20261212.md).

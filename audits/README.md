@@ -56,7 +56,7 @@ sull'intera finestra richiesta, compresi gli intervalli mancanti iniziali e
 finali. È una diagnostica, non la completezza ufficiale della rete. Le mode a
 pari merito sono segnalate; si usa in modo deterministico la minore. Gli array
 dei timestamp restano in memoria per la finestra di temperatura selezionata; le
-osservazioni sono lette con un cursore lato server. L'importer non è modificato.
+osservazioni sono lette con un cursore lato server.
 
 I confronti esatti orari e triorari usano i confini delle ore UTC. Le
 tolleranze di 15 e 60 minuti sono scenari diagnostici separati e rivolti
