@@ -7,8 +7,8 @@ import { useAoiMap } from './hooks/useAoiMap'
 import { useGeolocation } from './hooks/useGeolocation'
 import { useGisMap } from './hooks/useGisMap'
 import { useMapSelection } from './hooks/useMapSelection'
-import { useMunicipalities } from './hooks/useMunicipalities'
 import { useMeteoLayer } from './hooks/useMeteoLayer'
+import { useStudyArea } from './hooks/useStudyArea'
 import { useSuhiMaps } from './hooks/useSuhiMaps'
 
 export default function App() {
@@ -22,7 +22,7 @@ export default function App() {
   const mapSelection = useMapSelection(context, () => setActiveTab('details'))
   const aoi = useAoiMap(context, mapSelection)
   const meteo = useMeteoLayer(context, mapSelection, aoi.aoi?.boundingBox ?? null)
-  const municipalities = useMunicipalities(context, mapSelection)
+  const studyArea = useStudyArea(context)
   const geolocation = useGeolocation(context)
   const suhi = useSuhiMaps(context, mapSelection)
 
@@ -46,7 +46,7 @@ export default function App() {
           onActiveTabChange={setActiveTab}
           isBaseLayerVisible={aoi.isBaseLayerVisible}
           onBaseLayerVisibleChange={aoi.setBaseLayerVisible}
-          municipalities={municipalities}
+          studyArea={studyArea}
           suhi={suhi}
           meteo={meteo}
           mapSelection={mapSelection}

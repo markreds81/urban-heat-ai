@@ -1,5 +1,3 @@
-import { MunicipalityDetail } from './MunicipalityDetail'
-import type { MunicipalitiesController } from '../../hooks/useMunicipalities'
 import type { MapSelectionController } from '../../hooks/useMapSelection'
 import type { MeteoLayerController } from '../../hooks/useMeteoLayer'
 import type { SuhiMapsController } from '../../hooks/useSuhiMaps'
@@ -12,7 +10,6 @@ import { SidebarSection } from './SidebarSection'
 
 interface DetailsTabProps {
   mapSelection: MapSelectionController
-  municipalities?: MunicipalitiesController
   suhi?: SuhiMapsController
   meteo: MeteoLayerController
   aoi: AoiSummary | null
@@ -24,7 +21,7 @@ interface DetailsTabProps {
  * Adding a future detail type (e.g. a satellite footprint) means adding one
  * more branch here, not a plugin/registry system.
  */
-export function DetailsTab({ mapSelection, meteo, aoi, municipalities, suhi }: DetailsTabProps) {
+export function DetailsTab({ mapSelection, meteo, aoi, suhi }: DetailsTabProps) {
   if (mapSelection.candidates) {
     return (
       <SelectionChooser
@@ -34,10 +31,6 @@ export function DetailsTab({ mapSelection, meteo, aoi, municipalities, suhi }: D
         onDismiss={mapSelection.dismissCandidates}
       />
     )
-  }
-
-  if (mapSelection.selected?.kind === 'municipality' && municipalities?.selected) {
-    return <MunicipalityDetail municipality={municipalities.selected} onClose={() => mapSelection.select(null)} />
   }
 
   if (mapSelection.selected?.kind === 'station' && meteo.selectedStation) {
@@ -55,7 +48,7 @@ export function DetailsTab({ mapSelection, meteo, aoi, municipalities, suhi }: D
   return (
     <SidebarSection title="Details">
       <p className="status status--empty">Nothing selected</p>
-      <p className="hint">Click a municipality, a station, an Area Of Interest or a thermal map cell on the map to inspect it here.</p>
+      <p className="hint">Click a station, an Area Of Interest or a thermal map cell on the map to inspect it here.</p>
     </SidebarSection>
   )
 }

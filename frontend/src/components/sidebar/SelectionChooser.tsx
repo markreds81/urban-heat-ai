@@ -16,7 +16,6 @@ function labelFor(element: SelectableElement, stationName: (pkid: number) => str
   if (element.kind === 'aoi') {
     return 'Area of Interest'
   }
-  if (element.kind === 'municipality') return `Municipality: ${element.name}`
   if (element.kind === 'mapCell') return 'Thermal map cell'
   const name = stationName(element.pkid)
   return name ? `Station: ${name}` : `Station #${element.pkid}`
@@ -33,7 +32,7 @@ export function SelectionChooser({ candidates, stationName, onChoose, onDismiss 
       <p className="hint">This click hit more than one item. Choose which one to inspect:</p>
       <ul className="chooser-list">
         {candidates.map((candidate) => (
-          <li key={candidate.kind === 'station' ? `station-${candidate.pkid}` : candidate.kind === 'municipality' ? `municipality-${candidate.code}` : candidate.kind}>
+          <li key={candidate.kind === 'station' ? `station-${candidate.pkid}` : candidate.kind}>
             <button type="button" className="button chooser-list__button" onClick={() => onChoose(candidate)}>
               {candidate.kind === 'station' ? (
                 <MapPin size={16} aria-hidden="true" />

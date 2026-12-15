@@ -23,7 +23,7 @@ export interface FakeHit {
   /** Only `station_pkid` (read via `feature.get('station_pkid')`, exactly
    * like map/mapSelection.ts) matters for a meteo hit. */
   feature: Pick<Feature, 'get'>
-  layer: 'aoi' | 'meteo' | 'municipality'
+  layer: 'aoi' | 'meteo'
 }
 
 export function fakeStationFeature(pkid: number): Pick<Feature, 'get'> {
@@ -42,8 +42,8 @@ export function createFakeMapContext(): FakeMapContext {
   const aoiLayer = new VectorLayer({ source: aoiSource })
   const meteoSource = new VectorSource()
   const meteoLayer = new VectorLayer({ source: meteoSource })
-  const municipalitySource = new VectorSource()
-  const municipalityLayer = new VectorLayer({ source: municipalitySource })
+  const studyAreaSource = new VectorSource()
+  const studyAreaLayer = new VectorLayer({ source: studyAreaSource })
   const radiusSource = new VectorSource()
   const radiusLayer = new VectorLayer({ source: radiusSource })
   const suhiCellSource = new VectorSource()
@@ -73,7 +73,7 @@ export function createFakeMapContext(): FakeMapContext {
       callback: (feature: Pick<Feature, 'get'>, layer: VectorLayer) => unknown,
     ) {
       for (const hit of hits) {
-        const layer = hit.layer === 'aoi' ? aoiLayer : hit.layer === 'municipality' ? municipalityLayer : meteoLayer
+        const layer = hit.layer === 'aoi' ? aoiLayer : meteoLayer
         const result = callback(hit.feature, layer)
         if (result) {
           return result
@@ -91,8 +91,8 @@ export function createFakeMapContext(): FakeMapContext {
     draw,
     meteoSource,
     meteoLayer,
-    municipalitySource,
-    municipalityLayer,
+    studyAreaSource,
+    studyAreaLayer,
     radiusSource,
     radiusLayer,
     suhiLayer: new ImageLayer({ visible: false }),

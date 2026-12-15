@@ -1,4 +1,4 @@
-import type { MunicipalitiesController } from '../../hooks/useMunicipalities'
+import type { StudyAreaController } from '../../hooks/useStudyArea'
 import type { MapSelectionController } from '../../hooks/useMapSelection'
 import type { MeteoLayerController } from '../../hooks/useMeteoLayer'
 import type { SuhiMapsController } from '../../hooks/useSuhiMaps'
@@ -19,7 +19,7 @@ interface SidebarProps {
   onActiveTabChange: (tab: SidebarTabId) => void
   isBaseLayerVisible: boolean
   onBaseLayerVisibleChange: (visible: boolean) => void
-  municipalities?: MunicipalitiesController
+  studyArea?: StudyAreaController
   suhi?: SuhiMapsController
   meteo: MeteoLayerController
   mapSelection: MapSelectionController
@@ -38,7 +38,7 @@ export function Sidebar({
   isBaseLayerVisible,
   onBaseLayerVisibleChange,
   meteo,
-  municipalities,
+  studyArea,
   suhi,
   mapSelection,
   aoi,
@@ -55,14 +55,14 @@ export function Sidebar({
           <ExploreTab
             isBaseLayerVisible={isBaseLayerVisible}
             onBaseLayerVisibleChange={onBaseLayerVisibleChange}
-            municipalities={municipalities}
+            studyArea={studyArea}
             suhi={suhi}
             meteo={meteo}
             aoi={aoi}
           />
         </TabPanel>
         <TabPanel id="details" isActive={activeTab === 'details'}>
-          <DetailsTab suhi={suhi} municipalities={municipalities} mapSelection={mapSelection} meteo={meteo} aoi={aoi} />
+          <DetailsTab suhi={suhi} mapSelection={mapSelection} meteo={meteo} aoi={aoi} />
         </TabPanel>
       </div>
     </aside>

@@ -206,8 +206,7 @@ docker compose exec db psql -U uhai -d uhai
 Connessione locale: `localhost:5432`, database e utente `uhai`, password di
 sviluppo `uhai_dev_only` (sovrascrivibile con `UHAI_DB_PASSWORD`). La porta è
 esposta solo sull'interfaccia di loopback. `docker compose down` conserva i
-dati; eliminare il volume cancella definitivamente tutto, compresi i layer
-importati dall'esterno come `uhai.comu_geom`.
+dati; eliminare il volume cancella definitivamente tutto.
 
 ### Inizializzazione
 
@@ -237,7 +236,6 @@ istruzioni sono `CREATE OR REPLACE`).
 | Sentinel-3 SLSTR L2 LST | 1.305 granuli (S3A 666, S3B 639), 453.343 osservazioni |
 | Sentinel-2 L2A | 224 acquisizioni a 10 e 20 m (448 estrazioni), 1.077.305.600 osservazioni |
 | Riferimenti territoriali | 5 layer: maschera rurale, confine comunale, poligono urbano, statistiche altimetriche urbane, griglia a 100 m (38.479 celle) |
-| Confini comunali della Toscana | `uhai.comu_geom`, 1.322 parti |
 
 Tutte le consegne satellitari (fornitore `SIGEO`, ottobre 2025 – ottobre 2026)
 sono complete; nessuna è accettata scientificamente: Landsat, Sentinel-3 e
@@ -1549,7 +1547,8 @@ Codice in `backend/`. API FastAPI (Python 3.11, Pydantic, Psycopg 3 asincrono) c
 
 - le osservazioni meteorologiche operative dello schema `uhai`
   (`meteo_source → meteo_network → meteo_station → meteo_observation`);
-- i confini comunali della Toscana (`uhai.comu_geom`);
+- il contorno dell'area di studio, dal layer territoriale
+  `AREZZO_MUNICIPAL_BOUNDARY_QGIS`;
 - le mappe di temperatura superficiale e SUHI esportate dai
   [modelli](#modelli), lette da file.
 
@@ -1608,7 +1607,7 @@ altri moduli di analisi, senza passare dal livello HTTP.
 | `GET /api/v1/meteo/availability/buckets` | Distribuzione giornaliera o oraria (stazioni distinte e osservazioni per bucket) |
 | `GET /api/v1/meteo/availability/instant` | Stazioni con un'osservazione esattamente in `at` e entro la tolleranza |
 | `GET /api/v1/meteo/layers/observations` | Layer GeoJSON: al massimo un'osservazione (la più recente, mai futura) per stazione |
-| `GET /api/v1/municipalities` | Confini comunali per il layer dei comuni |
+| `GET /api/v1/study-area` | Contorno dell'area di studio (comune di Arezzo) |
 | `GET /api/v1/maps*` | Raccolte di mappe termiche (vedere sotto) |
 
 `/ready` controlla l'esistenza delle tabelle meteorologiche operative e di ogni
@@ -1769,21 +1768,18 @@ curl 'http://127.0.0.1:8000/api/v1/meteo/availability/instant?variable=AIR_TEMP&
 curl 'http://127.0.0.1:8000/api/v1/meteo/stations/278/observations?variable=AIR_TEMP&start=2026-10-05T00:00:00Z&end=2026-10-06T00:00:00Z'
 ```
 
-### Confini comunali (`/api/v1/municipalities`)
+### Area di studio (`/api/v1/study-area`)
 
-Restituisce una `FeatureCollection` completa (non paginata) della tabella
-regionale `uhai.comu_geom`, raggruppata per `codcom`. La tabella è
-un'importazione esterna facoltativa, non creata dall'inizializzazione: se manca,
-solo questo endpoint risponde 503.
-
-Gli ID degli elementi sono i codici comunali (con gli zeri iniziali); le
-proprietà sono `codcom`, `display_name`, `cadastral_code`, `province_code`,
-`province`, `health_district`, `health_authority` e `source_part_count`. Le
-parti di uno stesso comune vengono raccolte insieme. La geometria di
-visualizzazione è semplificata con `ST_SimplifyPreserveTopology` a 20 m in
-EPSG:3003 e trasformata in EPSG:4326: non è adatta a misure o analisi, e confini
-adiacenti semplificati separatamente possono differire leggermente. I metadati
-della risposta dichiarano CRS e tolleranza.
+Restituisce una `FeatureCollection` con il confine del comune di Arezzo letto
+da `uhai.territorial_feature`, layer `AREZZO_MUNICIPAL_BOUNDARY_QGIS` (la
+versione importata più di recente): è lo stesso confine che definisce griglia
+di analisi e riferimento rurale dei modelli. Proprietà: `display_name` e
+`municipality_code` (attributi `nome` e `codcom` dello shapefile). La geometria
+di visualizzazione è semplificata con `ST_SimplifyPreserveTopology` a 20 m in
+EPSG:3003 e trasformata in EPSG:4326: non è adatta a misure o analisi. I
+metadati dichiarano layer sorgente, SHA-256 del file originale, CRS e
+tolleranza. Se il layer non è stato importato l'endpoint risponde 503, senza
+effetti sul resto dell'API.
 
 ### Mappe termiche (sola lettura, da file)
 
@@ -1849,7 +1845,7 @@ Organizzazione del codice in `src/`:
   comprimere i controlli. Comprimere i controlli non nasconde mai il layer
   sulla mappa e nascondere il layer non ne comprime mai i controlli.
 - **Details**: mostra un solo elemento alla volta, quello selezionato sulla
-  mappa: una stazione, un comune, un’area di interesse, una cella delle mappe
+  mappa: una stazione, un’area di interesse, una cella delle mappe
   termiche oppure, se un clic intercetta più
   elementi, un selettore compatto per scegliere quale ispezionare. Non viene
   dedotta la scelta dall’ordine in cui si attivano due interazioni cartografiche
@@ -1880,27 +1876,17 @@ Organizzazione del codice in `src/`:
   area **geodetica** (m²/km², calcolata con `ol/sphere`, non come area piana
   Web Mercator), bounding box e centro in EPSG:4326.
 
-### Layer dei confini comunali
+### Layer dell'area di studio
 
-Explore → Municipal boundaries attiva/disattiva il layer dei confini importati
-e offre una ricerca per nome senza distinzione tra maiuscole e minuscole.
-Fare clic su un risultato o sulla scorciatoia **Arezzo** per mostrare soltanto
-quel comune, adattare la vista e aprirne gli attributi in Details.
-**Show all municipalities** ripristina il layer regionale. Questi controlli
-non filtrano le osservazioni meteorologiche né modificano l’AOI disegnata.
-Un clic su un comune apre Details; in caso di sovrapposizioni tra stazioni,
-AOI e comuni viene usato il selettore esplicito esistente. I controlli dei
-confini possono essere compressi indipendentemente dalla visibilità.
-
-L’API di lettura raggruppa le parti di `uhai.comu_geom` per `codcom`. I dati
-sorgenti rimangono in EPSG:3003; la geometria di visualizzazione è semplificata
-di 20 metri nel sistema sorgente e trasformata in EPSG:4326, poi esplicitamente
-in EPSG:3857 in OpenLayers. La geometria visualizzata non è destinata a misure
-catastali o analisi. Date e
-licenze dello shapefile importato non sono registrate da questa funzionalità;
-il layer rispecchia il dataset fornito, senza attestare l’attualità dei confini
-amministrativi. Dati dei confini mancanti producono un errore del layer con
-possibilità di riprovare, senza impedire l’uso delle osservazioni meteorologiche.
+Explore → Study area mostra o nasconde il contorno tratteggiato del comune di
+Arezzo, l'area di studio dei modelli. Il pulsante con l'icona di messa a fuoco
+(«Zoom to study area») rende visibile il contorno e adatta la vista al suo
+ingombro (margine di 40 px, zoom massimo 13). È solo un riferimento visivo: non
+si seleziona, non filtra le osservazioni meteorologiche e non modifica l’AOI
+disegnata. La geometria arriva in EPSG:4326 dall'[API](#area-di-studio-apiv1study-area)
+ed è trasformata esplicitamente in EPSG:3857 in OpenLayers. Se il layer non è
+disponibile compare un errore con possibilità di riprovare, senza impedire
+l’uso delle osservazioni meteorologiche.
 
 ### Layer delle osservazioni meteorologiche
 
@@ -2059,7 +2045,7 @@ mappe a 100 m organizzate in due **raccolte**, scelte da un selettore:
   unità o palette. Le mappe SHAP condividono sempre una scala tra loro.
 - **Dettaglio di una cella.** Un clic su una cella colorata la seleziona come
   gli altri elementi della mappa (con la finestra di scelta se il clic colpisce
-  anche una stazione o un comune). Il tab Details mostra raccolta, giorno,
+  anche una stazione o un'AOI). Il tab Details mostra raccolta, giorno,
   identificativo della cella, centro in EPSG:32632 e in EPSG:4326, avvisi del
   giorno e il valore della cella in tutti i layer di quel giorno, raggruppati
   in output del modello, osservati, derivati e spiegazione (SHAP), con il layer

@@ -22,6 +22,6 @@ describe('selectableElementsAtEvent', () => {
     expect(layerFilter!(context.radiusLayer)).toBe(false)
     expect(layerFilter!(context.meteoLayer)).toBe(true)
     expect(layerFilter!(context.aoiLayer)).toBe(true)
-    expect(layerFilter!(context.municipalityLayer)).toBe(true)
+    expect(layerFilter!(context.studyAreaLayer)).toBe(false)
   })
 })

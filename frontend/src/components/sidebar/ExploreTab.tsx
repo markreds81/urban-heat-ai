@@ -1,5 +1,5 @@
-import { MunicipalitySection } from './MunicipalitySection'
-import type { MunicipalitiesController } from '../../hooks/useMunicipalities'
+import { StudyAreaSection } from './StudyAreaSection'
+import type { StudyAreaController } from '../../hooks/useStudyArea'
 import type { MeteoLayerController } from '../../hooks/useMeteoLayer'
 import type { AoiSummary } from '../../types/aoi'
 import { BaseMapSection } from './BaseMapSection'
@@ -10,7 +10,7 @@ import { SuhiMapsSection } from './SuhiMapsSection'
 interface ExploreTabProps {
   isBaseLayerVisible: boolean
   onBaseLayerVisibleChange: (visible: boolean) => void
-  municipalities?: MunicipalitiesController
+  studyArea?: StudyAreaController
   suhi?: SuhiMapsController
   meteo: MeteoLayerController
   aoi: AoiSummary | null
@@ -24,11 +24,11 @@ interface ExploreTabProps {
  * Adding a future layer type means adding another section like
  * `MeteoLayerSection`, not extending a plugin registry.
  */
-export function ExploreTab({ isBaseLayerVisible, onBaseLayerVisibleChange, meteo, aoi, municipalities, suhi }: ExploreTabProps) {
+export function ExploreTab({ isBaseLayerVisible, onBaseLayerVisibleChange, meteo, aoi, studyArea, suhi }: ExploreTabProps) {
   return (
     <>
       <BaseMapSection isVisible={isBaseLayerVisible} onVisibleChange={onBaseLayerVisibleChange} />
-      {municipalities && <MunicipalitySection controller={municipalities} />}
+      {studyArea && <StudyAreaSection controller={studyArea} />}
       {suhi && <SuhiMapsSection controller={suhi} />}
       <MeteoLayerSection controller={meteo} aoi={aoi} />
     </>

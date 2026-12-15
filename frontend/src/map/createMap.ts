@@ -16,7 +16,7 @@ import {
   MAX_ZOOM,
   MIN_ZOOM,
 } from './config'
-import { MUNICIPALITY_STYLE } from './municipalities'
+import { STUDY_AREA_STYLE } from './studyArea'
 import { createSuhiLayer } from './suhiLayer'
 import { AOI_DRAW_STYLE, AOI_STYLE, RADIUS_OUTLINE_STYLE, SUHI_CELL_OUTLINE_STYLE } from './styles'
 
@@ -40,8 +40,8 @@ export interface MapContext {
   /** Source holding the currently loaded meteorological observations layer. */
   meteoSource: VectorSource
   meteoLayer: VectorLayer
-  municipalitySource: VectorSource
-  municipalityLayer: VectorLayer
+  studyAreaSource: VectorSource
+  studyAreaLayer: VectorLayer
   /** Outline of the applied "Around Arezzo" radius (map/radiusLayer.ts):
    * display only - never hit-tested by map/mapSelection.ts, never edited. */
   radiusSource: VectorSource
@@ -76,8 +76,12 @@ export function createMap(target: HTMLElement): MapContext {
     properties: { title: 'Meteorological observations' },
   })
 
-  const municipalitySource = new VectorSource({ wrapX: false })
-  const municipalityLayer = new VectorLayer({ source: municipalitySource, style: MUNICIPALITY_STYLE, visible: false })
+  const studyAreaSource = new VectorSource({ wrapX: false })
+  const studyAreaLayer = new VectorLayer({
+    source: studyAreaSource,
+    style: STUDY_AREA_STYLE,
+    properties: { title: 'Study area' },
+  })
 
   const radiusSource = new VectorSource({ wrapX: false })
   const radiusLayer = new VectorLayer({
@@ -96,7 +100,7 @@ export function createMap(target: HTMLElement): MapContext {
 
   const map = new Map({
     target,
-    layers: [baseLayer, suhiLayer, municipalityLayer, aoiLayer, suhiCellLayer, radiusLayer, meteoLayer],
+    layers: [baseLayer, suhiLayer, studyAreaLayer, aoiLayer, suhiCellLayer, radiusLayer, meteoLayer],
     view: new View({
       projection: MAP_PROJECTION,
       center: fromLonLat(INITIAL_CENTER_LON_LAT, MAP_PROJECTION),
@@ -115,7 +119,7 @@ export function createMap(target: HTMLElement): MapContext {
   map.addInteraction(draw)
 
   return {
-    map, baseLayer, aoiSource, aoiLayer, draw, meteoSource, meteoLayer, municipalitySource, municipalityLayer,
+    map, baseLayer, aoiSource, aoiLayer, draw, meteoSource, meteoLayer, studyAreaSource, studyAreaLayer,
     radiusSource, radiusLayer, suhiLayer, suhiCellSource, suhiCellLayer,
   }
 }
