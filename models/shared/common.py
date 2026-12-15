@@ -10,10 +10,30 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'importers'))  # load_env
-sys.path.insert(0, str(ROOT / 'audits'))  # WEIGHTS_SQL
 from import_sentinel2 import load_env
 
 MODELS = ROOT / 'models'
+
+# Area weights of Landsat pixels (30 m, grid EPSG:32632) in the analysis regions.
+# Parameters: region names, region EWKB geometries (EPSG:3003), satellite grid pkid,
+# then origin_x, origin_y, origin_x, origin_y and the grid SRID to rebuild each pixel
+# footprint. Overlaps are measured in EPSG:3003 (metres) against the regions; a
+# pixel keeps its overlap area and whether its centre falls inside the region.
+WEIGHTS_SQL = """WITH regions AS MATERIALIZED (
+ SELECT * FROM unnest(%s::text[],%s::bytea[]) AS t(region,wkb)
+), pieces AS MATERIALIZED (
+ SELECT region,ST_GeomFromEWKB(wkb) geom,ST_Transform(ST_GeomFromEWKB(wkb),32632) search_geom FROM regions
+), area_parts AS (
+ SELECT p.pkid pixel_id,r.region,ST_Area(ST_Intersection(r.geom,box.geom)) overlap_area,
+  ST_Area(box.geom) cell_area,ST_Covers(r.geom,ST_Transform(p.geom,3003)) centre_inside
+ FROM pieces r JOIN uhai.satellite_pixel p ON p.fk_satellite_grid=%s
+  AND p.geom && ST_Expand(r.search_geom,45) AND ST_DWithin(p.geom,r.search_geom,45)
+ CROSS JOIN LATERAL (SELECT ST_Transform(ST_MakeEnvelope(
+  %s+p.col*30,%s-(p.row+1)*30,%s+(p.col+1)*30,%s-p.row*30,%s),3003) geom) box
+ WHERE ST_Intersects(r.geom,box.geom)
+)
+SELECT pixel_id,region,sum(overlap_area) overlap_area,max(cell_area) cell_area,bool_or(centre_inside) centre_inside
+FROM area_parts WHERE overlap_area>0 GROUP BY 1,2 ORDER BY 1,2"""
 
 
 def source_file(name):

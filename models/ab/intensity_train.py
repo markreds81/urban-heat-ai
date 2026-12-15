@@ -17,9 +17,9 @@ Recomposition: SUHI_hat(x,t) = A_hat(x,t) + B_hat(t) on the out-of-fold cells
 of component A (random forest, its best model by CV). A_hat never saw date t
 and B_hat never saw the 8-day block of t.
 
-    models/.venv/bin/python -m models.ab.intensity_train --b-dataset data/reports/suhi-b-dataset-20261110 \
-        --a-model data/reports/suhi-a-model-20261110 \
-        --direct-model data/reports/suhi-model-20261108 --output data/reports/suhi-ab-model-NEW
+    models/.venv/bin/python -m models.ab.intensity_train --b-dataset data/reports/suhi-b-dataset-<tag> \
+        --a-model data/reports/suhi-a-model-<tag> \
+        --direct-model data/reports/suhi-model-<tag> --output data/reports/suhi-ab-model-<tag>
 """
 
 from __future__ import annotations

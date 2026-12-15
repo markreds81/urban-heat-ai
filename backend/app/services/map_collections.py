@@ -26,7 +26,7 @@ class CollectionSpec:
     title: str
     role: str
     setting: str  # Settings attribute holding the export directory
-    legacy_suhi_ab: bool
+    ab_export_format: bool
 
 
 COLLECTIONS = [
@@ -35,14 +35,14 @@ COLLECTIONS = [
 ]
 _BY_ID = {c.id: c for c in COLLECTIONS}
 
-_LEGACY_NOTES = {
+_AB_NOTES = {
     'observed': 'Satellite observation (Landsat, daytime overpass).',
     'derived': 'Computed from Landsat observations; no model involved.',
     'model': 'Model output: this date was held out of training (the same places on other dates were not).',
     'explanation': ('SHAP contribution of this feature group to the predicted anomaly A. '
                     'Associations, not causal effects.'),
 }
-_LEGACY_VALUES = [
+_AB_VALUES = [
     ('municipal_median', 'Municipal median LST', False),
     ('rural_temperature', 'Rural reference LST', False),
     ('b_observed', 'Scene intensity B (observed)', True),
@@ -78,27 +78,27 @@ def summaries(settings: Settings) -> list[dict]:
     return out
 
 
-def _legacy_index(c: CollectionSpec, index: dict) -> dict:
+def _ab_index(c: CollectionSpec, index: dict) -> dict:
     dates = []
     for d in index['dates']:
         dates.append(dict(
             date=d['date'], observed_at=d['observed_at'], landsat_observed=True,
             season=_SEASONS[int(d['date'][5:7])], cells=d['cells'], layers=d['layers'], warnings=[],
             values=[dict(id=key, label=label, unit='°C', value=d.get(key), signed=signed)
-                    for key, label, signed in _LEGACY_VALUES]))
+                    for key, label, signed in _AB_VALUES]))
     return dict(
         id=c.id, title=c.title, role=c.role,
         description=(f"{index['target']}. Model maps: {index['model_maps']} Scene intensity B: {index['b_model']}. "
                      f"Rural reference: {index['rural_reference']}."),
         created_at=index['created_at'], value_scale=index['value_scale'], layers=index['layers'], dates=dates,
-        kind_notes=_LEGACY_NOTES, limits=index['limits'])
+        kind_notes=_AB_NOTES, limits=index['limits'])
 
 
 def collection_index(settings: Settings, collection_id: str) -> dict:
     c = spec(collection_id)
     summary = store(settings, collection_id).summary()
-    if c.legacy_suhi_ab:
-        return _legacy_index(c, summary)
+    if c.ab_export_format:
+        return _ab_index(c, summary)
     if summary.get('collection') != c.id:
         raise MapsUnavailable(f'The export configured for {c.id} is a different collection')
     return dict(id=c.id, title=summary['title'], role=summary['role'], description=summary['description'],

@@ -6,7 +6,7 @@ distance to built-up, all EPSG:3003) and area-averages them onto the fixed
 the database; outputs go to a new directory with SHA-256 hashes.
 
     models/.venv/bin/python -m models.ab.spatial_static \
-        --project-dir "<Vault>/UHAI/Arezzo" --output data/reports/suhi-a-static-NEW
+        --project-dir "<Vault>/UHAI/Arezzo" --output data/reports/suhi-a-static-<tag>
 """
 
 from __future__ import annotations

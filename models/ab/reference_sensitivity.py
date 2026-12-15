@@ -23,8 +23,8 @@ mask) and the recomposed SUHI error on the out-of-fold cells of component A.
 Read-only on the database.
 
     models/.venv/bin/python -m models.ab.reference_sensitivity --project-dir "<Vault>/UHAI/Arezzo" \
-        --a-dataset data/reports/suhi-a-dataset-20261110-run02 --a-model data/reports/suhi-a-model-20261110-run02 \
-        --b-dataset data/reports/suhi-b-dataset-20261110-run02 --output data/reports/suhi-reference-sensitivity-NEW
+        --a-dataset data/reports/suhi-a-dataset-<tag> --a-model data/reports/suhi-a-model-<tag> \
+        --b-dataset data/reports/suhi-b-dataset-<tag> --output data/reports/suhi-reference-sensitivity-<tag>
 """
 
 from __future__ import annotations

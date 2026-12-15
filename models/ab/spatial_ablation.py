@@ -11,9 +11,9 @@ Urban covariates are static, so they are joined by grid cell from a static
 directory produced by `spatial_static.py --ispra ...` (hash-verified); the
 component A dataset itself is reused unchanged.
 
-    models/.venv/bin/python -m models.ab.spatial_ablation --dataset data/reports/suhi-a-dataset-20261110-run02 \
-        --static data/reports/suhi-a-static-20261110-run02 --sets base ispra \
-        --output data/reports/suhi-a-ablation-NEW
+    models/.venv/bin/python -m models.ab.spatial_ablation --dataset data/reports/suhi-a-dataset-<tag> \
+        --static data/reports/suhi-a-static-<tag> --sets base ispra \
+        --output data/reports/suhi-a-ablation-<tag>
 """
 
 from __future__ import annotations

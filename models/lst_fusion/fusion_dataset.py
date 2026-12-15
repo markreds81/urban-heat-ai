@@ -7,8 +7,8 @@ It also computes, for every municipal cell, the area of its intersection with uh
 (EPSG:3003, transformed explicitly to EPSG:32632), used only for the secondary derived-SUHI metric.
 Read-only on the database.
 
-Run: models/.venv/bin/python -m models.lst_fusion.fusion_dataset --a-dataset data/reports/suhi-a-dataset-20261110-run02 \
-       --b-dataset data/reports/suhi-b-dataset-20261110-run02 --output data/reports/lst-fusion-dataset-20261112
+Run: models/.venv/bin/python -m models.lst_fusion.fusion_dataset --a-dataset data/reports/suhi-a-dataset-<tag> \
+       --b-dataset data/reports/suhi-b-dataset-<tag> --output data/reports/lst-fusion-dataset-<tag>
 """
 
 from __future__ import annotations

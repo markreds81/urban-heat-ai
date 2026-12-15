@@ -19,7 +19,7 @@ advance because exact TreeSHAP is tractable for it) and grouped permutation
 importance on the out-of-fold sets of every tree model.
 
     models/.venv/bin/python -m models.ab.spatial_train \
-        --dataset data/reports/suhi-a-dataset-20261110 --output data/reports/suhi-a-model-NEW
+        --dataset data/reports/suhi-a-dataset-<tag> --output data/reports/suhi-a-model-<tag>
 """
 
 from __future__ import annotations

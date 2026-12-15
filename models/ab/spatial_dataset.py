@@ -15,7 +15,7 @@ Rows with any missing predictor are dropped (no imputation). Read-only on the
 database; everything is written to a new output directory with hashes.
 
     models/.venv/bin/python -m models.ab.spatial_dataset \
-        --static data/reports/suhi-a-static-20261110 --output data/reports/suhi-a-dataset-NEW
+        --static data/reports/suhi-a-static-<tag> --output data/reports/suhi-a-dataset-<tag>
 """
 
 from __future__ import annotations

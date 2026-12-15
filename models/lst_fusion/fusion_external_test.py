@@ -6,9 +6,9 @@ without any change, on the partially cloudy Landsat scenes built by fusion_exter
 Decision rules identical to section 8/12.4: date-macro LST MAE; M1 vs M0, M2 vs M1, M3 vs M1; 8-day block
 bootstrap (10,000 draws, same time origin) with Holm step-down at 0.05. SUHI is not evaluated.
 
-Run: models/.venv/bin/python -m models.lst_fusion.fusion_external_test --train data/reports/lst-fusion-dataset-20261112 \
-       --test data/reports/lst-fusion-external-dataset-20261112 --cv data/reports/lst-fusion-model-20261112 \
-       --output data/reports/lst-fusion-external-test-20261112
+Run: models/.venv/bin/python -m models.lst_fusion.fusion_external_test --train data/reports/lst-fusion-dataset-<tag> \
+       --test data/reports/lst-fusion-external-dataset-<tag> --cv data/reports/lst-fusion-model-<tag> \
+       --output data/reports/lst-fusion-external-test-<tag>
 """
 
 from __future__ import annotations

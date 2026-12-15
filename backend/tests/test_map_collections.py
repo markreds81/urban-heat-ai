@@ -11,7 +11,7 @@ from app.config import Settings
 from app.main import create_app
 from app.services import suhi_maps
 
-from .test_suhi_maps import write_export as write_legacy_export
+from .test_suhi_maps import write_export as write_ab_export
 
 LST_LAYER = dict(id='lst_model', label='Land surface temperature (model M1)', kind='model', palette='sequential',
                  description='LST estimated by M1.', unit='°C', range=[10.0, 50.0])
@@ -45,18 +45,18 @@ class MapCollectionsTests(unittest.TestCase):
         suhi_maps._store_for.cache_clear()
         self.tmp = tempfile.TemporaryDirectory()
         self.lst = Path(self.tmp.name) / 'lst'
-        self.legacy = Path(self.tmp.name) / 'legacy'
+        self.ab = Path(self.tmp.name) / 'ab'
         self.lst.mkdir()
-        self.legacy.mkdir()
+        self.ab.mkdir()
         write_lst_export(self.lst)
-        write_legacy_export(self.legacy)
+        write_ab_export(self.ab)
 
     def tearDown(self):
         self.tmp.cleanup()
         suhi_maps._store_for.cache_clear()
 
-    def client(self, lst=None, legacy=None):
-        return TestClient(create_app(Settings(lst_maps_dir=lst, suhi_maps_dir=legacy)))
+    def client(self, lst=None, ab=None):
+        return TestClient(create_app(Settings(lst_maps_dir=lst, suhi_maps_dir=ab)))
 
     def test_list_reports_availability(self):
         with self.client(lst=str(self.lst)) as client:
@@ -77,8 +77,8 @@ class MapCollectionsTests(unittest.TestCase):
             layer = client.get('/api/v1/maps/lst-sentinel3/2026-01-05/lst_model').json()
             self.assertEqual(layer['values'], [812, None, 905])
 
-    def test_legacy_suhi_export_is_adapted(self):
-        with self.client(legacy=str(self.legacy)) as client:
+    def test_ab_export_is_adapted(self):
+        with self.client(ab=str(self.ab)) as client:
             index = client.get('/api/v1/maps/suhi-ab').json()
             self.assertEqual(index['role'], 'exploratory')
             date = index['dates'][0]
@@ -90,8 +90,6 @@ class MapCollectionsTests(unittest.TestCase):
             self.assertIn('explanation', index['kind_notes'])
             layer = client.get('/api/v1/maps/suhi-ab/2026-08-07/a_observed').json()
             self.assertEqual(layer['values'], [125, None, -340])
-            # The original endpoints keep working on the same export.
-            self.assertEqual(client.get('/api/v1/suhi/maps').status_code, 200)
 
     def test_wrong_collection_in_directory_is_503(self):
         other = Path(self.tmp.name) / 'other'

@@ -1,4 +1,5 @@
-"""SUHI map endpoints over a synthetic export directory (no database needed)."""
+"""The exploratory A + B export (models/ab/export_maps.py format), served as collection suhi-ab
+through /api/v1/maps over a synthetic directory (no database needed)."""
 import hashlib
 import json
 from pathlib import Path
@@ -52,34 +53,34 @@ class SuhiMapsTests(unittest.TestCase):
 
     def test_not_configured_is_503(self):
         with self.client(None) as client:
-            self.assertEqual(client.get('/api/v1/suhi/maps').status_code, 503)
+            self.assertEqual(client.get('/api/v1/maps/suhi-ab').status_code, 503)
 
     def test_index_grid_and_layer(self):
         with self.client(str(self.root)) as client:
-            index = client.get('/api/v1/suhi/maps')
+            index = client.get('/api/v1/maps/suhi-ab')
             self.assertEqual(index.status_code, 200)
             self.assertNotIn('file', index.json()['dates'][0])
             self.assertEqual(index.json()['layers'][0]['kind'], 'derived')
-            grid = client.get('/api/v1/suhi/maps/grid').json()
+            grid = client.get('/api/v1/maps/suhi-ab/grid').json()
             self.assertEqual((grid['srid'], grid['shape']), (32632, [1, 3]))
-            layer = client.get('/api/v1/suhi/maps/2026-08-07/a_observed').json()
+            layer = client.get('/api/v1/maps/suhi-ab/2026-08-07/a_observed').json()
             self.assertEqual(layer['values'], [125, None, -340])
             self.assertEqual(layer['scale'], 0.01)
 
     def test_unknown_date_or_layer_is_404(self):
         with self.client(str(self.root)) as client:
-            self.assertEqual(client.get('/api/v1/suhi/maps/2026-08-08/a_observed').status_code, 404)
-            self.assertEqual(client.get('/api/v1/suhi/maps/2026-08-07/shap_water').status_code, 404)
-            self.assertEqual(client.get('/api/v1/suhi/maps/not-a-date/a_observed').status_code, 404)
+            self.assertEqual(client.get('/api/v1/maps/suhi-ab/2026-08-08/a_observed').status_code, 404)
+            self.assertEqual(client.get('/api/v1/maps/suhi-ab/2026-08-07/shap_water').status_code, 404)
+            self.assertEqual(client.get('/api/v1/maps/suhi-ab/not-a-date/a_observed').status_code, 404)
 
     def test_modified_file_is_rejected(self):
         (self.root / 'dates' / '2026-08-07.json').write_text('{"tampered": true}')
         with self.client(str(self.root)) as client:
-            self.assertEqual(client.get('/api/v1/suhi/maps/2026-08-07/a_observed').status_code, 503)
+            self.assertEqual(client.get('/api/v1/maps/suhi-ab/2026-08-07/a_observed').status_code, 503)
 
     def test_missing_export_is_503(self):
         with self.client(str(self.root / 'missing')) as client:
-            self.assertEqual(client.get('/api/v1/suhi/maps').status_code, 503)
+            self.assertEqual(client.get('/api/v1/maps/suhi-ab').status_code, 503)
 
 
 if __name__ == '__main__':

@@ -107,7 +107,6 @@ mostra senza eseguire inferenza.
 | --- | --- | --- |
 | `database/` | Schema PostgreSQL/PostGIS (`database/init/`), test SQL dei riferimenti territoriali | [Database](#database) |
 | `importers/` | Importazione delle esportazioni MeteoHub (SIR), delle consegne Sentinel-2, Landsat e Sentinel-3 e dei layer QGIS; catalogo WMO | [Importazione dei dati](#importazione-dei-dati) |
-| `audits/` | Verifiche riproducibili in sola lettura sui dati del database | [Verifiche in sola lettura](#verifiche-in-sola-lettura) |
 | `models/` | Modelli della tesi: `lst_fusion/` (modello principale), `direct/` e `ab/` (analisi esplorative), `shared/`, `thesis/` (figure e tabelle), `tests/`; il protocollo dell'ipotesi 2 | [Modelli](#modelli) |
 | `backend/` | API FastAPI di sola lettura | [API del backend](#api-del-backend) |
 | `frontend/` | Web GIS React + TypeScript + OpenLayers | [Web GIS](#web-gis) |
@@ -128,7 +127,7 @@ Il progetto usa tre ambienti separati:
 
 | Ambiente | Serve a | Installazione |
 | --- | --- | --- |
-| `.venv` | importer, verifiche e backend | `make setup` (backend), più `.venv/bin/pip install -r importers/requirements.txt` per gli importer |
+| `.venv` | importer e backend | `make setup` (backend), più `.venv/bin/pip install -r importers/requirements.txt` per gli importer |
 | `models/.venv` | tutti i modelli | `python3.11 -m venv models/.venv && models/.venv/bin/python -m pip install -r models/requirements.txt` |
 | `frontend/node_modules` | Web GIS | `cd frontend && npm install` |
 
@@ -149,7 +148,7 @@ PostGIS, attende che sia pronto e avvia FastAPI con ricaricamento automatico
 senza perdere dati). In alternativa il profilo Compose `backend` avvia l'API in
 un container: `docker compose --profile backend up -d --wait --build`.
 
-**Connessione al database.** Importer, verifiche, modelli e backend usano le
+**Connessione al database.** Importer, modelli e backend usano le
 stesse variabili: `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, `PGPASSWORD`
 (anche `UHAI_DB_PORT` e `UHAI_DB_PASSWORD`), con i valori predefiniti del
 servizio di sviluppo; importer satellitari e modelli leggono anche il file
@@ -683,92 +682,6 @@ derivato; la media per area usa il warp di GDAL (`average`) tramite rasterio, e
 `--check-only` ricalcola la griglia e la confronta con quella registrata senza
 scrivere nel database.
 
-### Disponibilità delle osservazioni termiche sul riferimento rurale
-
-Verifica in sola lettura della disponibilità di LST Landsat e Sentinel-3 sul
-riferimento rurale comunale (`uhai.suhi_rural_reference`, 2,7664946777 km²) e
-sul poligono urbano QGIS ritagliato sul comune (19,4515713524 km²), nel periodo
-ottobre 2025 – ottobre 2026. Descrive quante osservazioni valide esistono; non
-calcola temperature rurali, target SUHI o modelli e non modifica il database.
-
-Le regole di qualità e copertura effettivamente usate dai [modelli](#modelli)
-(incertezza ≤3 K, ≥80% delle celle comunali valide, 33 scene della coorte)
-sono diverse: le soglie riportate qui sono scenari di sensibilità. La verifica
-si riesegue con gli [script di audit](#verifiche-in-sola-lettura).
-
-#### Copertura geometrica
-
-Le 96 scene Landsat coprono tra il 99,9068% e il 99,9133% del riferimento
-rurale; ciascuna lo interseca con circa 3.829–3.854 celle della griglia di
-consegna a 30 m. Le piccole lacune sono dovute al campionamento ai bordi.
-
-#### Landsat: qualità e incertezza
-
-Controlli di qualità di base: LST presente, flag clear pari a 1, nessun
-riempimento, nube, cirro, ombra, fascia dilatata delle nubi, neve o acqua.
-
-| Scenario | Almeno un'osservazione rurale | Area rurale ≥80% | Aree rurale e urbana entrambe ≥80% |
-| --- | ---: | ---: | ---: |
-| Solo controlli di qualità | 66 | 52 | 49 |
-| Controlli di qualità e incertezza ≤2 K | 20 | 6 | 3 |
-| Controlli di qualità e incertezza ≤3 K | 61 | 42 | 30 |
-
-L'incertezza è quella dichiarata dal prodotto. La soglia dell'80% è uno
-scenario di completezza; i CSV della verifica riportano anche gli scenari al
-50% e al 90%. Una copertura parziale del riferimento non ne garantisce la
-rappresentatività.
-
-##### Copertura mensile (controlli di qualità e incertezza ≤3 K)
-
-| Mese | Scene | Area rurale ≥80% | Aree rurale e urbana entrambe ≥80% |
-| --- | ---: | ---: | ---: |
-| 2025-10 | 6 | 2 | 0 |
-| 2025-11 | 7 | 1 | 0 |
-| 2025-12 | 7 | 1 | 0 |
-| 2026-01 | 8 | 0 | 0 |
-| 2026-02 | 7 | 2 | 1 |
-| 2026-03 | 7 | 2 | 1 |
-| 2026-04 | 8 | 6 | 6 |
-| 2026-05 | 8 | 2 | 2 |
-| 2026-06 | 8 | 7 | 5 |
-| 2026-07 | 8 | 6 | 5 |
-| 2026-08 | 7 | 7 | 7 |
-| 2026-09 | 7 | 2 | 2 |
-| 2026-10 | 8 | 4 | 1 |
-
-La disponibilità del riferimento rurale e quella di una mappa urbana completa
-sono requisiti distinti: il 27 dicembre 2025, per esempio, il riferimento è
-coperto al 98,12% ma il poligono urbano per nulla; l'11 gennaio 2026 il
-riferimento è coperto solo al 22,32%.
-
-##### Pixel misti
-
-La copertura interseca i rettangoli dei pixel a 30 m con i poligoni di
-riferimento, trasformando esplicitamente EPSG:32632/32633 in EPSG:3003; conta
-solo l'area di intersezione e usa sempre come denominatore l'intera area del
-riferimento. Richiedendo anche che ogni pixel sia rurale per almeno l'80%
-(regola usata nel modello diretto), restano 30 scene nello scenario ≤3 K (48
-con i soli controlli di qualità); la copertura rurale massima con questa
-purezza è circa l'87,74%. I pixel a 30 m sono campioni di consegna: la
-risoluzione termica nominale di Landsat è 100 m, quindi la purezza sulla
-griglia di consegna non certifica quella dell'impronta termica.
-
-#### Sentinel-3
-
-Sono verificati i 1.305 granuli, confrontando i centri nativi con la maschera
-rurale senza ipotizzare impronte di 1 km. Controlli di qualità: LST terrestre
-presente, nessun oceano o acqua interna, nessun flag unfilled, cosmetic,
-duplicate, twilight, snow, cloud o pointing.
-
-- Di giorno: 297 granuli in 238 date UTC hanno almeno un centro rurale valido
-  con incertezza ≤3 K.
-- Di notte: 284 granuli in 221 date UTC.
-
-Un pixel di circa 1 km con il centro in una piccola area rurale osserva anche
-altre coperture: questi conteggi non dimostrano misure di superfici rurali
-omogenee e non sono date di SUHI validate. Più granuli nella stessa data non
-sono date indipendenti.
-
 ## Importazione dei dati
 
 Il codice in `importers/` carica i dati nel [database](#database):
@@ -1013,92 +926,6 @@ la confronta pixel per pixel con la sorgente: 12.528.376 celle, nessuna
 differenza. Le dipendenze sono in `importers/requirements.txt` (rasterio e
 pyogrio includono la propria libreria GDAL). I controlli SQL di copertura sono
 in `database/tests/territorial_reference.sql`.
-
-## Verifiche in sola lettura
-
-La cartella `audits/` contiene analisi riproducibili che **leggono** il database
-senza modificarlo. Non importano dati, non costruiscono target e non
-addestrano modelli; i rapporti generati vanno in `data/reports/`, esclusa da
-Git.
-
-| File | Cosa verifica |
-| --- | --- |
-| `analyze_temperatures.py` | confrontabilità delle temperature dell'aria SIR (`AIR_TEMP`) |
-| `audit_suhi_thermal_coverage.py` | copertura termica Landsat/SLSTR sul riferimento rurale e urbano |
-| `verify_suhi_thermal_coverage.py` | controllo indipendente dei rapporti dell'audit precedente |
-
-Usano l'ambiente `.venv` degli importer. `audit_suhi_thermal_coverage.py`
-riusa `load_env` di `importers/import_sentinel2.py`; i modelli riusano a loro
-volta `WEIGHTS_SQL` di questo audit.
-
-### Audit di confrontabilità delle temperature
-
-`analyze_temperatures.py` legge la temperatura dell'aria della rete SIR
-(`AIR_TEMP`, in °C, dal modello operativo) in un'unica istantanea in sola
-lettura e repeatable read. Produce un rapporto HTML in italiano per la discussione,
-più esportazioni JSON e CSV in `data/reports/temperature-audit/` (esclusa da
-Git). Non interpola, non modifica il database e non classifica le osservazioni
-come validate.
-
-```bash
-.venv/bin/python audits/analyze_temperatures.py
-# Explicit UTC window and optional raw-export reconciliation:
-.venv/bin/python audits/analyze_temperatures.py \
-  --start 2026-08-01T00:00:00Z --end 2026-08-08T00:00:00Z \
-  --source-jsonl /absolute/path/to/meteohub.json
-```
-
-Nessuna credenziale viene scritta nel rapporto. Gli
-estremi temporali predefiniti coprono giorni UTC interi, dalla prima all'ultima
-osservazione di temperatura. La fine è esclusa. Finestre più lunghe di 366
-giorni vanno suddivise esplicitamente.
-
-I risultati separano ogni contesto di misura completo. La cadenza è dedotta
-dalla moda delle differenze tra timestamp consecutivi, non da un calendario di
-acquisizione dichiarato. La copertura usa quella cadenza modale e la sua fase
-sull'intera finestra richiesta, compresi gli intervalli mancanti iniziali e
-finali. È una diagnostica, non la completezza ufficiale della rete. Le mode a
-pari merito sono segnalate; si usa in modo deterministico la minore. Gli array
-dei timestamp restano in memoria per la finestra di temperatura selezionata; le
-osservazioni sono lette con un cursore lato server.
-
-I confronti esatti orari e triorari usano i confini delle ore UTC. Le
-tolleranze di 15 e 60 minuti sono scenari diagnostici separati e rivolti
-all'indietro, non valori scientificamente simultanei. La riconciliazione
-opzionale con il file JSONL legge in streaming il file originale e confronta,
-per ogni timestamp, i conteggi non nulli di B12101 della rete `sir-toscana` a
-livello 103/2000 e `timerange` [254,0,0] (la corrispondenza importata come
-`INSTANT_2M`); non afferma un'identità a livello di
-stazione o di valore. Vengono registrate le impronte delle osservazioni, dello
-script e dei metadati delle stazioni, insieme a Git HEAD e all'hash del file
-sorgente quando fornito.
-
-L'interpretazione del livello 103 e del timerange 254 segue la documentazione
-DB-All.e collegata. L'unità originale K segue il catalogo WMO verificato del
-progetto; la conversione in °C avviene nell'importer.
-L'elaborazione del sensore da parte del fornitore, i metadati di qualità, la
-classificazione urbano/rurale e il riferimento rurale per la temperatura
-dell'aria richiedono ancora approfondimenti.
-
-### Disponibilità termica sul riferimento rurale
-
-`audit_suhi_thermal_coverage.py` misura la disponibilità di LST Landsat e
-Sentinel-3 sul riferimento rurale e sul poligono urbano; i risultati sono
-descritti in [Disponibilità delle osservazioni termiche sul riferimento rurale](#disponibilità-delle-osservazioni-termiche-sul-riferimento-rurale).
-
-```sh
-.venv/bin/python audits/audit_suhi_thermal_coverage.py --output data/reports/NEW_AUDIT
-python3 audits/verify_suhi_thermal_coverage.py data/reports/NEW_AUDIT
-```
-
-La verifica usa un'unica istantanea in sola lettura (repeatable read, UTC,
-limite di 180 s per istruzione e 512 MB di file temporanei) e considera solo
-le consegne complete, senza modificarne lo stato di accettazione. Versioni
-ripetute o ambigue interrompono la verifica. Il verificatore indipendente
-controlla hash, calcoli di copertura, monotonicità rispetto all'incertezza e
-totali; un controllo spaziale separato, che unisce le impronte dei pixel prima
-dell'intersezione, concorda entro 1,2·10⁻¹⁴. Esecuzione di riferimento:
-`data/reports/suhi-thermal-coverage-20261108-run02`.
 
 ## Modelli
 
@@ -1348,29 +1175,14 @@ qualità (3), nessun meteo urbano appaiato (4).
 
 Run di riferimento: `suhi-training-inputs-20261213` e `suhi-model-20261213`.
 
-#### Verifica e inferenza
+#### Verifica
 
 `verify.py --retrain` controlla in modo indipendente le medie rurali pesate,
 le identità delle etichette SUHI, la provenienza dei valori osservati, le
 finestre di copertura e di tempo, la completezza dei predittori, la
 separazione di date e sorgenti, la scelta del modello e le metriche, e
 ricostruisce i due modelli scelti usando solo le righe di addestramento
-dichiarate. L'inferenza (`predict.py`) è stata provata dopo aver rimosso le
-colonne di etichetta e di temperatura: una banda Sentinel-2 mancante esclude la
-riga; il contratto SIR rifiuta le righe senza SIR invece di imputarle.
-
-Applicare un modello a una tabella di predittori verificata:
-
-```bash
-models/.venv/bin/python -m models.direct.predict --model data/reports/suhi-model-20261213/suhi_core.joblib \
-  --input data/reports/suhi-training-inputs-20261213/scenes/1489.parquet \
-  --provenance data/reports/suhi-training-inputs-20261213/extraction.json --output data/reports/suhi-predictions-NEW.parquet
-```
-
-Il manifesto di provenienza deve corrispondere all'hash dell'input e alla
-policy del modello. La CLI restituisce `predicted` oppure
-`missing_or_invalid_required_inputs` con stima nulla, e non richiede le
-etichette osservate.
+dichiarate.
 
 #### Limiti del modello diretto
 
@@ -1798,7 +1610,6 @@ altri moduli di analisi, senza passare dal livello HTTP.
 | `GET /api/v1/meteo/layers/observations` | Layer GeoJSON: al massimo un'osservazione (la più recente, mai futura) per stazione |
 | `GET /api/v1/municipalities` | Confini comunali per il layer dei comuni |
 | `GET /api/v1/maps*` | Raccolte di mappe termiche (vedere sotto) |
-| `GET /api/v1/suhi/maps*` | Mappe della scomposizione A + B nel loro formato originale |
 
 `/ready` controlla l'esistenza delle tabelle meteorologiche operative e di ogni
 colonna interrogata dall'API, leggendo solo i cataloghi di sistema. Un
@@ -1992,10 +1803,10 @@ dell'esportazione.
 | `GET /api/v1/maps/{collection}/grid` | Griglia a 100 m in EPSG:32632: bounds, shape, `iy`/`ix` (riga 0 a nord) e `cell_row`/`cell_col` |
 | `GET /api/v1/maps/{collection}/{date}/{layer_id}` | Un valore per cella nell'ordine della griglia, in centesimi di °C (`scale` = 0.01); `null` = nessun valore |
 
-`/api/v1/suhi/maps`, `/api/v1/suhi/maps/grid` e
-`/api/v1/suhi/maps/{date}/{layer_id}` servono la stessa cartella di `suhi-ab`
-nel formato originale dell'esportazione A + B (con i valori di scena: B,
-riferimento rurale, mediana comunale).
+L'esportazione A + B conserva il proprio formato; il backend la adatta al
+contratto delle raccolte, riportando tra i valori del giorno quelli di scena
+(B osservato e stimato, riferimento rurale, mediana comunale, SUHI urbana
+osservata, errore di A).
 
 Errori: raccolta, data o layer sconosciuti → 404; raccolta non configurata,
 file mancante o modificato, o cartella che contiene una raccolta diversa →
@@ -2337,7 +2148,6 @@ CREATE DATABASE del ruolo di sviluppo.
 ```bash
 .venv/bin/python -m unittest discover -s importers/tests -v                      # importers, SQL import functions
 UHAI_TEST_DB=1 .venv/bin/python -m unittest discover -s importers/tests -v
-.venv/bin/python -m unittest discover -s audits/tests -v                         # audits (no database)
 .venv/bin/python -m unittest discover -s backend/tests -t backend -v             # backend
 UHAI_TEST_DB=1 .venv/bin/python -m unittest discover -s backend/tests -t backend -v
 models/.venv/bin/python -m unittest discover -s models/tests -t .                # models (no database)
@@ -2363,9 +2173,6 @@ Tutti i test usano solo dati sintetici e non leggono né modificano dati reali:
   filtri, filtraggio per variabile, selezione esatta e con tolleranza,
   intervalli semiaperti, paginazione, ambito `bbox` e cerchio «Around Arezzo»,
   codici non validi, limite del layer, `/ready` e normalizzazione UTC.
-  `test_station_display_name.py` verifica la ridenominazione di `name` in
-  `display_name` sulle fixture SQL di `backend/tests/fixtures/legacy_sql`, che
-  riproducono uno schema precedente e non vanno mai applicate al database.
 - **Modelli.** Regole che, se sbagliate, invaliderebbero i risultati senza
   errori visibili: assegnazione di Sentinel-3 alle celle, fold, assenza di
   temperature tra i predittori, contratti degli ingressi (paragrafo 3.3 della

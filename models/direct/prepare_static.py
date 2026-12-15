@@ -10,7 +10,7 @@ without writing to the database.
 Run from the repository root:
 
     models/.venv/bin/python -m models.direct.prepare_static --project-dir "<Vault>/UHAI/Arezzo" \
-        --output data/reports/suhi-static-NEW [--check-only]
+        --output data/reports/suhi-static-<tag> [--check-only]
 """
 
 import argparse

@@ -7,8 +7,8 @@ granule reaches 80%. Days are split into: Landsat cohort (33 dates used for vali
 but unusable, and no Landsat acquisition. Sentinel-2 availability (at least one acquisition within
 +/-15 days, needed for the composite) is a necessary, not sufficient, condition and is reported separately.
 
-Run: models/.venv/bin/python -m models.lst_fusion.fusion_mappable_days --dataset data/reports/suhi-a-dataset-20261110-run02 \
-       --output data/reports/lst-fusion-mappable-days-20261112
+Run: models/.venv/bin/python -m models.lst_fusion.fusion_mappable_days --dataset data/reports/suhi-a-dataset-<tag> \
+       --output data/reports/lst-fusion-mappable-days-<tag>
 """
 
 from __future__ import annotations

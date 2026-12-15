@@ -20,9 +20,9 @@ Layers per date (values in °C, stored as integer hundredths, null = no value):
     suhi_predicted   model        a_predicted + B predicted
     shap_<group>     explanation  sum of SHAP values of a feature group
 
-    models/.venv/bin/python -m models.ab.export_maps --a-dataset data/reports/suhi-a-dataset-20261110-run02 \
-        --b-dataset data/reports/suhi-b-dataset-20261110-run02 --ab-model data/reports/suhi-ab-model-20261110-run02 \
-        --output data/reports/suhi-maps-NEW
+    models/.venv/bin/python -m models.ab.export_maps --a-dataset data/reports/suhi-a-dataset-<tag> \
+        --b-dataset data/reports/suhi-b-dataset-<tag> --ab-model data/reports/suhi-ab-model-<tag> \
+        --output data/reports/suhi-maps-<tag>
 """
 
 from __future__ import annotations

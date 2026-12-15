@@ -18,9 +18,9 @@ Estimated SUHI = estimated LST minus the estimated rural reference (estimated LS
 each cell's area of intersection with uhai.suhi_rural_reference); exported only when cells with an estimate cover
 >= 80% of the rural reference area. No value is imputed: cells without a complete input stay empty.
 
-    models/.venv/bin/python -m models.lst_fusion.export_lst_maps --fusion-dataset data/reports/lst-fusion-dataset-20261112 \
-        --cv data/reports/lst-fusion-model-20261112 --external-test data/reports/lst-fusion-external-test-20261112 \
-        --output data/reports/lst-maps-NEW
+    models/.venv/bin/python -m models.lst_fusion.export_lst_maps --fusion-dataset data/reports/lst-fusion-dataset-<tag> \
+        --cv data/reports/lst-fusion-model-<tag> --external-test data/reports/lst-fusion-external-test-<tag> \
+        --output data/reports/lst-maps-<tag>
 """
 
 from __future__ import annotations

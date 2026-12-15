@@ -5,7 +5,7 @@ directory with numbered figures (PNG 300 dpi + PDF), tables (CSV + Markdown),
 an index with captions and provenance (INDICE.md) and a manifest. Nothing is
 recomputed: every number comes from the stored run artifacts.
 
-    models/.venv/bin/python -m models.thesis.pack_exploratory --reports data/reports --output data/reports/tesi-esplorative-NEW
+    models/.venv/bin/python -m models.thesis.pack_exploratory --tag <tag> --output data/reports/tesi-esplorative-<tag>
 """
 
 from __future__ import annotations

@@ -5,7 +5,7 @@ Reads only the hash-verified Hypothesis 2 runs returned by runs(tag) and writes 
 the stored reports; the post hoc level/pattern diagnostic is computed from the stored out-of-fold predictions
 and is labelled as post hoc.
 
-    models/.venv/bin/python -m models.thesis.pack_hypothesis2 --reports data/reports --output data/reports/tesi-ipotesi2-NEW
+    models/.venv/bin/python -m models.thesis.pack_hypothesis2 --tag <tag> --output data/reports/tesi-ipotesi2-<tag>
 """
 
 from __future__ import annotations

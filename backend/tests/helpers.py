@@ -23,7 +23,6 @@ from app.config import Settings
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 INIT_SQL_FILES = sorted((REPO_ROOT / 'database' / 'init').glob('*.sql'))
-LEGACY_SQL_DIR = Path(__file__).parent / 'fixtures' / 'legacy_sql'
 
 ADMIN_OPTIONS = dict(
     host=os.getenv('PGHOST', '127.0.0.1'),
@@ -55,9 +54,6 @@ def apply_schema(dbname: str) -> None:
 
 class DisposableDatabase:
     """
-    ``schema``: whether to apply the current database/init files (``False`` gives
-    an empty database, e.g. for applying legacy fixtures by hand).
-
     ``seed``: whether to insert the synthetic fixture below.
 
     ``role_timezone``: if set, forces the connecting role's default session
@@ -66,19 +62,17 @@ class DisposableDatabase:
     server/role's default (used by the UTC-normalization regression test).
     """
 
-    def __init__(self, *, schema: bool = True, seed: bool = True, role_timezone: str | None = None) -> None:
+    def __init__(self, *, seed: bool = True, role_timezone: str | None = None) -> None:
         self.name = 'uhai_api_test_' + uuid.uuid4().hex
         self.ids: dict[str, int] = {}
-        self._schema = schema
-        self._seed_enabled = seed and schema
+        self._seed_enabled = seed
         self._role_timezone = role_timezone
 
     def __enter__(self) -> 'DisposableDatabase':
         with psycopg.connect(dbname=os.getenv('PGDATABASE', 'uhai'), **ADMIN_OPTIONS) as admin:
             admin.execute(sql.SQL('CREATE DATABASE {}').format(sql.Identifier(self.name)))
         try:
-            if self._schema:
-                apply_schema(self.name)
+            apply_schema(self.name)
             with psycopg.connect(dbname=self.name, **ADMIN_OPTIONS) as conn:
                 if self._role_timezone is not None:
                     conn.execute(sql.SQL('ALTER ROLE {} IN DATABASE {} SET timezone = {}').format(

@@ -15,7 +15,7 @@ from models.direct.contract import (
     complete,
     source_array,
 )
-from audit_suhi_thermal_coverage import WEIGHTS_SQL
+from models.shared.common import WEIGHTS_SQL
 
 LS_READ = '''SELECT o.fk_satellite_pixel,p.row,p.col,o.surface_temperature,o.uncertainty,
  o.qa_clear=1 AND o.qa_fill=0 AND o.qa_dilated_cloud=0 AND o.qa_cirrus=0 AND o.qa_cloud=0

@@ -8,8 +8,8 @@ exactly the component-A dataset and fusion_dataset rules (100 m grid, EPSG:32632
 coverage gate. Each cell also gets its distance to the nearest invalid municipal cell (possible cloud
 contamination). No temperature value is printed; no metric is computed here.
 
-Run: models/.venv/bin/python -m models.lst_fusion.fusion_external_dataset --a-dataset data/reports/suhi-a-dataset-20261110-run02 \
-       --direct-model data/reports/suhi-model-20261108 --output data/reports/lst-fusion-external-dataset-20261112
+Run: models/.venv/bin/python -m models.lst_fusion.fusion_external_dataset --a-dataset data/reports/suhi-a-dataset-<tag> \
+       --direct-model data/reports/suhi-model-<tag> --output data/reports/lst-fusion-external-dataset-<tag>
 """
 
 from __future__ import annotations

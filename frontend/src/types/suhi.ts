@@ -1,5 +1,6 @@
 /**
- * Contracts of the read-only SUHI map API (backend/app/schemas/suhi.py).
+ * Map layer, grid and value contracts shared by the map collections
+ * (/api/v1/maps; backend/app/schemas/suhi.py).
  *
  * Grid: fixed 100 m cells in EPSG:32632 (UTM zone 32N), row 0 at the northern
  * edge. Values are integer hundredths of a degree Celsius (`scale` = 0.01);
@@ -23,37 +24,6 @@ export interface SuhiMapLayer {
   unit: string
   /** Suggested colour range shared by every date, in `unit`. */
   range: [number, number]
-}
-
-export interface SuhiMapDate {
-  date: string
-  observed_at: string
-  landsat_extraction_id: number
-  cells: number
-  /** °C: median LST of valid municipal cells. */
-  municipal_median: number
-  /** °C: adopted rural reference LST; null when not defined for this date. */
-  rural_temperature: number | null
-  /** °C: municipal median minus rural reference. */
-  b_observed: number | null
-  b_predicted: number | null
-  urban_suhi_observed: number | null
-  /** °C: mean absolute error of the predicted anomaly A on this date. */
-  a_mae: number
-  layers: string[]
-}
-
-export interface SuhiMapsIndex {
-  version: string
-  created_at: string
-  target: string
-  rural_reference: string
-  model_maps: string
-  b_model: string
-  value_scale: number
-  layers: SuhiMapLayer[]
-  dates: SuhiMapDate[]
-  limits: string[]
 }
 
 export interface SuhiMapGrid {

@@ -9,8 +9,8 @@ Decision rules: date-macro LST MAE; M1 vs M0, M2 vs M1, M3 vs M1 with an 8-day b
 and Holm step-down correction at 0.05. Secondary: derived SUHI with the adopted rural reference.
 Target: observed Landsat LST (degrees C). No Landsat temperature, rural reference or air temperature is an input.
 
-Run: models/.venv/bin/python -m models.lst_fusion.fusion_train --dataset data/reports/lst-fusion-dataset-20261112 \
-       --output data/reports/lst-fusion-model-20261112
+Run: models/.venv/bin/python -m models.lst_fusion.fusion_train --dataset data/reports/lst-fusion-dataset-<tag> \
+       --output data/reports/lst-fusion-model-<tag>
 """
 
 from __future__ import annotations

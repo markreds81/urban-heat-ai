@@ -23,7 +23,7 @@ Scene predictors use no Landsat temperature:
 Read-only on the database; outputs go to a new directory with hashes.
 
     models/.venv/bin/python -m models.ab.intensity_dataset \
-        --a-dataset data/reports/suhi-a-dataset-20261110 --output data/reports/suhi-b-dataset-NEW
+        --a-dataset data/reports/suhi-a-dataset-<tag> --output data/reports/suhi-b-dataset-<tag>
 """
 
 from __future__ import annotations
@@ -40,13 +40,13 @@ import numpy as np
 import pandas as pd
 
 from models.shared.common import (
+    WEIGHTS_SQL,
     connection,
     log,
     readonly,
     save_json,
     sha,
-)  # also puts importers/ and audits/ on sys.path
-from audit_suhi_thermal_coverage import WEIGHTS_SQL
+)
 from models.ab.spatial_common import POLICY, Grid, normalized_difference, solar_position
 from models.ab.spatial_dataset import (
     INVENTORY_SQL,

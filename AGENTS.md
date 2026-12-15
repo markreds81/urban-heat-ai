@@ -108,7 +108,7 @@ Descrive lo stato attuale; la storia del lavoro è nella cronologia Git.
 
 Struttura delle cartelle, architettura, ambienti e comandi sono descritti in
 `README.md` («Organizzazione del repository», «Avvio e ambienti»). Gli
-ambienti sono tre: `.venv` (importer, verifiche, backend), `models/.venv`
+ambienti sono tre: `.venv` (importer e backend), `models/.venv`
 (modelli) e `frontend/node_modules` (Web GIS).
 
 ## Database
@@ -118,8 +118,7 @@ ambienti sono tre: `.venv` (importer, verifiche, backend), `models/.venv`
   `03-data.sql` (cataloghi fissi con semplici `INSERT INTO`, nessuna funzione
   che li popoli). Non si mantengono migrazioni finché il modello non si
   stabilizza; per aggiornare una funzione su un volume esistente si riesegue
-  `02-functions.sql`. Il codice SQL in `backend/tests/fixtures/legacy_sql` è
-  solo una fixture di test.
+  `02-functions.sql`.
 - **Modello operativo e provenienza.** Non esiste uno schema di staging: gli
   importer leggono i file originali, che restano fuori da PostgreSQL, e
   scrivono solo in `uhai` (`meteo_source` → `meteo_network` → `meteo_station`
@@ -252,7 +251,9 @@ ambienti sono tre: `.venv` (importer, verifiche, backend), `models/.venv`
 - **Protocollo.** `models/lst_fusion/PROTOCOLLO_IPOTESI_2.md` è stato scritto
   prima dell'esecuzione ed è registrato con il suo SHA-256: **non va
   modificato**. I percorsi `suhi/...` al suo interno indicano l'odierna
-  `models/`.
+  `models/`; l'audit `scripts/audit_suhi_thermal_coverage.py` che cita non
+  esiste più, ma la regola di qualità Sentinel-3 è riportata per intero nel
+  protocollo e applicata in `models/lst_fusion/fusion_phase0.py`.
 - **Regole di metodo.** Nessuna imputazione: un ingresso mancante significa
   nessuna stima. Nessuna temperatura Landsat, temperatura rurale o etichetta
   tra i predittori. Iperparametri fissati a priori. Le date della coorte sono

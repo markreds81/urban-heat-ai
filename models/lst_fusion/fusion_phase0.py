@@ -8,8 +8,8 @@ Nothing is trained, imputed or written to the database (read-only queries).
 Continuation rule (protocol, section 5): proceed if at least 20 dates have an SLSTR value on at least
 80% of the municipal cells.
 
-Run: models/.venv/bin/python -m models.lst_fusion.fusion_phase0 --dataset data/reports/suhi-a-dataset-20261110-run02 \
-       --output data/reports/lst-fusion-phase0-20261112
+Run: models/.venv/bin/python -m models.lst_fusion.fusion_phase0 --dataset data/reports/suhi-a-dataset-<tag> \
+       --output data/reports/lst-fusion-phase0-<tag>
 """
 
 from __future__ import annotations
@@ -40,7 +40,7 @@ MAX_DISTANCE_M = 1500.0
 MIN_CELL_COVERAGE = 0.80
 MIN_DATES = 20
 
-# Same quality rule as audits/audit_suhi_thermal_coverage.py, plus flag_day ("daytime granules").
+# Quality rule of the protocol (section "Dati", LST Sentinel-3 SLSTR), plus flag_day ("daytime granules").
 # Centres are transformed explicitly from EPSG:4326 to EPSG:32632.
 S3_SQL = """
 SELECT o.pkid, o.fk_satellite_extraction, o.row_reference_at, o.surface_temperature, o.uncertainty,
