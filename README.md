@@ -80,7 +80,8 @@ degli errori, interpretazione e limiti sono nella tesi.
 
 Le stazioni misurano la temperatura dell'aria, una grandezza diversa dalla
 LST: non sono ingressi del modello principale. Per le loro dimensioni i dati
-originali non sono inclusi nel repository.
+originali non sono inclusi nel repository: con la loro struttura e i loro
+SHA-256 sono descritti in [Ricostruire l'ambiente da zero](#ricostruire-lambiente-da-zero).
 
 ## Architettura
 
@@ -110,6 +111,7 @@ mostra senza eseguire inferenza.
 | `models/` | Modelli della tesi: `lst_fusion/` (modello principale), `direct/` e `ab/` (analisi esplorative), `shared/`, `thesis/` (figure e tabelle), `tests/`; il protocollo dell'ipotesi 2 | [Modelli](#modelli) |
 | `backend/` | API FastAPI di sola lettura | [API del backend](#api-del-backend) |
 | `frontend/` | Web GIS React + TypeScript + OpenLayers | [Web GIS](#web-gis) |
+| `setup/` | Ricostruzione automatica dell'ambiente dai dati originali: script, elenco SHA-256 dei dati, controllo del database | [Ricostruire l'ambiente da zero](#ricostruire-lambiente-da-zero) |
 | `docker-compose.yaml` | Servizio PostGIS di sviluppo con volume persistente (e profilo facoltativo per il backend) | [Servizio di sviluppo](#servizio-di-sviluppo) |
 | `AGENTS.md` | Regole per chi contribuisce al progetto, anche tramite agenti AI | — |
 
@@ -171,6 +173,110 @@ Un volume dati nuovo contiene solo schema e cataloghi: le osservazioni si
 caricano con gli [importer](#importazione-dei-dati). Le mappe termiche del Web
 GIS richiedono le cartelle dei run indicate in `backend/.env`
 (`UHAI_LST_MAPS_DIR`, `UHAI_SUHI_MAPS_DIR`).
+
+## Ricostruire l'ambiente da zero
+
+Su un altro computer l'intero ambiente (ambienti Python e Node, database con
+tutte le importazioni, griglia statica, run dei modelli della tesi e
+configurazione del Web GIS) si ricrea con un solo comando, a partire dalla
+cartella dei dati originali.
+
+| File | Contenuto |
+| --- | --- |
+| `setup/bootstrap.sh` | Script della ricostruzione completa; con `--with-models` riesegue anche tutti i modelli |
+| `setup/originals.py` | Struttura della cartella dei dati; `verify` ne controlla gli SHA-256, `assemble` e `manifest` servono a prepararla |
+| `setup/originals.sha256` | SHA-256 dei 1.221 file della cartella dei dati (circa 82 GB) |
+| `setup/check_database.py` | Confronta il database ricostruito con il [contenuto attuale](#contenuto-attuale) |
+
+### Requisiti
+
+Docker in esecuzione, Python 3.11, Node.js ≥ 20.19 con npm e una shell bash
+(Linux o macOS; su Windows, WSL2). Servono circa 200 GB liberi per il volume
+del database, più lo spazio della cartella dei dati se viene copiata sul disco.
+`PYTHON` indica un interprete Python 3.11 diverso da `python3.11`.
+
+### Cartella dei dati
+
+La cartella predefinita è `data/originals/`, esclusa da Git come tutta
+`data/`; in alternativa si indica con `--data` o con `UHAI_DATA_DIR`, anche
+direttamente su un disco esterno. Fonti e licenze sono nella sezione
+[Dati](#dati).
+
+| Percorso | Contenuto | Usato da |
+| --- | --- | --- |
+| `meteo/meteohub/` | 10 esportazioni mensili MeteoHub (SIR Toscana, dicembre 2025 – settembre 2026), JSON Lines | `import_meteohub.py` |
+| `meteo/itis/` | esportazione CSV (separatore virgola) della stazione ITIS G. Galileo | `import_itis.py` |
+| `meteo/airqino/` | letture istantanee AirQino (CSV) | `import_airqino.py` |
+| `meteo/skytel/` | due esportazioni Weather Underground, una per stazione SkyTel | `import_skytel.py` |
+| `satellite/` | consegne SIGEO: cataloghi `*_metadati.json` e CSV/gzip di Landsat e Sentinel-3; file Sentinel-2 in `sentinel 2/` | `import_landsat.py`, `import_sentinel3.py`, `import_sentinel2.py` |
+| `qgis/Arezzo/` | progetto QGIS dell'area di studio (`Arezzo.qgz`, `data/`: vettori, WorldCover, DTM, ISPRA, DSM 2021) | `import_qgis_reference.py`, `models.direct.prepare_static`, catena dei modelli |
+| `reports/` | run dei modelli e pacchetti della tesi con tag `20261213` | copiati in `data/reports/` per il Web GIS |
+
+### Procedura
+
+```bash
+cp -R /path/to/data data/originals   # or: bash setup/bootstrap.sh --data /path/to/data
+bash setup/bootstrap.sh
+make dev                             # PostGIS + API on http://127.0.0.1:8000
+cd frontend && npm run dev           # Web GIS on http://localhost:5173
+```
+
+Lo script esegue, nell'ordine:
+
+1. controllo dei requisiti e della struttura della cartella dei dati;
+2. verifica degli SHA-256 di tutti i file rispetto a `setup/originals.sha256`
+   (`--skip-verify` la salta);
+3. creazione di `.venv` e `models/.venv` e installazione delle dipendenze di
+   backend, importer, modelli e frontend (`npm ci`);
+4. copia dei run di `reports/` in `data/reports/` (senza sovrascrivere) e
+   configurazione di `backend/.env` con le cartelle delle mappe;
+5. avvio di PostGIS: un volume nuovo esegue `database/init/`;
+6. riferimenti territoriali QGIS, con la verifica pixel per pixel della
+   maschera rurale;
+7. consegne Landsat, Sentinel-3 e Sentinel-2 (la più lunga: circa 1,08
+   miliardi di osservazioni) e griglia statica a 100 m;
+8. osservazioni meteorologiche;
+9. controllo dei conteggi con `setup/check_database.py` e controlli SQL di
+   `database/tests/territorial_reference.sql`.
+
+Ogni passo si può ripetere: i file già importati vengono riconosciuti e
+saltati e la griglia statica non viene registrata due volte, quindi
+un'esecuzione interrotta riprende da dove si è fermata. Prima di saltare una
+consegna satellitare già importata, l'importer ne rilegge e verifica l'intero
+contenuto: per Sentinel-2 questa verifica richiede alcune ore anche quando non
+c'è nulla da scrivere. Rapporti e log delle
+importazioni vanno in `data/reports/bootstrap-<istante UTC>/`.
+`--reset-database` cancella prima il volume del database, con tutti i suoi
+dati. `--with-models <tag>` riesegue alla fine l'intera catena dei
+[modelli](#riprodurre-tutti-i-risultati) e i due pacchetti della tesi con il
+tag indicato (oltre un'ora); senza l'opzione il Web GIS usa i run di
+riferimento `20261213`. Gli identificativi numerici (`pkid`) del database
+ricostruito possono differire da quelli citati nei run di riferimento; le
+mappe del Web GIS non ne dipendono.
+
+Una ricostruzione da zero (senza Sentinel-2, per spazio) ha riprodotto
+esattamente, riga per riga, osservazioni meteorologiche e stazioni, Landsat,
+Sentinel-3 e i quattro layer QGIS. La griglia statica ha le stesse celle e
+covariate; i vertici delle sue celle differiscono al più di 3·10⁻⁹ m, rumore
+numerico della trasformazione EPSG:32632 → EPSG:3003 con una versione diversa
+di GDAL/PROJ (le librerie Python fissate in `models/requirements.txt`
+includono GDAL 3.10).
+
+### Preparare la cartella dei dati
+
+`setup/originals.py assemble` copia i dati dalle posizioni di lavoro del
+responsabile nella struttura sopra e verifica la copia; si riprende se
+interrotta e `--link` crea collegamenti simbolici invece di copie (utile per un
+`data/originals/` locale). `manifest` rigenera `setup/originals.sha256`, da
+aggiornare se cambiano i dati o il tag di riferimento (`REFERENCE_TAG` in
+`setup/originals.py` e le cartelle delle mappe in `setup/bootstrap.sh`).
+
+```bash
+python3 setup/originals.py assemble --dest /path/to/usb/data \
+  --meteohub /path/to/MeteoHub --itis "/path/to/meteo_itis sep virgola.csv" \
+  --airqino /path/to/AirQino_All_Smarts_UTC_Hf.csv --skytel /path/to/SkyTel \
+  --satellite /path/to/Satellite --project /path/to/Arezzo
+```
 
 ## Principi
 

@@ -18,6 +18,11 @@ Descrive lo stato attuale; la storia del lavoro è nella cronologia Git.
   è il modello operativo.**
 - I numeri della tesi provengono dai run con tag `20261213` in `data/reports/`
   e dai pacchetti `tesi-ipotesi2-20261213` e `tesi-esplorative-20261213`.
+  Lo stesso tag è usato da `setup/` (ricostruzione dell'ambiente da zero):
+  se cambiano i run di riferimento o i dati originali vanno aggiornati
+  `REFERENCE_TAG` in `setup/originals.py`, le cartelle delle mappe in
+  `setup/bootstrap.sh`, `setup/originals.sha256` (comando `manifest`) e i
+  conteggi di `setup/check_database.py`.
 - Lo studio è la base di partenza per sviluppi applicativi con Sigeo, che
   sostiene il percorso del responsabile per acquisire competenze di AI e
   Machine Learning. Nuove alternative si valuteranno in seguito, su sua
