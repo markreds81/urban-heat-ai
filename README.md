@@ -1139,6 +1139,7 @@ l'ordine delle decisioni descritto nel paragrafo 3.2 della tesi:
 | `14c4b64` | Chiarimenti dopo la sola verifica di fattibilità, prima dell'addestramento |
 | `e20e25e` | Paragrafo 13, test esterno, prima di leggere le scene di test |
 | `4d90da9` | Allineamento della numerazione delle ipotesi alla tesi |
+| `6826e3d` | Aggiornamento di etichette e riferimenti (modello A, regola di qualità Sentinel-3), regole invariate |
 
 #### Dalla tesi al codice
 
