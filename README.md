@@ -1128,9 +1128,10 @@ dell'esecuzione.
 
 [`PROTOCOLLO_IPOTESI_2.md`](models/lst_fusion/PROTOCOLLO_IPOTESI_2.md) fissa domanda di ricerca,
 coorte, regole di assegnazione di Sentinel-3, modelli e iperparametri,
-validazione, metrica e regole di decisione. È registrato con il suo SHA-256 in
-ogni run e non va modificato. Come descritto nel paragrafo 3.2 della tesi, le
-sue versioni nella cronologia Git documentano l'ordine delle decisioni:
+validazione, metrica e regole di decisione. Ogni run ne conserva una copia con
+il suo SHA-256. Le regole non si modificano; si aggiornano solo etichette e
+riferimenti, in commit dedicati. Le versioni nella cronologia Git documentano
+l'ordine delle decisioni descritto nel paragrafo 3.2 della tesi:
 
 | Commit | Contenuto |
 | --- | --- |
@@ -1139,8 +1140,28 @@ sue versioni nella cronologia Git documentano l'ordine delle decisioni:
 | `e20e25e` | Paragrafo 13, test esterno, prima di leggere le scene di test |
 | `4d90da9` | Allineamento della numerazione delle ipotesi alla tesi |
 
-I percorsi `suhi/...` citati nel protocollo indicano la cartella che oggi si
-chiama `models/`.
+#### Dalla tesi al codice
+
+I modelli della tesi sono definiti in `fusion_train.py` (validazione
+incrociata) e riaddestrati con le stesse definizioni in
+`fusion_external_test.py` (test esterno); nei report dei run
+`lst-fusion-model-<tag>` e `lst-fusion-external-test-<tag>` le chiavi sono le
+sigle della tesi.
+
+| Tesi | Codice |
+| --- | --- |
+| M0, ipotesi 1 | `fit_m0` / `predict_m0` |
+| M1 Ridge, ipotesi 2 | `ML_MODELS["M1"]`, chiave `ridge` di `fit_ml` |
+| M2 Random Forest | `ML_MODELS["M2"]`, chiave `random_forest` |
+| M3 XGBoost | `ML_MODELS["M3"]`, chiave `xgboost`; modello finale per SHAP `m3_xgboost_final.joblib` |
+| M4 XGBoost sui residui di M0 | `"M4"`, XGBoost addestrato su target − M0 |
+
+I modelli sono definiti nel paragrafo 4.4 della tesi e confrontati nei
+capitoli 5 e 6; le mappe del capitolo 8 usano M1 riaddestrato su tutte le 33
+date (`export_lst_maps.py`). Le chiavi `ridge`, `random_forest` e `xgboost`,
+gli iperparametri e i fold vengono da `models/ab/spatial_train.py`, cioè dal
+modello A del capitolo 7; dai dataset A e B vengono celle, etichette e dati
+di scena. Nessuna stima dei modelli esplorativi entra nelle ipotesi 1 e 2.
 
 #### Risultati del modello principale
 

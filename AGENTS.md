@@ -254,11 +254,13 @@ ambienti sono tre: `.venv` (importer e backend), `models/.venv`
   (`models/direct/`) e la scomposizione A + B con sensibilità al riferimento e
   ablazioni ISPRA e DSM (`models/ab/`). Vanno sempre presentate come tali.
 - **Protocollo.** `models/lst_fusion/PROTOCOLLO_IPOTESI_2.md` è stato scritto
-  prima dell'esecuzione ed è registrato con il suo SHA-256: **non va
-  modificato**. I percorsi `suhi/...` al suo interno indicano l'odierna
-  `models/`; l'audit `scripts/audit_suhi_thermal_coverage.py` che cita non
-  esiste più, ma la regola di qualità Sentinel-3 è riportata per intero nel
-  protocollo e applicata in `models/lst_fusion/fusion_phase0.py`.
+  prima dell'esecuzione; ogni run ne conserva una copia con il suo SHA-256.
+  **Le sue regole non si modificano** (domanda, coorte, dati, modelli,
+  iperparametri, validazione, metrica, regole di decisione). Etichette e
+  riferimenti (nomi, percorsi, rimandi al codice) si possono aggiornare su
+  richiesta del responsabile, in un commit dedicato registrato nella tabella
+  dei commit del protocollo in `README.md`. I nomi dei run e le date che
+  documentano l'ordine delle decisioni restano invariati.
 - **Regole di metodo.** Nessuna imputazione: un ingresso mancante significa
   nessuna stima. Nessuna temperatura Landsat, temperatura rurale o etichetta
   tra i predittori. Iperparametri fissati a priori. Le date della coorte sono

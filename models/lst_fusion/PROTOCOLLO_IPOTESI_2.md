@@ -48,7 +48,8 @@ dalla LST stimata con il riferimento rurale adottato.
 ## 3. Dati
 
 - **Target.** LST Landsat 8/9 C2 L2 alla cella da 100 m (EPSG:32632), con le
-  stesse regole di etichetta del modello A: pixel QA chiari, incertezza ≤3 K,
+  stesse regole di etichetta del modello A (componente spaziale della
+  scomposizione A + B, analisi esplorativa, codice in `models/ab/`): pixel QA chiari, incertezza ≤3 K,
   supporto ≥80% della cella. Nessuna nuova soglia.
 - **Coorte principale.** Le 33 scene con almeno
   l'80% delle celle comunali valide, già usate da A + B. Motivo: regole di
@@ -56,7 +57,7 @@ dalla LST stimata con il riferimento rurale adottato.
   disponibile.
 - **LST Sentinel-3 SLSTR** (`uhai.sentinel3_observation`), centri nativi in
   EPSG:4326, trasformati esplicitamente in EPSG:32632. Regola di qualità
-  identica a quella dell'audit `scripts/audit_suhi_thermal_coverage.py`:
+  (applicata in `models/lst_fusion/fusion_phase0.py`):
   `surface_temperature` non nulla, `flag_land`, e nessuno tra `flag_ocean`,
   `flag_inland_water`, `flag_unfilled`, `flag_cosmetic`, `flag_duplicate`,
   `flag_twilight`, `flag_snow`, `flag_summary_cloud`,
